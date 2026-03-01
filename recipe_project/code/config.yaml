@@ -1,0 +1,30 @@
+paths:
+  recipe_dir: "${RECIPE_DIR}/JSONRecipes/input_files"
+  json_recipe_dir: "${RECIPE_DIR}/JSONRecipes/processed_files"
+  libreoffice: "C:/Program Files/LibreOffice/program/soffice.exe"
+
+processing:
+  recursive: true
+  supported_extensions:
+    - ".docx"
+    - ".doc"
+    - ".odt"
+    - ".txt"
+    - ".pdf"
+
+logging:
+  level: "INFO"
+
+parsing:
+  allow_multiple_recipes_per_file: true
+  confidence_threshold: 0.7
+
+
+ingredients:
+  normalize_units: true
+synonym_map: "data/ingredient_synonyms.yaml"
+
+
+output:
+  pretty_json: true
+  overwrite_existing: false

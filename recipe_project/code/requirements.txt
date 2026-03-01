@@ -1,0 +1,8 @@
+python-docx 
+odfpy 
+pdfminer.six 
+rapidfuzz 
+python-slugify
+pytesseract
+pyyaml
+jinja2
