@@ -1,0 +1,8 @@
+html_files/
+input_files/
+json_files/
+nutritional_dbs/
+pdf_files/
+code/.venv/
+**/__pycache__/
+*.pyc

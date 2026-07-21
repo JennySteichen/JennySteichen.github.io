@@ -48,9 +48,9 @@ recipe_dir/
   Breakfast/
     omelette.docx
   Dinner/
-    chicken_curry.odt
-  Mixed/
-    family_recipes.pdf
+    daal.odt
+  Menus/
+    Feb2026Menus.pdf
 
 ## Preliminaries
 - Create .venv with "python -m venv .venv" in the project dir
@@ -65,7 +65,7 @@ python recipe_ingest.py \
 ## Example Output
 recipes_json/
   Dinner/
-    chicken-curry-91f4a2c1.json
+    daal-91f4a2c1.json
   Breakfast/
     omelette-3e9a7d12.json
 
