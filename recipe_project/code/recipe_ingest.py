@@ -252,49 +252,42 @@ Hybrid entry point:
 - CLI args optionally override config values (developer convenience)
 """
 if __name__ == "__main__":
-    
-    # parser = argparse.ArgumentParser(
-    #     description="Ingest recipes into JSON (config-driven with CLI overrides)"
-    # )
 
+    parser = argparse.ArgumentParser(
+        description="Ingest recipes into JSON (config-driven with CLI overrides)"
+    )
 
-    # # Required positional config
-    # parser.add_argument(
-    #     "config",
-    #     help="Path to YAML config file"
-    # )
+    # Config file (optional; defaults to config.yaml alongside this script)
+    parser.add_argument(
+        "--config",
+        default="config.yaml",
+        help="Path to YAML config file (default: config.yaml)"
+    )
 
+    # Optional overrides
+    parser.add_argument(
+        "--recipe_dir",
+        dest="recipe_dir",
+        help="Override paths.recipe_dir from config"
+    )
 
-    # # Optional overrides
-    # parser.add_argument(
-    #     "--recipe-dir",
-    #     dest="recipe_dir",
-    #     help="Override paths.recipe_dir from config"
-    # )
+    parser.add_argument(
+        "--json_recipe_dir",
+        dest="json_recipe_dir",
+        help="Override paths.json_recipe_dir from config"
+    )
 
-
-    # parser.add_argument(
-    #     "--json-recipe-dir",
-    #     dest="json_recipe_dir",
-    #     help="Override paths.json_recipe_dir from config"
-    # )
-
-
-    # args = parser.parse_args()
-
+    args = parser.parse_args()
 
     # Load base config
-    config = load_config("config.yaml")
+    config = load_config(args.config)
 
+    # Apply overrides (if provided)
+    if args.recipe_dir:
+        config["paths"]["recipe_dir"] = args.recipe_dir
 
-    # # Apply overrides (if provided)
-    # if args.recipe_dir:
-    #     config["paths"]["recipe_dir"] = args.recipe_dir
-
-
-    # if args.json_recipe_dir:
-    #     config["paths"]["json_recipe_dir"] = args.json_recipe_dir
-
+    if args.json_recipe_dir:
+        config["paths"]["json_recipe_dir"] = args.json_recipe_dir
 
     # Final validation (important after overrides)
     recipe_dir = Path(config["paths"]["recipe_dir"])

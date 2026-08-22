@@ -139,10 +139,17 @@ INGREDIENT_SYNONYMS = {
 }
 
 
-PREPARATION_WORDS = {
-    "chopped", "minced", "diced", "sliced",
-    "dehydrated", "dried", "fresh", "ground"
-}
+# Purely mechanical prep words: they never change which food an ingredient
+# is, so they're always safe to strip into `notes` before synonym lookup.
+COSMETIC_PREP_WORDS = {"chopped", "minced", "diced", "sliced"}
+
+# Identity-changing prep words: "dried"/"dehydrated" apples are a
+# meaningfully different food (and different nutrition) from fresh apples,
+# so these must stay eligible to match a synonym key like "dried apples"
+# before being stripped.
+IDENTITY_PREP_WORDS = {"dehydrated", "dried", "fresh", "ground"}
+
+PREPARATION_WORDS = COSMETIC_PREP_WORDS | IDENTITY_PREP_WORDS
 
 
 def singularize(word: str) -> str:
@@ -159,23 +166,23 @@ def normalize_ingredient_name(name: str):
     """
     tokens = name.lower().split()
 
-    notes = []
-    core_tokens = []
+    cosmetic_stripped = [t for t in tokens if t not in COSMETIC_PREP_WORDS]
+    core_tokens = [t for t in cosmetic_stripped if t not in IDENTITY_PREP_WORDS]
 
-    for t in tokens:
-        if t in PREPARATION_WORDS:
-            notes.append(t)
-        else:
-            core_tokens.append(t)
+    # Try synonym matches from least- to most-aggressively stripped, so an
+    # identity-changing word like "dried" stays available to match a key
+    # like "dried apples" even when a cosmetic word ("chopped") preceded it.
+    for candidate_tokens in (cosmetic_stripped, core_tokens):
+        candidate = " ".join(candidate_tokens)
+        if candidate in INGREDIENT_SYNONYMS:
+            normalized = INGREDIENT_SYNONYMS[candidate]
+            notes = [t for t in tokens if t not in candidate_tokens]
+            notes_text = ", ".join(notes) if notes else None
+            return normalized, notes_text
 
-    core = " ".join(core_tokens)
-
-    # Exact synonym match first (most reliable)
-    if core in INGREDIENT_SYNONYMS:
-        normalized = INGREDIENT_SYNONYMS[core]
-    else:
-        # Singularize each token
-        normalized = " ".join(singularize(t) for t in core_tokens)
-
+    # No synonym match at any stage: fall back to plain singularization,
+    # with all prep words (cosmetic and identity) moved to notes.
+    normalized = " ".join(singularize(t) for t in core_tokens)
+    notes = [t for t in tokens if t not in core_tokens]
     notes_text = ", ".join(notes) if notes else None
     return normalized, notes_text
