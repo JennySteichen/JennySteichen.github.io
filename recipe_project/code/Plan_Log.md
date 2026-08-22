@@ -18,8 +18,16 @@ _Last updated: 2026-08-22_
 | 3. Nutrition and validation | 🟡 Partial | Per-recipe `nutrition_summary` now computed (see 2026-08-22 entry) with unmatched ingredients flagged for manual review. Not yet done: any batch/report view of flagged ingredients across the whole collection -- today's work surfaces them per-recipe only. |
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
-| 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. No GUI. |
+| 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
 | 7. Testing, QA, CI | 🔴 Not started | No test suite, no CI pipeline. |
+
+**Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
+step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
+`webapp.py` (read-only: recipe list + detail), `webapp_db.py` (SQLite
+layer), `import_recipes_to_db.py` (separate dev/test population script,
+distinct from the future upload feature). See 2026-08-22 (web app) entry
+below for the canonical-storage decision this is now built on. Steps
+3-16 (ownership, upload, sharing, exports, deploy) not started.
 
 **JSON schema & validation** (called out separately in the plan's "Immediate
 next steps"): ✅ Done — `recipe_schema.json` + `schema_validator.py`, wired
@@ -299,3 +307,87 @@ feature existed.
   small parser addition before leaning on `per_serving` numbers.
 - No batch report exists yet for reviewing `unmatched_ingredients` across
   a whole collection at once -- currently only visible recipe-by-recipe.
+
+---
+
+### 2026-08-22 (web app) — Local FastAPI + SQLite MVP, canonical storage decided
+
+**Built** Implementation Order step 2 from `docs/recipe_app_aws_hosting_plan.md`:
+`webapp.py` (FastAPI, two read-only routes -- recipe list grouped by meal
+type, recipe detail -- reusing the existing `recipe_html_template.html`
+and `render_recipe_html.py` helpers rather than duplicating them),
+`webapp_db.py` (SQLite layer), `recipe_list_template.html` (new).
+`config.yaml` gets `paths.webapp_db`; `requirements.txt` gets
+`fastapi`/`uvicorn`; `.gitignore` gets `data/` (where the local `.db`
+file lives). Note for running it: the plain `uvicorn` command may not be
+on PATH depending on install method -- use `python -m uvicorn webapp:app
+--reload`.
+
+**Bug: recipes displayed twice (or more).** Root cause: the real
+collection has literal duplicate JSON files predating this project's
+dedup work (e.g. 4 separate `amaranth-granola-*.json` files). Content-hash
+dedup at import time collapses byte-identical duplicates, but these
+weren't identical -- two were parsed with the `ingredient_parsing.py` bug
+fixed earlier this session (`normalized_name: "apple"`) and two after
+(`"dried apple"`), so they're 4 genuinely different historical parses of
+the same source recipe, not something a content hash can or should
+silently merge. The real fix is re-running `recipe_ingest.py` itself
+against the real source documents so `resolve_recipe_identity()`
+(same source path + title → update in place) collapses each source file
+back down to one current JSON -- not yet done, flagged to the user rather
+than run unilaterally (it would rewrite JSON across the whole real
+collection). What *was* fixed here: `EXCLUDED_MEAL_TYPES = {"Backup",
+"Testing", "Totry"}` (scratch/staging folders, not real meal categories)
+and hash-based dedup for the byte-identical case, cutting the real
+collection from 5,089 rows down to 612 on import.
+
+**Architecture correction: canonical storage.** Original build (this
+session, hours earlier) had `webapp.py` re-import and fully
+`DELETE`-then-rebuild the recipes table on every server startup, treating
+SQLite as a disposable cache of JSON -- matching what
+`recipe_app_aws_hosting_plan.md` said at the time ("JSON is the
+authoritative recipe record"). User caught two problems with this: (1)
+"adding recipes" and "running the web app" should be separate operations,
+not fused into one startup step, and (2) once the database is meant to be
+the real store (ownership, sharing, edits -- all upcoming features --
+would only ever live in SQLite), rebuilding it from JSON on every run
+would silently discard that state. Resolved by flipping the documented
+architecture: **SQLite is canonical once a recipe is imported; JSON is
+only the ingest pipeline's input/output format**, not something re-read
+as ground truth afterward. Updated `docs/recipe_app_aws_hosting_plan.md`'s
+"Canonical Recipe Storage" and "Backups" sections to say this explicitly
+(the old text called the periodic JSON export "canonical," which now
+directly contradicted the decision). Implementation follows:
+- `import_recipes_to_db.py` — a new **standalone** script (not called by
+  `webapp.py`), explicitly framed in its own docstring as a *dev/test
+  population tool*, not the future "add recipes" feature (Implementation
+  Order step 4's upload endpoint will have its own, separately-built merge
+  logic -- don't extend this script into that).
+- `webapp_db.import_json_recipes()` changed from delete-and-rebuild to an
+  insert-or-update merge (`ON CONFLICT(id) DO UPDATE`), matched by the
+  recipe's own id; it never deletes a row.
+- Wiping the database is now only possible via an explicit, separate
+  `--reset` flag on `import_recipes_to_db.py` (`webapp_db.reset_db()`),
+  never automatic. Per the user: documentation-as-the-record is enough
+  here, no standing assistant-memory entry needed for this rule -- it's
+  the project's own spec, not personal Claude behavior to remember
+  independently of the code.
+
+**Verified:** re-ran `import_recipes_to_db.py` (no `--reset`) against a
+database that already had 612 rows from the old destructive-rebuild
+logic -- reported `Inserted 0, updated 612, skipped 4477`, confirming the
+merge path doesn't touch already-current rows or lose data. Did not
+invoke `--reset` against real data during this session -- confirmed via
+`--help` output only, left for the user to run deliberately.
+
+**Open gaps noted, not yet fixed:**
+- The 4x historical-duplicate problem (amaranth-granola and presumably
+  others) needs a real re-run of `recipe_ingest.py` against
+  `${RECIPE_DIR}` to actually resolve -- flagged to
+  user, not yet scheduled.
+- `import_json_recipes()`'s update path currently overwrites all
+  recipe-content columns unconditionally on every id match. That's fine
+  today (nothing else writes to a recipe row), but once editing/ownership
+  exist, a reimport must not clobber a user's in-app edits just because
+  the ingest pipeline reprocessed the same source file -- needs real
+  conflict handling before that feature lands, not before.

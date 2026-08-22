@@ -7,3 +7,5 @@ pytesseract
 pyyaml
 jinja2
 jsonschema
+fastapi
+uvicorn

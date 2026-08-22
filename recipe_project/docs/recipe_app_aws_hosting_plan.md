@@ -41,10 +41,30 @@ Optional ZIP and PDF exports
 
 ## Canonical Recipe Storage
 
-Recipe data should remain canonical in structured JSON form.
+Recipe JSON produced by the ingest pipeline (`recipe_ingest.py` and
+friends) is the *input* format for getting a recipe into the app -- it is
+how messy source documents (Word docs, PDFs, OCR) become structured data.
+It is not the long-term source of truth.
 
-- **JSON** is the authoritative recipe record.
-- **SQLite** stores recipe JSON plus searchable metadata such as owner, title, visibility, timestamps, and source information.
+Once a recipe has been imported, **SQLite is canonical** for that recipe.
+Ownership, sharing/visibility, edits made through the app, and any other
+app-managed state live only in SQLite and are never derived from or
+overwritten by JSON. Importing -- bulk import today, a user upload
+endpoint later -- must be an insert-or-update merge on recipe-content
+fields, never a rebuild that clears existing rows, so it can never
+silently discard state that only exists in the database. Deleting or
+resetting the database is a destructive action and requires an explicit,
+deliberate request each time -- never something an import/sync process
+does on its own, and never something to do routinely even during
+development without saying so first.
+
+- **JSON** is how recipes enter the system (ingest pipeline output) and
+  how they leave it again (user-facing export, and periodic backup
+  snapshots for portability). It is not re-read as ground truth once a
+  recipe is in SQLite.
+- **SQLite** stores the full recipe record: content, ownership, sharing,
+  timestamps, source provenance. This is the database that gets backed up
+  and restored.
 - **HTML** is generated for browser viewing.
 - **PDF** is generated as an optional printable export.
 - **S3** stores photos and backup/export files, not the live SQLite database.
@@ -219,8 +239,8 @@ Never accept the uploaded recipe's `owner_id` as the new owner. Ownership must a
 Use several backup layers:
 
 1. Lightsail snapshots
-2. Nightly SQLite backup copied to S3
-3. Periodic export of all recipes as canonical JSON
+2. Nightly SQLite backup copied to S3 (the primary backup -- SQLite is canonical, see "Canonical Recipe Storage" above)
+3. Periodic export of all recipes to JSON (a portability/migration format, not the canonical store)
 4. Separate backup of recipe photographs
 
 Suggested backup artifacts:
@@ -239,6 +259,7 @@ The JSON export is especially important because it remains portable if the datab
 - Keep S3 private.
 - Use narrowly scoped IAM permissions.
 - Do not store AWS access keys in source control.
+- Develop locally (laptop), not on the Lightsail box. Once the VM exists, give it a repo-scoped, read-only GitHub deploy key only -- never a write-capable key or a personal account SSH key -- so a compromise of the public-facing production host can't be used to push to this repository.
 - Store secrets in environment variables or AWS-managed secret storage.
 - Validate Cognito tokens server-side.
 - Maintain an application-level approved-user list.

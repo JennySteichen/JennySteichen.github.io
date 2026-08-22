@@ -3,6 +3,7 @@ input_files/
 json_files/
 nutritional_dbs/
 pdf_files/
+data/
 code/.venv/
 **/__pycache__/
 *.pyc
