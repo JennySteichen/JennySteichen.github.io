@@ -249,6 +249,13 @@ The JSON export is especially important because it remains portable if the datab
 - Store secure cookies with `Secure`, `HttpOnly`, and appropriate `SameSite` settings.
 - Log imports and administrative actions.
 - Test backup restoration periodically.
+- Add two-tier Nginx `limit_req` rate limiting, per IP:
+  - Soft (lower) threshold rejects with `429` — a normal, retry-able error for moderate overage.
+  - Hard (upper) threshold rejects with `444` — silently drops severe abuse with ~0 response bytes, via a `try_files ... @named_location;` handoff so the two tiers can use different `limit_req_status` values.
+- Add a single global (site-wide, non-per-IP) Nginx `limit_req` zone keyed on a constant (e.g. `$server_name`) as a blunt last-resort backstop against a distributed multi-IP flood, rejecting with `444`. Sized well above realistic peak family traffic to avoid false positives; kept single-tier (no soft/hard split) to limit config complexity.
+- Add Fail2ban watching Nginx access logs to auto-ban IPs that repeatedly trip the rate limit.
+- Add a bandwidth circuit breaker (cron script checking `vnstat`) that stops Nginx if daily egress crosses a set threshold, capping worst-case data transfer overage cost.
+- Set an AWS Budget alert (e.g. $20-30/month) to get notified immediately of any unexpected spend spike.
 
 ## Estimated Cost
 
@@ -282,6 +289,7 @@ Actual pricing should be checked before provisioning because AWS pricing and dom
 13. Configure Cognito and external identity providers.
 14. Connect Cognito identities to approved local users.
 15. Test with one relative before inviting the complete family group.
+16. Turn the site into a PWA (add a `manifest.json` and service worker) so relatives can install it to their phone home screen, including on iPhone via Safari, without needing a native app or App Store submission.
 
 ## Future Migration Path
 
