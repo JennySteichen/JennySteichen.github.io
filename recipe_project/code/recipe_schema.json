@@ -1,0 +1,93 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "recipe_schema.json",
+  "title": "Recipe",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "title",
+    "author",
+    "contributor",
+    "meal_type",
+    "source",
+    "servings",
+    "time",
+    "ingredients",
+    "instructions",
+    "tags",
+    "nutrition"
+  ],
+  "properties": {
+    "id": { "type": "string", "minLength": 1 },
+    "title": { "type": "string", "minLength": 1 },
+    "author": { "type": ["string", "null"] },
+    "contributor": { "type": ["string", "null"] },
+    "meal_type": { "type": "string", "minLength": 1 },
+    "source": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["file_path", "file_type"],
+      "properties": {
+        "file_path": { "type": "string" },
+        "file_type": { "type": "string" }
+      }
+    },
+    "servings": { "type": ["number", "null"] },
+    "time": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prep_minutes", "cook_minutes"],
+      "properties": {
+        "prep_minutes": { "type": ["number", "null"] },
+        "cook_minutes": { "type": ["number", "null"] }
+      }
+    },
+    "ingredients": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["raw_text", "name", "normalized_name", "quantity", "unit", "notes"],
+        "properties": {
+          "raw_text": { "type": "string" },
+          "name": { "type": "string" },
+          "normalized_name": { "type": "string" },
+          "quantity": { "type": ["number", "null"] },
+          "unit": { "type": ["string", "null"] },
+          "notes": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "instructions": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "nutrition": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["per_serving", "method", "confidence"],
+      "properties": {
+        "per_serving": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "calories_kcal": { "type": ["number", "null"] },
+            "carbohydrates_g": { "type": ["number", "null"] },
+            "fiber_g": { "type": ["number", "null"] },
+            "sugar_alcohols_g": { "type": ["number", "null"] },
+            "protein_g": { "type": ["number", "null"] },
+            "fat_g": { "type": ["number", "null"] },
+            "saturated_fat_g": { "type": ["number", "null"] }
+          }
+        },
+        "method": { "type": "string" },
+        "confidence": { "type": "string", "enum": ["low", "medium", "high"] }
+      }
+    }
+  }
+}

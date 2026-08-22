@@ -1,8 +1,9 @@
-python-docx 
-odfpy 
-pdfminer.six 
-rapidfuzz 
+python-docx
+odfpy
+pdfminer.six
+rapidfuzz
 python-slugify
 pytesseract
 pyyaml
 jinja2
+jsonschema

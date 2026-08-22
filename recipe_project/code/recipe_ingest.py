@@ -16,6 +16,7 @@ from config_utils import *
 from formatting_utils import *
 from read_file_utils import *
 from dietary_rules import *
+from schema_validator import validate_recipe
 
 
 SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt",".odt", ".pdf"}
@@ -205,6 +206,13 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
 
         for block in recipe_blocks:
             recipe = parse_recipe_block(block, meal_type, file_path)
+
+            errors = validate_recipe(recipe)
+            if errors:
+                print(f"WARNING: Skipping invalid recipe '{recipe.get('title', '<unknown>')}' from {file_path}:")
+                for err in errors:
+                    print(f"  - {err}")
+                continue
 
             meal_dir = json_recipe_dir / meal_type
             meal_dir.mkdir(parents=True, exist_ok=True)
