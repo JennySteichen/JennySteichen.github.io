@@ -14,8 +14,8 @@ _Last updated: 2026-08-22_
 | Phase | Status | Notes |
 |---|---|---|
 | 1. Standardize file formats | 🟡 Partial | `.doc` → text conversion works (`read_file_utils.py`, LibreOffice headless). Not verified: `.odt`, `.docx`, OCR via `tesseract` for images, original preservation in `input_files/originals/`. |
-| 2. Preprocess recipes | 🟡 Partial | Ingredient parsing (`ingredient_parsing.py`) and dietary auto-tagging (`dietary_rules.py`) work and are wired into `recipe_ingest.py`. Duplicate/versioning handling is now implemented (content-hash + source-path identity — see 2026-08-22 entry). Nutrition calculation is **still not implemented** (`calculate_nutrition.py` is a non-functional stub) — the remaining blocker for this phase. |
-| 3. Nutrition and validation | 🔴 Not started | Blocked on Phase 2 nutrition calc. |
+| 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
+| 3. Nutrition and validation | 🟡 Partial | Per-recipe `nutrition_summary` now computed (see 2026-08-22 entry) with unmatched ingredients flagged for manual review. Not yet done: any batch/report view of flagged ingredients across the whole collection -- today's work surfaces them per-recipe only. |
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. No GUI. |
@@ -97,7 +97,7 @@ Note: `json_files/` is gitignored, so none of this touched tracked files.
 - `calculate_nutrition.py` is a non-functional stub (undefined variables,
   no function wrapper, 3-entry hardcoded unit table) — real nutrition
   calculation against `nutritional_dbs/FoodData_Central_csv_*/` is the next
-  planned piece of work.
+  planned piece of work. **Resolved 2026-08-22, see below.**
 - `UNIT_MAP` in `ingredient_parsing.py` covers only ~12 unit spellings
   (cup/tbsp/tsp/lb/oz families). No metric units (`g`, `ml`, `kg`, `l`) or
   count-ish units (`clove`, `pinch`, `can`, `package`). Anything outside
@@ -191,3 +191,111 @@ start of a new recipe once the current block already contains an
 `instructions-<hash>.json` with just the leftover instruction lines as its
 "title" block). Seen consistently in every test run above. Pre-existing,
 unrelated to today's work — flagging for a future session.
+
+---
+
+### 2026-08-22 (even later) — Nutrition calculation implemented
+
+**Data source.** The FDC dump (`nutritional_dbs/FoodData_Central_csv_2025-12-18/`)
+has several food datasets; used **SR Legacy + Foundation Foods** only
+(~8,160 items total) — the generic, unbranded USDA reference foods, as
+opposed to Branded Food Products (thousands of specific commercial SKUs,
+wrong granularity for matching a recipe ingredient like "peanut butter").
+`food.csv` (218MB) and `food_nutrient.csv` (1.7GB, ~27M rows covering every
+FDC food) are streamed once and filtered down to just those ~8,160 items'
+descriptions, categories, and the 7 nutrients this project's schema tracks
+(calories, carbs, fiber, sugar alcohols, protein, fat, saturated fat --
+mapped via their FDC nutrient ids). Portion data (`food_portion.csv`) is
+kept per-food for converting cup/tbsp/tsp to grams using that specific
+food's recorded density, not a generic guess. Result is cached to
+`nutritional_dbs/nutrition_index.json` (~46s to build, instant to reload)
+so normal ingest runs don't re-stream gigabytes of CSV every time.
+
+**Matching: fuzzy scoring was tried first and rejected.** The initial
+version used `rapidfuzz.process.extractOne` (a pre-existing project
+dependency) to rank all ~8,160 descriptions by similarity to an
+ingredient's `normalized_name`. Tested against the one real sample recipe
+and it was **confidently wrong**: "peanut butter" best-matched "Candies,
+honey-combed, with peanut butter" over the plain "Peanut butter, smooth
+style, without salt"; "vanilla" matched "Ice creams, vanilla, light";
+"raisin" matched a granola bar. A similarity score doesn't know "candy"
+disqualifies a food as a match for "peanut butter" -- it just sees shared
+characters/words. Rather than tune a threshold on a scoring method that
+had already demonstrated it can rank the wrong food first, replaced it
+entirely with **exact token containment**: a candidate only qualifies if
+*every* word of the ingredient name is literally present in its
+description (e.g. `{"peanut","butter"} ⊆` the candidate's words) -- no
+partial credit. Among qualifying candidates: a plain-ingredient
+`food_category` (Spices and Herbs, Fruits, Nut and Seed Products, ...)
+beats a composite/prepared-dish category (Baked Products, Sweets, Snacks,
+Fast Foods, ...) regardless of word count -- added after "cinnamon" first
+matched "Bread, cinnamon" (2 words, Baked Products) over "Spices, cinnamon,
+ground" (3 words, Spices and Herbs) on a pure fewest-words tiebreak. Within
+the same category tier, fewest words wins (USDA names are "Food,
+qualifier, qualifier, ..." so fewer words usually means a plainer/less
+processed match, e.g. "Peanut butter, creamy" over "..., chunk style,
+without salt"). `rapidfuzz` is no longer used by this file.
+
+**Unit conversion:** weight units (`oz`, `lb`) convert directly (no
+ambiguity). Volume units (`cup`, `tbsp`, `tsp`) use the matched food's own
+FDC portion weight when available; when it isn't, fall back to a generic
+water-density volume estimate (explicitly wrong for e.g. flour or honey)
+and that always caps the recipe's `confidence` at `"low"`.
+
+**Honesty over completeness:** an ingredient with no confident match, or
+no parsable quantity/unit, contributes nothing and is listed in a new
+`unmatched_ingredients` field (schema updated to require it on every
+non-null `nutrition` object) rather than being guessed at -- directly
+implements Project_Plan.md Phase 3's "Flag any missing ingredient matches
+for manual review." `servings` is also usually `null` right now (nothing
+in the pipeline parses a "Serves 4" line yet -- separate, not-yet-tracked
+gap), so `per_serving` currently often means "per whole recipe" when that's
+the case; `confidence` reflects this (`"high"` requires known servings,
+every ingredient matched, and no generic-density fallback used;
+`"medium"`/`"low"` otherwise).
+
+**Wired into `recipe_ingest.py`:** `config.yaml` gets two new keys,
+`paths.nutritional_db_dir` and `paths.nutrition_index_cache`. The index
+loads once per ingest run (or builds+caches it if missing); if the FDC dir
+isn't configured or doesn't exist, ingest still runs with
+`nutrition: null` on every recipe rather than failing, same as before this
+feature existed.
+
+**Verified:**
+- Rebuilt the index from the real FDC CSVs (46s, 8,157 foods) and ran the
+  full pipeline against the repo's one real sample recipe
+  (`amaranth-granola`) end to end: 6 of 7 ingredients matched sensibly
+  (peanut butter, agave syrup, raisin, dried apple, cinnamon, vanilla);
+  "puffed amaranth" correctly stayed unmatched (SR Legacy/Foundation has
+  amaranth grain and amaranth flour, but no puffed variant -- not guessing
+  a stand-in for something whose bulk density would be very different).
+  Passed `schema_validator.validate_recipe`.
+- Spot-checked matching against the real personal recipe collection
+  (`${RECIPE_DIR}\JSONRecipes\processed_files\`,
+  read-only, nothing written) across a random sample of 50 clean-looking
+  ingredient names out of 1,532 distinct ones: 20 matched, all sensible
+  (mustard seed, butternut squash, oregano, baking powder, tahini,
+  vegetable oil, chili powder, garlic, tofu, ...). Most of the 30 misses
+  had leftover parsing debris in `normalized_name` (stray prep words,
+  fragments like `"c raisins,"` or `"of pure maple syrup"`, one literal
+  `"optional"`) rather than being real matching failures -- a pre-existing
+  ingredient-parsing gap, not something today's work should paper over by
+  guessing.
+- Confirmed dedup interaction: re-running ingest against the repo's sample
+  correctly reported `Deduplicated` once (the stored `source.file_path`
+  was still in its pre-migration relative form from before the duplicate-
+  handling work) and `Unchanged, skipping` on the run after that, with
+  `nutrition` populated both times.
+
+**Open gaps noted, not yet fixed:**
+- Single-word, genuinely ambiguous ingredient names can still land on a
+  debatable match (`"pepper"` → "Pepper, banana, raw"; `"cranberry"` →
+  "Cranberry juice, unsweetened") since nothing in a bare word disambiguates
+  fresh/whole vs. juiced vs. variety. Not wrong data, just not necessarily
+  what the recipe meant.
+- `servings` is essentially never populated (nothing parses a "Serves N" /
+  "Makes N servings" line from the source document yet), which is why most
+  recipes will show `confidence: "low"` even with clean matches -- worth a
+  small parser addition before leaning on `per_serving` numbers.
+- No batch report exists yet for reviewing `unmatched_ingredients` across
+  a whole collection at once -- currently only visible recipe-by-recipe.

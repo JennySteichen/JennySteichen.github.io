@@ -24,11 +24,15 @@ What this program deliberately does NOT yet do
 This is intentional, not a limitation.
 
 ❌ No aggressive ingredient parsing
-❌ No nutrition inference
 ❌ No LLM dependency
 ❌ No assumption that formatting is consistent
 
 These are Phase-2 enhancements, once you validate that ingestion is reliable
+
+Nutrition inference and cross-file deduplication *are* now implemented
+(`calculate_nutrition.py`, `resolve_recipe_identity()` in
+`recipe_ingest.py`) -- see [Plan_Log.md](Plan_Log.md) for current status
+and design notes on both.
 
 ## Recommended next upgrades (in order)
 
@@ -38,10 +42,6 @@ These are Phase-2 enhancements, once you validate that ingestion is reliable
 - Especially for PDFs and messy docs
 - Recipe confidence scoring
 - Flag “low-confidence” parses for manual review
-- Deduplication
-- Detect same recipe across files
-- Nutrition enrichment
-- External DB or estimation engine
 
 ## Directory Structure
 recipe_dir/

@@ -76,7 +76,7 @@
     "nutrition": {
       "type": ["object", "null"],
       "additionalProperties": false,
-      "required": ["per_serving", "method", "confidence"],
+      "required": ["per_serving", "method", "confidence", "unmatched_ingredients"],
       "properties": {
         "per_serving": {
           "type": "object",
@@ -92,7 +92,12 @@
           }
         },
         "method": { "type": "string" },
-        "confidence": { "type": "string", "enum": ["low", "medium", "high"] }
+        "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+        "unmatched_ingredients": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ingredients that couldn't be confidently matched to a FoodData Central food or converted to grams; excluded from per_serving totals. Flagged for manual review, per Project_Plan.md Phase 3."
+        }
       }
     }
   }

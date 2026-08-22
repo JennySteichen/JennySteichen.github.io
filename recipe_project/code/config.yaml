@@ -2,6 +2,8 @@ paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${RECIPE_DIR}/JSONRecipes/processed_files"
   libreoffice: "C:/Program Files/LibreOffice/program/soffice.exe"
+  nutritional_db_dir: "../nutritional_dbs/FoodData_Central_csv_2025-12-18/FoodData_Central_csv_2025-12-18"
+  nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
 
 processing:
   recursive: true

@@ -18,6 +18,7 @@ from formatting_utils import *
 from read_file_utils import *
 from dietary_rules import *
 from schema_validator import validate_recipe
+from calculate_nutrition import load_or_build_index, calculate_recipe_nutrition
 
 
 SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt",".odt", ".pdf"}
@@ -225,7 +226,7 @@ def split_into_recipes(lines):
     return recipes
 
 
-def parse_recipe_block(block, meal_type, source_path, resolved_source_path):
+def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutrition_index=None):
     title = block[0]
 
     ingredients = []
@@ -268,6 +269,8 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path):
         "nutrition": None
     }
     recipe["tags"] = infer_dietary_tags(recipe)
+    if nutrition_index is not None:
+        recipe["nutrition"] = calculate_recipe_nutrition(recipe, nutrition_index)
     recipe["content_hash"] = compute_content_hash(recipe)
 
     return recipe
@@ -319,7 +322,7 @@ def resolve_recipe_identity(recipe, resolved_source_path, meal_type, json_recipe
     return "new", new_id, meal_dir / f"{new_id}.json"
 
 
-def process_recipe_dir(recipe_dir, json_recipe_dir):
+def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None):
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
@@ -347,7 +350,9 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
         resolved_source_path = str(file_path.resolve())
 
         for block in recipe_blocks:
-            recipe = parse_recipe_block(block, meal_type, file_path, resolved_source_path)
+            recipe = parse_recipe_block(
+                block, meal_type, file_path, resolved_source_path, nutrition_index
+            )
 
             action, recipe_id, out_path = resolve_recipe_identity(
                 recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash
@@ -443,11 +448,28 @@ if __name__ == "__main__":
 
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
 
+    # Nutrition calculation is optional: if the FDC dump isn't configured
+    # or isn't present, ingest still runs -- recipes just get
+    # nutrition: null, same as before this feature existed.
+    nutrition_index = None
+    nutritional_db_dir = config["paths"].get("nutritional_db_dir")
+    if nutritional_db_dir:
+        nutritional_db_dir = Path(nutritional_db_dir)
+        if nutritional_db_dir.exists():
+            cache_path = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
+            print(f"Loading nutrition index (cached at {cache_path})...")
+            nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)
+            print(f"Nutrition index ready: {len(nutrition_index['foods'])} foods.")
+        else:
+            print(f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); skipping nutrition calculation.")
+    else:
+        print("WARNING: paths.nutritional_db_dir not set in config; skipping nutrition calculation.")
 
     # Run pipeline
     print(f"Recipe Dir: {recipe_dir}")
     print(f"JSON Recipe Dir: {json_recipe_dir}")
     process_recipe_dir(
         recipe_dir=recipe_dir,
-        json_recipe_dir=json_recipe_dir
+        json_recipe_dir=json_recipe_dir,
+        nutrition_index=nutrition_index
     )
