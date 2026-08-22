@@ -1,5 +1,5 @@
 paths:
-  recipe_dir: "${RECIPE_DIR}/JSONRecipes/input_files"
+  recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${RECIPE_DIR}/JSONRecipes/processed_files"
   libreoffice: "C:/Program Files/LibreOffice/program/soffice.exe"
 

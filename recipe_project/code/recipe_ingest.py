@@ -10,7 +10,7 @@ from pathlib import Path
 from docx import Document
 from odf import text, teletype
 from odf.opendocument import load as load_odt
-from pdfminer.high_level import extract_text
+import pdfplumber
 
 from config_utils import *
 from formatting_utils import *
@@ -27,7 +27,7 @@ SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt",".odt", ".pdf"}
 # -------------------------
 
 def generate_id(title):
-    return f"{slugify(title)}-{uuid.uuid4().hex[:8]}"
+    return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
 
 def clean_lines(text):
@@ -61,7 +61,9 @@ def read_odt(path):
 
 
 def read_pdf(path):
-    return extract_text(path)
+    with pdfplumber.open(path) as pdf:
+        pages = [page.extract_text() or "" for page in pdf.pages]
+    return "\n".join(pages)
 
 
 def read_file(path):
@@ -88,6 +90,10 @@ def read_file(path):
     # --- OpenDocument ---
     if ext == ".odt":
         return read_odt(path)
+
+    # --- Plain text ---
+    if ext == ".txt":
+        return read_text_file_safely(path)
 
     # --- PDF ---
     if ext == ".pdf":
@@ -199,10 +205,19 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
         if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
             continue
 
-        meal_type = normalize_meal_type(file_path.parent.name)
-        text = read_file(file_path)
-        lines = clean_lines(text)
-        recipe_blocks = split_into_recipes(lines)
+        if file_path.name.startswith("~$"):
+            # Word/LibreOffice lock file left behind by an open document,
+            # not real recipe content.
+            continue
+
+        try:
+            meal_type = normalize_meal_type(file_path.parent.name)
+            text = read_file(file_path)
+            lines = clean_lines(text)
+            recipe_blocks = split_into_recipes(lines)
+        except Exception as e:
+            print(f"WARNING: Skipping unreadable file {file_path}: {e}")
+            continue
 
         for block in recipe_blocks:
             recipe = parse_recipe_block(block, meal_type, file_path)
@@ -218,8 +233,12 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
             meal_dir.mkdir(parents=True, exist_ok=True)
 
             out_path = meal_dir / f"{recipe['id']}.json"
-            with open(out_path, "w", encoding="utf-8") as f:
-                json.dump(recipe, f, indent=2, ensure_ascii=False)
+            try:
+                with open(out_path, "w", encoding="utf-8") as f:
+                    json.dump(recipe, f, indent=2, ensure_ascii=False)
+            except OSError as e:
+                print(f"WARNING: Failed to write recipe '{recipe.get('title', '<unknown>')}' from {file_path}: {e}")
+                continue
 
             print(f"Created {out_path}")
 

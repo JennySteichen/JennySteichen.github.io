@@ -1,6 +1,6 @@
 python-docx
 odfpy
-pdfminer.six
+pdfplumber
 rapidfuzz
 python-slugify
 pytesseract
