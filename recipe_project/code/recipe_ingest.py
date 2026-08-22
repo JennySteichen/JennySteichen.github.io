@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import uuid
@@ -28,6 +29,84 @@ SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt",".odt", ".pdf"}
 
 def generate_id(title):
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
+
+
+def compute_content_hash(recipe):
+    """
+    Stable fingerprint of a recipe's *parsed* content, used to tell whether
+    two recipes are the same, one is an edited version of the other, or
+    they're genuinely different (e.g. a dairy-free fork).
+
+    Deliberately built from parsed/normalized fields, not raw_text or file
+    bytes -- so re-OCR'ing the same document, or other purely cosmetic
+    differences, don't look like a content change.
+    """
+    canonical = {
+        "title": recipe["title"],
+        "servings": recipe["servings"],
+        "time": recipe["time"],
+        "ingredients": [
+            {
+                "normalized_name": ing["normalized_name"],
+                "quantity": ing["quantity"],
+                "unit": ing["unit"],
+                "notes": ing["notes"],
+            }
+            for ing in recipe["ingredients"]
+        ],
+        "instructions": recipe["instructions"],
+    }
+    blob = json.dumps(canonical, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(blob.encode("utf-8")).hexdigest()
+
+
+def load_existing_index(json_recipe_dir):
+    """
+    Scan already-ingested recipe JSONs and index them two ways:
+    - by_source: (resolved source file path, title) -> record
+      Catches "I edited the original recipe" -- same file, same title,
+      content may have changed.
+    - by_hash: content_hash -> record
+      Catches "this is the same recipe" regardless of file path -- an
+      exact duplicate, or a file that moved to a new folder.
+
+    Recipes ingested before content_hash existed are hashed on the fly so
+    they still participate in dedup without needing to be re-ingested first.
+    """
+    by_source = {}
+    by_hash = {}
+
+    for json_path in Path(json_recipe_dir).rglob("*.json"):
+        try:
+            with open(json_path, "r", encoding="utf-8") as f:
+                existing = json.load(f)
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"WARNING: Skipping unreadable existing JSON {json_path}: {e}")
+            continue
+
+        try:
+            content_hash = existing.get("content_hash") or compute_content_hash(existing)
+        except (KeyError, TypeError) as e:
+            print(f"WARNING: Skipping malformed existing JSON {json_path}: {e}")
+            continue
+
+        source_path = existing.get("source", {}).get("file_path")
+        title = existing.get("title")
+
+        record = {
+            "id": existing.get("id"),
+            "path": json_path,
+            "content_hash": content_hash,
+            "meal_type": existing.get("meal_type"),
+        }
+
+        if source_path and title:
+            by_source[(source_path, title)] = record
+        # First-seen wins if multiple existing files somehow share a hash;
+        # any of them is a valid target to update in place.
+        by_hash.setdefault(content_hash, record)
+
+    return by_source, by_hash
 
 
 def clean_lines(text):
@@ -146,7 +225,7 @@ def split_into_recipes(lines):
     return recipes
 
 
-def parse_recipe_block(block, meal_type, source_path):
+def parse_recipe_block(block, meal_type, source_path, resolved_source_path):
     title = block[0]
 
     ingredients = []
@@ -167,14 +246,15 @@ def parse_recipe_block(block, meal_type, source_path):
             instructions.append(line)
 
     recipe = {
-        "id": generate_id(title),
+        # Placeholder; overwritten once we know whether this is a new
+        # recipe or an update/move of an existing one (see process_recipe_dir).
+        "id": None,
         "title": title,
         "author": None,
-        "source": None,
         "contributor": "Jenny Steichen",
         "meal_type": meal_type,
         "source": {
-            "file_path": str(source_path),
+            "file_path": resolved_source_path,
             "file_type": source_path.suffix[1:]
         },
         "servings": None,
@@ -188,6 +268,7 @@ def parse_recipe_block(block, meal_type, source_path):
         "nutrition": None
     }
     recipe["tags"] = infer_dietary_tags(recipe)
+    recipe["content_hash"] = compute_content_hash(recipe)
 
     return recipe
 
@@ -196,10 +277,54 @@ def parse_recipe_block(block, meal_type, source_path):
 # Main processing pipeline
 # -------------------------
 
+def resolve_recipe_identity(recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash):
+    """
+    Decide whether this parsed recipe is new, an update to an existing
+    recipe (same source file + title, content changed), or a move/duplicate
+    of an existing recipe found under a different source path (same
+    content_hash). Returns (action, id, out_path) where action is one of
+    "new", "updated", "moved", or "unchanged" ("unchanged" means: don't
+    write anything, out_path/id point at the untouched existing file).
+    """
+    existing = by_source.get((resolved_source_path, recipe["title"]))
+    if existing:
+        if existing["content_hash"] == recipe["content_hash"]:
+            return "unchanged", existing["id"], existing["path"]
+        # Same file, same title, different content: an in-place edit of the
+        # original. Keep a single JSON -- overwrite, don't accumulate.
+        return "updated", existing["id"], existing["path"]
+
+    moved = by_hash.get(recipe["content_hash"])
+    if moved:
+        # Same content found under a different source path: either the file
+        # was moved/reorganized, or it's an exact duplicate of another file.
+        # Either way, the plan is "only one JSON" -- reuse its id.
+        out_path = moved["path"]
+        if moved["meal_type"] != meal_type:
+            # Moved to a different meal category folder; relocate the JSON
+            # to match instead of leaving a stale copy behind.
+            meal_dir = json_recipe_dir / meal_type
+            meal_dir.mkdir(parents=True, exist_ok=True)
+            new_path = meal_dir / moved["path"].name
+            try:
+                moved["path"].unlink()
+            except OSError as e:
+                print(f"WARNING: Failed to remove stale JSON {moved['path']}: {e}")
+            out_path = new_path
+        return "moved", moved["id"], out_path
+
+    meal_dir = json_recipe_dir / meal_type
+    meal_dir.mkdir(parents=True, exist_ok=True)
+    new_id = generate_id(recipe["title"])
+    return "new", new_id, meal_dir / f"{new_id}.json"
+
+
 def process_recipe_dir(recipe_dir, json_recipe_dir):
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
+
+    by_source, by_hash = load_existing_index(json_recipe_dir)
 
     for file_path in recipe_dir.rglob("*"):
         if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
@@ -219,8 +344,20 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
             print(f"WARNING: Skipping unreadable file {file_path}: {e}")
             continue
 
+        resolved_source_path = str(file_path.resolve())
+
         for block in recipe_blocks:
-            recipe = parse_recipe_block(block, meal_type, file_path)
+            recipe = parse_recipe_block(block, meal_type, file_path, resolved_source_path)
+
+            action, recipe_id, out_path = resolve_recipe_identity(
+                recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash
+            )
+
+            if action == "unchanged":
+                print(f"Unchanged, skipping: {out_path}")
+                continue
+
+            recipe["id"] = recipe_id
 
             errors = validate_recipe(recipe)
             if errors:
@@ -229,10 +366,6 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
                     print(f"  - {err}")
                 continue
 
-            meal_dir = json_recipe_dir / meal_type
-            meal_dir.mkdir(parents=True, exist_ok=True)
-
-            out_path = meal_dir / f"{recipe['id']}.json"
             try:
                 with open(out_path, "w", encoding="utf-8") as f:
                     json.dump(recipe, f, indent=2, ensure_ascii=False)
@@ -240,7 +373,17 @@ def process_recipe_dir(recipe_dir, json_recipe_dir):
                 print(f"WARNING: Failed to write recipe '{recipe.get('title', '<unknown>')}' from {file_path}: {e}")
                 continue
 
-            print(f"Created {out_path}")
+            verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
+            print(f"{verb} {out_path}")
+
+            record = {
+                "id": recipe["id"],
+                "path": out_path,
+                "content_hash": recipe["content_hash"],
+                "meal_type": meal_type,
+            }
+            by_source[(resolved_source_path, recipe["title"])] = record
+            by_hash[recipe["content_hash"]] = record
 
 
 # -------------------------

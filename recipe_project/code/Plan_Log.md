@@ -14,7 +14,7 @@ _Last updated: 2026-08-22_
 | Phase | Status | Notes |
 |---|---|---|
 | 1. Standardize file formats | 🟡 Partial | `.doc` → text conversion works (`read_file_utils.py`, LibreOffice headless). Not verified: `.odt`, `.docx`, OCR via `tesseract` for images, original preservation in `input_files/originals/`. |
-| 2. Preprocess recipes | 🟡 Partial | Ingredient parsing (`ingredient_parsing.py`) and dietary auto-tagging (`dietary_rules.py`) work and are wired into `recipe_ingest.py`. Nutrition calculation is **not implemented** (`calculate_nutrition.py` is a non-functional stub). Duplicate/versioning handling (re-ingest same source → same recipe) is **not implemented** — see bug log. |
+| 2. Preprocess recipes | 🟡 Partial | Ingredient parsing (`ingredient_parsing.py`) and dietary auto-tagging (`dietary_rules.py`) work and are wired into `recipe_ingest.py`. Duplicate/versioning handling is now implemented (content-hash + source-path identity — see 2026-08-22 entry). Nutrition calculation is **still not implemented** (`calculate_nutrition.py` is a non-functional stub) — the remaining blocker for this phase. |
 | 3. Nutrition and validation | 🔴 Not started | Blocked on Phase 2 nutrition calc. |
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
@@ -108,3 +108,86 @@ Note: `json_files/` is gitignored, so none of this touched tracked files.
   same source file mints a fresh ID rather than recognizing it as the same
   recipe, so repeated runs accumulate duplicates instead of updating in
   place. Observed directly when regenerating the amaranth-granola sample.
+  **Resolved 2026-08-22, see below.**
+
+---
+
+### 2026-08-22 (later) — Duplicate/versioning design + implementation
+
+**Design discussion.** Before building anything, worked out what "duplicate"
+should actually mean, using three cases the user described:
+
+1. Two recipes that are exactly the same → should collapse to **one** JSON.
+2. The original recipe gets edited/updated → only the **updated** version
+   should be kept (not both).
+3. The original is deliberately forked (e.g. a dairy-free copy made
+   alongside the original) → **both** should be kept as separate recipes.
+
+This maps onto two independent identity signals, checked in order:
+- **Same source file path + same title, content differs** → an edit of the
+  original. Update the existing JSON in place (same id), don't keep the old
+  version (case 2).
+- **Different source file path, but identical parsed content** (a
+  `content_hash` over title/servings/time/ingredients/instructions, not raw
+  file bytes or file hash — so OCR/whitespace noise doesn't count as a
+  change) → the same recipe under a different path: either an exact
+  duplicate or a moved/reorganized file. Collapse to one JSON either way
+  (case 1).
+- **Neither matches** → a genuinely new/different recipe (case 3, e.g. the
+  dairy-free fork — different ingredients means a different content_hash,
+  different source path means no path match either). Gets its own id, both
+  kept.
+
+Two open questions were resolved with the user before implementing:
+- **Should an in-place update keep any trace of the old version?** →
+  **No — full overwrite**, matching what the user described ("I only want
+  to keep the JSON for the updated version"). No `_v2.json` files, no
+  embedded version history.
+- **If a file's content is unchanged but it moved to a new folder, should
+  that update the existing recipe's path (still one JSON) or count as a new
+  recipe?** → **Update the existing recipe's path**, so reorganizing
+  `input_files/` doesn't spawn duplicate JSONs that need manual cleanup.
+
+**Implementation** (`recipe_ingest.py`, `recipe_schema.json`):
+- `compute_content_hash(recipe)` — sha256 over a canonical JSON blob of the
+  parsed fields (title, servings, time, ingredients'
+  normalized_name/quantity/unit/notes, instructions). Stored as a new
+  required `content_hash` field on every recipe (schema updated to match).
+- `load_existing_index(json_recipe_dir)` — scans previously-ingested JSONs
+  once per run into two lookup dicts: `by_source` keyed on
+  `(resolved_source_path, title)`, `by_hash` keyed on `content_hash`.
+  Recipes ingested before this change (no stored `content_hash`) are hashed
+  on the fly so they still participate in dedup without needing to be
+  touched first.
+- `resolve_recipe_identity(...)` — checks `by_source` first (edit-in-place),
+  then `by_hash` (duplicate/move — relocates the JSON's meal-category folder
+  too if that changed), then falls back to a fresh id (new recipe). Returns
+  one of `unchanged` (skip, no write), `updated`, `moved`, or `new`.
+- `source.file_path` is now stored as a **resolved absolute path** (was
+  whatever relative/absolute form was passed on the CLI) so path-based
+  identity is stable regardless of the working directory ingest is run
+  from. This also means the first re-ingest after this change will treat
+  every existing recipe's old relative path as "moved" to its new absolute
+  form (harmless — content_hash still matches, so it updates in place
+  rather than duplicating).
+
+**Verified** with a throwaway scratch recipe (outside the repo, `.txt`
+fixtures — no real recipe files touched) across all four scenarios:
+
+| Scenario | Result |
+|---|---|
+| Re-run, nothing changed | `Unchanged, skipping` — no write |
+| Same file, content edited | `Updated` — same id, overwritten in place |
+| File moved to a different meal-category folder | `Deduplicated` — same id, JSON relocated, old copy removed |
+| New file, different title/content (fork) | `Created` — new id, both recipes kept |
+
+Also ran the two produced JSONs through `schema_validator.validate_recipe`
+— no errors.
+
+**New bug noticed, not yet fixed:** `split_into_recipes()`'s title-detection
+heuristic mistakes a section-header line (e.g. `"Instructions"`) for the
+start of a new recipe once the current block already contains an
+"ingredients" keyword, producing a spurious extra pseudo-recipe (e.g. an
+`instructions-<hash>.json` with just the leftover instruction lines as its
+"title" block). Seen consistently in every test run above. Pre-existing,
+unrelated to today's work — flagging for a future session.

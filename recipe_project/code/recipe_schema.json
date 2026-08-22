@@ -11,6 +11,7 @@
     "contributor",
     "meal_type",
     "source",
+    "content_hash",
     "servings",
     "time",
     "ingredients",
@@ -21,6 +22,11 @@
   "properties": {
     "id": { "type": "string", "minLength": 1 },
     "title": { "type": "string", "minLength": 1 },
+    "content_hash": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Fingerprint of the parsed recipe content (title, ingredients, instructions, etc.), used to detect duplicate/moved/updated recipes across ingest runs. Not derived from raw file bytes."
+    },
     "author": { "type": ["string", "null"] },
     "contributor": { "type": ["string", "null"] },
     "meal_type": { "type": "string", "minLength": 1 },
