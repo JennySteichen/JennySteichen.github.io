@@ -1,5 +1,6 @@
 html_files/
-input_files/
+input_files/*
+!input_files/FormatTests/
 json_files/
 nutritional_dbs/
 pdf_files/
