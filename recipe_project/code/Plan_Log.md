@@ -9,11 +9,11 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-08-22_
+_Last updated: 2026-10-04_
 
 | Phase | Status | Notes |
 |---|---|---|
-| 1. Standardize file formats | 🟡 Partial | `.doc` → text conversion works (`read_file_utils.py`, LibreOffice headless). Not verified: `.odt`, `.docx`, OCR via `tesseract` for images, original preservation in `input_files/originals/`. |
+| 1. Standardize file formats | 🟢 Done (scope narrowed) | Covers recipe *instruction* files only: `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` readers and OCR for photographed recipe-text images (`read_image()` in `recipe_ingest.py`, via `pytesseract` + the Tesseract OCR engine, now installed) are all implemented and verified against real files from the collection (see 2026-10-04 entries). "Preserve originals" turned out to mean dish photos, not source text documents (ingest is already confirmed read-only against every source type) — dish-photo recognition/extraction/storage is its own feature with its own design (resizing for display, S3 backup of the original), explicitly moved out of this phase into a later one, not something left undone here. |
 | 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
 | 3. Nutrition and validation | 🟡 Partial | Per-recipe `nutrition_summary` now computed (see 2026-08-22 entry) with unmatched ingredients flagged for manual review. Not yet done: any batch/report view of flagged ingredients across the whole collection -- today's work surfaces them per-recipe only. |
 | 4. Menu creation workflow | 🔴 Not started | |
@@ -41,6 +41,98 @@ into `recipe_ingest.py` (validates every recipe on save).
 ---
 
 ## Session Log
+
+### 2026-10-04 — Phase 1 (standardize file formats) closed out: verified existing readers, added and verified OCR
+
+**Scope correction.** `Project_Plan.md`'s Phase 1 "preserve originals in
+`input_files/originals/`" was re-examined against what it would actually
+require. Ingest is already confirmed read-only against every source file
+type (no `os.remove`/`shutil.move`/`rename` anywhere in the codebase —
+established in the 2026-08-22 Bug #2 entry), so a source text document is
+never at risk just by being ingested; duplicating it into an `originals/`
+folder would add nothing. The real need turned out to be different: saving
+a **dish photo** (a picture of the finished food) when one accompanies a
+recipe, since OCR/text-extraction is inherently lossy for that kind of
+content. That's a distinct feature (recognizing a photo vs. a text source,
+extracting embedded images from documents, resizing for display, S3 backup
+of the original) with its own design — **explicitly deferred to a later
+phase**, not attempted here. This session's scope stayed on recipe
+*instructions*: verifying the untested text readers, and adding OCR only
+for the case where the recipe text itself arrives as a photographed/
+scanned image.
+
+**Verified `.docx`, `.odt`, `.pdf` against real files** (read-only, direct
+calls to `read_docx`/`read_odt`/`read_pdf` — no JSON written, nothing in
+`${RECIPE_DIR}` modified):
+- `read_pdf` against `Downloads\Chickpea Pancakes with Mushroom Sauce.pdf`
+  — title, ingredients, and numbered instructions all extracted cleanly.
+- `read_odt` against `Chickpea Crepes with Vegetables.odt` — extracted
+  correctly including bullet points and unicode (`¾`, `½`, `↑`, `↓`).
+- `read_docx` against `Chutneys\Basil Walnut Pesto.docx` — extracted
+  correctly.
+
+All three were already implemented and dispatched from `read_file()`
+before this session (not new code) — they just had zero test coverage
+before now.
+
+**Added OCR for photographed recipe-text images** (new):
+- New `read_image()` in `recipe_ingest.py`, using `pytesseract` (listed in
+  `requirements.txt` but previously never imported/used anywhere) +
+  Pillow (now an explicit `requirements.txt` dependency; was already
+  installed transitively). Wired into `read_file()` for `.png`/`.jpg`/
+  `.jpeg`, same role as the other readers — the image IS the text source
+  (e.g. a photographed recipe card), not a dish photo.
+- Optional `paths.tesseract` config key (mirrors the existing
+  `paths.libreoffice` pattern) to point at the Tesseract binary if it
+  isn't on `PATH`.
+- `SUPPORTED_EXTENSIONS` was hardcoded in `recipe_ingest.py` and silently
+  ignored `config.yaml`'s `processing.supported_extensions` key (dead
+  config since the file was first written). Fixed: `config.yaml` now
+  includes the image extensions, and `process_recipe_dir()` takes a
+  `supported_extensions` param that `__main__` populates from config
+  (falling back to a `DEFAULT_SUPPORTED_EXTENSIONS` constant if the key is
+  missing), so the config key is live going forward.
+- **Live-verified** after the user installed the Tesseract OCR engine
+  (UB-Mannheim Windows build) at the default
+  `C:\Program Files\Tesseract-OCR\tesseract.exe` (not added to `PATH`, so
+  `config.yaml`'s new `paths.tesseract` key now points at it directly —
+  same pattern as `paths.libreoffice`). Ran `read_image()` read-only
+  against a real photographed recipe page from the collection,
+  `Nutrarian Recipes\DaalRecipePage1.jpg`: OCR correctly extracted the
+  bulk of the recipe text (ingredient/instruction content all
+  recognizable). As expected for a real photographed page, output has
+  some character-level noise (e.g. "jemon" for "lemon") and a little
+  column-order mixing from the source's two-column layout — a quality
+  characteristic of OCR on real photos, not a bug in `read_image()` or
+  its dispatch.
+
+**Added committed test fixtures** under new `input_files/FormatTests/`:
+`Test Lentil Soup.docx` and `.pdf` (the `.pdf` generated by converting the
+`.docx` via the same LibreOffice headless `--convert-to pdf` call the
+project already uses for `.doc`→text, rather than adding a new
+PDF-writing dependency just for a test file), and `Test Roasted
+Carrots.odt`. Ran the full `recipe_ingest.py` pipeline against this
+folder (scratch output dir, not the real `json_recipe_dir`, deleted
+after) end to end: both real recipes parsed correctly (ingredients,
+tags, nutrition all populated) and passed `schema_validator`.
+
+**Pre-existing bug reconfirmed, not fixed (out of scope here):** the
+2026-08-22 "Instructions" mis-detected-as-title bug (see that entry)
+reproduced identically on every fixture run here — e.g. "Test Lentil
+Soup" lost its own `instructions` (cut short at the "Instructions"
+header) and spawned a spurious `instructions-<hash>.json` pseudo-recipe.
+Confirms the bug lives purely in `split_into_recipes()`'s text heuristic,
+downstream of `read_file()` — it reproduces identically regardless of
+which reader produced the text, so it's unrelated to file-format
+handling and doesn't block Phase 1.
+
+**Open gaps:**
+- Dish-photo recognition/extraction/storage — deferred to a later phase,
+  not scheduled yet.
+- The pre-existing `split_into_recipes()` title-detection bug (still
+  unfixed, still tracked from 2026-08-22).
+
+---
 
 ### 2026-08-22
 
