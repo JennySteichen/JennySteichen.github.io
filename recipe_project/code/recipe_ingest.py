@@ -12,6 +12,8 @@ from docx import Document
 from odf import text, teletype
 from odf.opendocument import load as load_odt
 import pdfplumber
+import pytesseract
+from PIL import Image
 
 from config_utils import *
 from formatting_utils import *
@@ -21,7 +23,8 @@ from schema_validator import validate_recipe
 from calculate_nutrition import load_or_build_index, calculate_recipe_nutrition
 
 
-SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt",".odt", ".pdf"}
+# Used when config.yaml has no processing.supported_extensions key.
+DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png", ".jpg", ".jpeg"}
 
 
 # -------------------------
@@ -146,6 +149,21 @@ def read_pdf(path):
     return "\n".join(pages)
 
 
+def read_image(path):
+    """
+    OCR a photographed/scanned recipe-text image (e.g. a photo of a recipe
+    card) into plain text, same role as the other readers below -- the
+    image IS the recipe's text source, not a dish photo (that's separate,
+    not-yet-built territory).
+    """
+    tesseract_cmd = config.get("paths", {}).get("tesseract")
+    if tesseract_cmd:
+        pytesseract.pytesseract.tesseract_cmd = tesseract_cmd
+
+    with Image.open(path) as img:
+        return pytesseract.image_to_string(img)
+
+
 def read_file(path):
     ext = path.suffix.lower()
 
@@ -178,6 +196,10 @@ def read_file(path):
     # --- PDF ---
     if ext == ".pdf":
         return read_pdf(path)
+
+    # --- Photographed/scanned recipe text ---
+    if ext in (".png", ".jpg", ".jpeg"):
+        return read_image(path)
 
     raise ValueError(f"Unsupported file type: {path}")
 
@@ -322,15 +344,18 @@ def resolve_recipe_identity(recipe, resolved_source_path, meal_type, json_recipe
     return "new", new_id, meal_dir / f"{new_id}.json"
 
 
-def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None):
+def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None):
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
 
+    if supported_extensions is None:
+        supported_extensions = DEFAULT_SUPPORTED_EXTENSIONS
+
     by_source, by_hash = load_existing_index(json_recipe_dir)
 
     for file_path in recipe_dir.rglob("*"):
-        if file_path.suffix.lower() not in SUPPORTED_EXTENSIONS:
+        if file_path.suffix.lower() not in supported_extensions:
             continue
 
         if file_path.name.startswith("~$"):
@@ -465,11 +490,16 @@ if __name__ == "__main__":
     else:
         print("WARNING: paths.nutritional_db_dir not set in config; skipping nutrition calculation.")
 
+    supported_extensions = set(
+        config.get("processing", {}).get("supported_extensions", DEFAULT_SUPPORTED_EXTENSIONS)
+    )
+
     # Run pipeline
     print(f"Recipe Dir: {recipe_dir}")
     print(f"JSON Recipe Dir: {json_recipe_dir}")
     process_recipe_dir(
         recipe_dir=recipe_dir,
         json_recipe_dir=json_recipe_dir,
-        nutrition_index=nutrition_index
+        nutrition_index=nutrition_index,
+        supported_extensions=supported_extensions,
     )

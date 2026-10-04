@@ -4,6 +4,7 @@ pdfplumber
 rapidfuzz
 python-slugify
 pytesseract
+Pillow
 pyyaml
 jinja2
 jsonschema
