@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-10-04_
+_Last updated: 2026-12-07_
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -19,7 +19,7 @@ _Last updated: 2026-10-04_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🔴 Not started | No test suite, no CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | First pytest suite in `code/tests/` (recipe splitting, servings parsing, end-to-end ingest of the `FormatTests` fixtures) — see 2026-12-07 entry. Run with `python -m pytest tests` from `code/`. No tests yet for ingredient parsing, nutrition, dietary tags, or the web app; no CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -41,6 +41,54 @@ into `recipe_ingest.py` (validates every recipe on save).
 ---
 
 ## Session Log
+
+### 2026-12-07 — Recipe-splitting bug fixed, servings parsed, first test suite
+
+**Bug fixed — section header mistaken for a recipe title** (open since
+2026-08-22). `split_into_recipes()` in `recipe_ingest.py` treated
+"Instructions" (short, Title Case) as the start of a new recipe once the
+block mentioned "ingredients", so the real recipe lost its instructions and
+a spurious `instructions-<hash>.json` was created. Fix:
+- `looks_like_title()` now rejects section headers (via the existing
+  `detect_section_headers()`), servings lines, lines ending in `.`, and
+  labels starting with `notes`/`yield`/`makes`.
+- A split now requires the current block to have reached its
+  instructions section (header **plus** at least one instruction line),
+  not merely to mention "ingredients". Stops a Title-Case ingredient line
+  ("Salt And Pepper") or a one-word instruction ("Roast") from cutting a
+  recipe in half.
+- Known remaining limitation: a Title-Case instruction line placed right
+  before the next recipe's title (e.g. "Serve Hot") is still
+  indistinguishable from a title by text alone.
+
+**Servings now parsed** (was hardcoded `None`). New `parse_servings()`:
+`Serves 4`, `Servings: 6`, `Makes 8 servings`, `Yield: 4 servings`,
+`4 servings`; ranges (`Serves 4-6`) take the lower number (conservative
+for per-serving nutrition). `Makes 12 cookies` deliberately stays `None`
+(ambiguous). `parse_recipe_block()` uses the first servings line and keeps
+it out of ingredients/instructions; `calculate_nutrition.py` already reads
+`recipe["servings"]`, so per-serving numbers and `"high"` confidence
+become reachable. Note: `servings` is part of `content_hash`, so the next
+re-ingest will report affected recipes as `Updated` — expected.
+
+**First test suite** — `code/tests/test_recipe_parsing.py` (+
+`conftest.py` for imports), `pytest` added to `requirements.txt`. 23 tests:
+servings cases, split regressions (including the original bug), servings
+in `parse_recipe_block()`, and an end-to-end ingest of
+`input_files/FormatTests/` into a temp dir (asserts exactly 2 recipes, both
+with ingredients + instructions, both schema-valid). All pass.
+
+**Verified also** by running the CLI ingest on `FormatTests` into a scratch
+dir: Test Lentil Soup now keeps its instructions, no `instructions-*.json`
+produced. Fixtures contain no "Serves" line, so their `servings` stays
+`None`.
+
+**Not done:** re-ingest of the real collection at
+`${RECIPE_DIR}` (rewrites JSON collection-wide; left for
+the user to run deliberately — it also resolves the historical-duplicates
+gap from the 2026-08-22 web app entry).
+
+---
 
 ### 2026-10-04 — Phase 1 (standardize file formats) closed out: verified existing readers, added and verified OCR
 
