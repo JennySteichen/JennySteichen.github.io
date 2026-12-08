@@ -1,13 +1,15 @@
 import json
-import os
 import re
+from fractions import Fraction
 from pathlib import Path
+
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-project_path = "C:/Users/jenny/Documents/Recipes/JSONRecipes"
-all_recipes_json_path = os.path.join(project_path, "json_files")
-all_recipes_html_path = os.path.join(project_path, "html_files")
-template_dir = os.path.join(project_path, "code")
+# TODO: local path -- move to an environment variable (see docs/CODE_STANDARDS.md).
+project_path = Path("C:/Users/jenny/Documents/Recipes/JSONRecipes")
+all_recipes_json_path = project_path / "json_files"
+all_recipes_html_path = project_path / "html_files"
+template_dir = project_path / "code"
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
@@ -29,9 +31,6 @@ def build_instruction_blocks(instructions):
             blocks.append({"type": "heading", "text": heading})
             continue
 
-        # Remove numbering
-        clean_text = strip_leading_step_number(line)
-
         # Normal step: strip redundant numbering
         blocks.append({"type": "step", "text": strip_leading_step_number(line)})
 
@@ -48,7 +47,7 @@ def render_recipe_html(
     output_html_path: Path,
 ):
     # Load recipe JSON
-    with open(recipe_json_path, "r", encoding="utf-8") as f:
+    with open(recipe_json_path, encoding="utf-8") as f:
         recipe = json.load(f)
 
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
@@ -102,9 +101,6 @@ def render_all_recipes(
             )
         except Exception as e:
             print(f"Failind: {json_file}: {e}")
-
-
-from fractions import Fraction
 
 
 def format_quantity(q):
