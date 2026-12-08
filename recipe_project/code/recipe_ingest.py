@@ -128,6 +128,35 @@ def detect_section_headers(line):
     return None
 
 
+# "Serves 4", "Servings: 6", "Serves 4-6", "Serves 4 to 6" -- any number counts.
+_SERVES_RE = re.compile(
+    r"^(?:serves|servings)\b\s*:?\s*(?:about\s+)?(\d+)(?:\s*(?:-|–|to)\s*\d+)?\b",
+    re.IGNORECASE,
+)
+# "Makes 8 servings", "Yield: 4 servings", "4 servings" -- only when the unit
+# is explicitly servings/portions/people. "Makes 12 cookies" is ambiguous
+# (12 cookies isn't necessarily 12 servings), so it deliberately doesn't match.
+_YIELD_RE = re.compile(
+    r"^(?:(?:makes|yields?)\b\s*:?\s*(?:about\s+)?)?(\d+)(?:\s*(?:-|–|to)\s*\d+)?"
+    r"\s+(?:servings?|portions?|people)\b",
+    re.IGNORECASE,
+)
+
+
+def parse_servings(line):
+    """
+    Return the number of servings a line declares, or None if it isn't a
+    servings line. For a range ("Serves 4-6") the lower number is used --
+    the conservative choice for per-serving nutrition.
+    """
+    stripped = line.strip()
+    match = _SERVES_RE.match(stripped) or _YIELD_RE.match(stripped)
+    if not match:
+        return None
+    servings = int(match.group(1))
+    return servings if servings > 0 else None
+
+
 # -------------------------
 # File readers
 # -------------------------
@@ -212,7 +241,11 @@ def split_into_recipes(lines):
     """
     Heuristic:
     - New recipe starts at a title-like line
-    - Title = short line, no punctuation, title case
+    - Title = short line, title case, and not a section header / servings /
+      metadata label (e.g. "Instructions" is never a title)
+    - A split only happens once the current block has reached its
+      instructions section, so a Title-Case line inside an ingredient list
+      can't cut a recipe in half.
     """
     recipes = []
     current = []
@@ -221,20 +254,29 @@ def split_into_recipes(lines):
         return (
             len(line) < 80
             and line == line.title()
-            and not line.lower().startswith(("author:", "source:", "serving"))
+            and not line.endswith(".")
+            and not line.lower().startswith(
+                ("author:", "source:", "serving", "notes", "note:", "yield", "makes")
+            )
+            and detect_section_headers(line) is None
+            and parse_servings(line) is None
         )
-    
-    def has_recipe_structure(block):
-        joined = " ".join(block).lower()
-        return any(
-            kw in joined
-            for kw in ("ingredients", "directions", "instructions", "method")
-        )
+
+    def has_instructions_section(block):
+        # True once the block has an instructions header followed by at
+        # least one actual instruction line.
+        seen_header = False
+        for l in block:
+            if detect_section_headers(l) == "instructions":
+                seen_header = True
+            elif seen_header:
+                return True
+        return False
 
     for line in lines:
         if looks_like_title(line):
-            # Only split if current block already looks like a recipe
-            if current and has_recipe_structure(current):
+            # Only split if current block has already reached its instructions
+            if current and has_instructions_section(current):
                 recipes.append(current)
                 current = [line]
             else:
@@ -255,8 +297,15 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
     instructions = []
 
     current_section = None
+    servings = None
 
     for line in block[1:]:
+        line_servings = parse_servings(line)
+        if line_servings is not None:
+            if servings is None:
+                servings = line_servings
+            continue
+
         section = detect_section_headers(line)
         if section:
             current_section = section
@@ -280,7 +329,7 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
             "file_path": resolved_source_path,
             "file_type": source_path.suffix[1:]
         },
-        "servings": None,
+        "servings": servings,
         "time": {
             "prep_minutes": None,
             "cook_minutes": None
