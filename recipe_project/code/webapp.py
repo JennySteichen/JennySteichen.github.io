@@ -25,9 +25,11 @@ current Python interpreter to run the module it just installed)
 Then open http://127.0.0.1:8000/
 """
 
+import sqlite3
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -69,13 +71,17 @@ def get_db():
         conn.close()
 
 
+# FastAPI's recommended form for dependencies (avoids a function call in a default argument).
+DbConn = Annotated[sqlite3.Connection, Depends(get_db)]
+
+
 @app.get("/")
 def home():
     return RedirectResponse(url="/recipes")
 
 
 @app.get("/recipes", response_class=HTMLResponse)
-def recipe_list(request: Request, conn=Depends(get_db)):
+def recipe_list(request: Request, conn: DbConn):
     grouped = defaultdict(list)
     for row in webapp_db.list_recipes(conn):
         grouped[row["meal_type"]].append(row)
@@ -88,7 +94,7 @@ def recipe_list(request: Request, conn=Depends(get_db)):
 
 
 @app.get("/recipes/{recipe_id}", response_class=HTMLResponse)
-def recipe_detail(request: Request, recipe_id: str, conn=Depends(get_db)):
+def recipe_detail(request: Request, recipe_id: str, conn: DbConn):
     recipe = webapp_db.get_recipe(conn, recipe_id)
     if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
