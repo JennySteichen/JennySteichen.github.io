@@ -3,9 +3,7 @@ import tempfile
 from pathlib import Path
 from ingredient_parsing import *
 
-LIBREOFFICE_PATH = Path(
-"C:/Program Files/LibreOffice/program/soffice.exe"
-)
+LIBREOFFICE_PATH = Path("C:/Program Files/LibreOffice/program/soffice.exe")
 
 
 def read_text_file_safely(path: Path) -> str:
@@ -17,9 +15,9 @@ def read_text_file_safely(path: Path) -> str:
     # Most likely encodings, in order
     encodings = [
         "utf-8",
-        "utf-8-sig",   # UTF-8 with BOM
-        "cp1252",      # Windows default
-        "latin-1",     # Last-resort single-byte
+        "utf-8-sig",  # UTF-8 with BOM
+        "cp1252",  # Windows default
+        "latin-1",  # Last-resort single-byte
     ]
 
     for enc in encodings:
@@ -47,7 +45,6 @@ def convert_doc_to_text(doc_path: Path, soffice_path: Path) -> str:
 
     print(f"Converting .doc to text: {doc_path}")
 
-
     with tempfile.TemporaryDirectory() as tmpdir:
         subprocess.run(
             [
@@ -69,7 +66,6 @@ def convert_doc_to_text(doc_path: Path, soffice_path: Path) -> str:
         # 2Build expected output path
         txt_path = Path(tmpdir) / f"{doc_path.stem}.txt"
 
-
         # 3Verify conversion succeeded
         if not txt_path.exists():
             raise RuntimeError(f"Text conversion failed: {doc_path}")
@@ -81,7 +77,6 @@ def convert_doc_to_text(doc_path: Path, soffice_path: Path) -> str:
         return text
 
 
-
 def convert_doc_to_docx(doc_path: Path) -> Path:
     """
     Convert .doc file to .docx using LibreOffice.
@@ -90,7 +85,7 @@ def convert_doc_to_docx(doc_path: Path) -> Path:
 
     if not doc_path.exists():
         raise FileNotFoundError(doc_path)
-    
+
     if not LIBREOFFICE_PATH.exists():
         raise RuntimeError(f"LibreOffice not found: {LIBREOFFICE_PATH}")
 
@@ -115,7 +110,6 @@ def convert_doc_to_docx(doc_path: Path) -> Path:
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-
 
         converted = Path(tmpdir) / (doc_path.stem + ".docx")
         if not converted.exists():

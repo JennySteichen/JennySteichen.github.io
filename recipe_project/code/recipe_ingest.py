@@ -31,6 +31,7 @@ DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png",
 # Utility helpers
 # -------------------------
 
+
 def generate_id(title):
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
@@ -161,6 +162,7 @@ def parse_servings(line):
 # File readers
 # -------------------------
 
+
 def read_docx(path):
     doc = Document(path)
     return "\n".join(p.text for p in doc.paragraphs)
@@ -207,9 +209,9 @@ def read_file(path):
             return read_docx(path)
         except Exception as e:
             print(
-            f"WARNING: Failed to parse DOCX normally, "
-            f"falling back to text conversion: {path}\n"
-            f"Reason: {e}"
+                f"WARNING: Failed to parse DOCX normally, "
+                f"falling back to text conversion: {path}\n"
+                f"Reason: {e}"
             )
             soffice_path = Path(config["paths"]["libreoffice"])
             return convert_doc_to_text(path, soffice_path)
@@ -236,6 +238,7 @@ def read_file(path):
 # -------------------------
 # Recipe extraction
 # -------------------------
+
 
 def split_into_recipes(lines):
     """
@@ -325,19 +328,13 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         "author": None,
         "contributor": "Jenny Steichen",
         "meal_type": meal_type,
-        "source": {
-            "file_path": resolved_source_path,
-            "file_type": source_path.suffix[1:]
-        },
+        "source": {"file_path": resolved_source_path, "file_type": source_path.suffix[1:]},
         "servings": servings,
-        "time": {
-            "prep_minutes": None,
-            "cook_minutes": None
-        },
+        "time": {"prep_minutes": None, "cook_minutes": None},
         "ingredients": ingredients,
         "instructions": instructions,
         "tags": [],
-        "nutrition": None
+        "nutrition": None,
     }
     recipe["tags"] = infer_dietary_tags(recipe)
     if nutrition_index is not None:
@@ -351,7 +348,10 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
 # Main processing pipeline
 # -------------------------
 
-def resolve_recipe_identity(recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash):
+
+def resolve_recipe_identity(
+    recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash
+):
     """
     Decide whether this parsed recipe is new, an update to an existing
     recipe (same source file + title, content changed), or a move/duplicate
@@ -393,7 +393,9 @@ def resolve_recipe_identity(recipe, resolved_source_path, meal_type, json_recipe
     return "new", new_id, meal_dir / f"{new_id}.json"
 
 
-def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None):
+def process_recipe_dir(
+    recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None
+):
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
@@ -440,7 +442,9 @@ def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None, suppor
 
             errors = validate_recipe(recipe)
             if errors:
-                print(f"WARNING: Skipping invalid recipe '{recipe.get('title', '<unknown>')}' from {file_path}:")
+                print(
+                    f"WARNING: Skipping invalid recipe '{recipe.get('title', '<unknown>')}' from {file_path}:"
+                )
                 for err in errors:
                     print(f"  - {err}")
                 continue
@@ -449,7 +453,9 @@ def process_recipe_dir(recipe_dir, json_recipe_dir, nutrition_index=None, suppor
                 with open(out_path, "w", encoding="utf-8") as f:
                     json.dump(recipe, f, indent=2, ensure_ascii=False)
             except OSError as e:
-                print(f"WARNING: Failed to write recipe '{recipe.get('title', '<unknown>')}' from {file_path}: {e}")
+                print(
+                    f"WARNING: Failed to write recipe '{recipe.get('title', '<unknown>')}' from {file_path}: {e}"
+                )
                 continue
 
             verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
@@ -474,29 +480,24 @@ Hybrid entry point:
 - CLI args optionally override config values (developer convenience)
 """
 if __name__ == "__main__":
-
     parser = argparse.ArgumentParser(
         description="Ingest recipes into JSON (config-driven with CLI overrides)"
     )
 
     # Config file (optional; defaults to config.yaml alongside this script)
     parser.add_argument(
-        "--config",
-        default="config.yaml",
-        help="Path to YAML config file (default: config.yaml)"
+        "--config", default="config.yaml", help="Path to YAML config file (default: config.yaml)"
     )
 
     # Optional overrides
     parser.add_argument(
-        "--recipe_dir",
-        dest="recipe_dir",
-        help="Override paths.recipe_dir from config"
+        "--recipe_dir", dest="recipe_dir", help="Override paths.recipe_dir from config"
     )
 
     parser.add_argument(
         "--json_recipe_dir",
         dest="json_recipe_dir",
-        help="Override paths.json_recipe_dir from config"
+        help="Override paths.json_recipe_dir from config",
     )
 
     args = parser.parse_args()
@@ -515,10 +516,8 @@ if __name__ == "__main__":
     recipe_dir = Path(config["paths"]["recipe_dir"])
     json_recipe_dir = Path(config["paths"]["json_recipe_dir"])
 
-
     if not recipe_dir.exists():
-            raise FileNotFoundError(f"recipe_dir does not exist: {recipe_dir}")
-
+        raise FileNotFoundError(f"recipe_dir does not exist: {recipe_dir}")
 
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
 
@@ -535,9 +534,13 @@ if __name__ == "__main__":
             nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)
             print(f"Nutrition index ready: {len(nutrition_index['foods'])} foods.")
         else:
-            print(f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); skipping nutrition calculation.")
+            print(
+                f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); skipping nutrition calculation."
+            )
     else:
-        print("WARNING: paths.nutritional_db_dir not set in config; skipping nutrition calculation.")
+        print(
+            "WARNING: paths.nutritional_db_dir not set in config; skipping nutrition calculation."
+        )
 
     supported_extensions = set(
         config.get("processing", {}).get("supported_extensions", DEFAULT_SUPPORTED_EXTENSIONS)

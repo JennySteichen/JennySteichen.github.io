@@ -106,9 +106,7 @@ def import_json_recipes(conn, json_recipe_dir):
     existing_ids = {row["id"] for row in conn.execute("SELECT id FROM recipes")}
     seen_hashes = {
         row["content_hash"]
-        for row in conn.execute(
-            "SELECT content_hash FROM recipes WHERE content_hash IS NOT NULL"
-        )
+        for row in conn.execute("SELECT content_hash FROM recipes WHERE content_hash IS NOT NULL")
     }
 
     for json_path in sorted(json_recipe_dir.rglob("*.json")):
@@ -200,9 +198,7 @@ def list_recipes(conn):
 
 def get_recipe(conn, recipe_id):
     """The full recipe dict (parsed from its stored JSON blob), or None."""
-    row = conn.execute(
-        "SELECT json_blob FROM recipes WHERE id = ?", (recipe_id,)
-    ).fetchone()
+    row = conn.execute("SELECT json_blob FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
     if row is None:
         return None
     return json.loads(row["json_blob"])

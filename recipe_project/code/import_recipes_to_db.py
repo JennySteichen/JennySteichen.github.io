@@ -39,12 +39,14 @@ CONFIG_PATH = "config.yaml"
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument(
         "--reset",
         action="store_true",
         help="Destructive: permanently delete all recipes already in the database "
-             "before importing. Testing/dev only -- never the default.",
+        "before importing. Testing/dev only -- never the default.",
     )
     args = parser.parse_args()
 

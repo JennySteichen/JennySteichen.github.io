@@ -4,8 +4,8 @@ UNICODE_FRACTIONS = {
     "½": 0.5,
     "¼": 0.25,
     "¾": 0.75,
-    "⅓": 1/3,
-    "⅔": 2/3,
+    "⅓": 1 / 3,
+    "⅔": 2 / 3,
     "⅛": 0.125,
     "⅜": 0.375,
     "⅝": 0.625,
@@ -82,7 +82,7 @@ def parse_ingredient_line(line: str):
     unit = None
     remaining = tokens[:]
 
-    if "\uFFFD" in line:
+    if "\ufffd" in line:
         notes = "encoding error in quantity"
 
     # Try quantity in first token
@@ -125,15 +125,12 @@ INGREDIENT_SYNONYMS = {
     "green onions": "scallion",
     "spring onion": "scallion",
     "spring onions": "scallion",
-
     # apples
     "apples": "apple",
     "dehydrated apples": "dried apple",
     "dried apples": "dried apple",
-
     # fats
     "olive oils": "olive oil",
-
     # grains
     "puffed amaranth": "amaranth, puffed",
 }
@@ -158,6 +155,7 @@ def singularize(word: str) -> str:
     if word.endswith("s") and not word.endswith("ss"):
         return word[:-1]
     return word
+
 
 def normalize_ingredient_name(name: str):
     """

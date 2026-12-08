@@ -69,7 +69,7 @@ FALLBACK_ML_PER_UNIT = {
 # and Herbs) and "Bread, cinnamon" (Baked Products); the plain-ingredient
 # category should win even though "Bread, cinnamon" happens to be shorter.
 COMPOSITE_CATEGORY_IDS = {
-    6,   # Soups, Sauces, and Gravies
+    6,  # Soups, Sauces, and Gravies
     14,  # Beverages
     18,  # Baked Products
     19,  # Sweets
@@ -103,6 +103,7 @@ def _tokenize(text):
 # -------------------------
 # Index building (slow, one-time; result is cached to disk)
 # -------------------------
+
 
 def _wanted_fdc_ids(fdc_dir):
     """fdc_id -> data_type for SR Legacy + Foundation foods (generic,
@@ -221,13 +222,15 @@ def build_nutrition_index(fdc_dir):
             # No usable nutrient data for this food -- can't contribute to
             # a recipe total, so leave it out of the matchable index.
             continue
-        foods.append({
-            "fdc_id": fdc_id,
-            "description": description,
-            "category_id": category_id,
-            "per_100g": per_100g,
-            "portions": portions.get(fdc_id, {}),
-        })
+        foods.append(
+            {
+                "fdc_id": fdc_id,
+                "description": description,
+                "category_id": category_id,
+                "per_100g": per_100g,
+                "portions": portions.get(fdc_id, {}),
+            }
+        )
 
     return {"foods": foods}
 
@@ -256,6 +259,7 @@ def load_or_build_index(fdc_dir, cache_path, force_rebuild=False):
 # -------------------------
 # Per-recipe calculation
 # -------------------------
+
 
 def match_food(normalized_name, index):
     """

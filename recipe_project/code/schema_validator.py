@@ -18,6 +18,5 @@ def validate_recipe(recipe: dict) -> list[str]:
     """
     errors = sorted(_recipe_validator.iter_errors(recipe), key=lambda e: list(e.path))
     return [
-        f"{'/'.join(str(p) for p in error.path) or '<root>'}: {error.message}"
-        for error in errors
+        f"{'/'.join(str(p) for p in error.path) or '<root>'}: {error.message}" for error in errors
     ]

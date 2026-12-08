@@ -1,5 +1,5 @@
 import json
-import os 
+import os
 import re
 from pathlib import Path
 from jinja2 import Environment, FileSystemLoader, select_autoescape
@@ -7,12 +7,13 @@ from jinja2 import Environment, FileSystemLoader, select_autoescape
 project_path = "C:/Users/jenny/Documents/Recipes/JSONRecipes"
 all_recipes_json_path = os.path.join(project_path, "json_files")
 all_recipes_html_path = os.path.join(project_path, "html_files")
-template_dir = os.path.join(project_path, "code") 
+template_dir = os.path.join(project_path, "code")
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
 
 HEADING_LINE = re.compile(r"^[A-Z][A-Z\s]+:\s*$")
+
 
 def build_instruction_blocks(instructions):
     blocks = []
@@ -53,10 +54,7 @@ def render_recipe_html(
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
 
     # Set up Jinja environment
-    env = Environment(
-        loader=FileSystemLoader(template_dir),
-        autoescape=select_autoescape(["html"])
-    )
+    env = Environment(loader=FileSystemLoader(template_dir), autoescape=select_autoescape(["html"]))
     env.filters["qty"] = format_quantity
 
     template = env.get_template("recipe_html_template.html")
@@ -67,7 +65,6 @@ def render_recipe_html(
     output_html_path.write_text(html, encoding="utf-8")
 
     print(f"Created HTML: {output_html_path}")
-
 
 
 def render_all_recipes(
@@ -109,6 +106,7 @@ def render_all_recipes(
 
 from fractions import Fraction
 
+
 def format_quantity(q):
     """
     Format numeric quantities nicely for cooking:
@@ -136,8 +134,7 @@ def format_quantity(q):
     return f"{frac.numerator}/{frac.denominator}"
 
 
-if __name__ == '__main__':
-    
+if __name__ == "__main__":
     render_all_recipes(
         all_recipes_json_path,
         template_dir,
