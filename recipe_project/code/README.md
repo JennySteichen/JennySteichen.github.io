@@ -53,9 +53,19 @@ recipe_dir/
     Feb2026Menus.pdf
 
 ## Preliminaries
-- Create .venv with "python -m venv .venv" in the project dir
-- Activate the virtual environment ".venv\Scripts\activate"
-- Intall requirements "pip install -r requirements.txt"
+From `recipe_project/` (the project root, one level above this folder):
+- Create the venv: `python -m venv .venv`
+- Activate it: `.venv\Scripts\activate`
+- Install runtime + dev tools: `pip install -r requirements-dev.txt`
+  (runtime only: `pip install -r code/requirements.txt`)
+
+## Tests and checks
+Run from `recipe_project/`. Standards: [docs/CODE_STANDARDS.md](../docs/CODE_STANDARDS.md).
+- Tests + coverage: `python -m pytest`
+- Lint: `python -m ruff check code tests`
+- Format: `python -m ruff format code tests`
+- Types: `python -m ty check`
+- Pre-commit hook (trial): `pre-commit install` to turn on, `pre-commit uninstall` to turn off
 
 ## Run
 python recipe_ingest.py \

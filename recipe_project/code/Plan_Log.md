@@ -19,7 +19,7 @@ _Last updated: 2026-12-07_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | First pytest suite in `code/tests/` (recipe splitting, servings parsing, end-to-end ingest of the `FormatTests` fixtures) — see 2026-12-07 entry. Run with `python -m pytest tests` from `code/`. No tests yet for ingredient parsing, nutrition, dietary tags, or the web app; no CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 37% (floor 36%, target 80%), ruff + ty configured in `pyproject.toml`, pre-commit hook on trial — see 2026-12-07 (standards) entry. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -41,6 +41,43 @@ into `recipe_ingest.py` (validates every recipe on save).
 ---
 
 ## Session Log
+
+### 2026-12-07 (standards) — Code standards, test layout, lint/format/type tooling
+
+**Standards written:** `docs/CODE_STANDARDS.md` (kept in this project for
+now, written to be copyable later) plus a short `CLAUDE.md` pointing to it.
+Covers: project-root venv, pytest + coverage ratchet toward 80%, tests in
+project-root `tests/` named `<module>_test.py`, ruff check / ruff format /
+ty, pre-commit trial, and no local paths (env vars + `.env.example`).
+
+**Applied:**
+- Tests moved `code/tests/test_recipe_parsing.py` → `tests/recipe_ingest_test.py`;
+  `conftest.py` `sys.path` workaround replaced by pytest's `pythonpath`.
+- `pyproject.toml` (new) holds pytest, coverage, ruff and ty settings.
+  `requirements-dev.txt` (new) holds dev tools; `pytest` moved out of
+  `code/requirements.txt`.
+- New project venv at `recipe_project/.venv` (the old `code/.venv` was
+  empty and unused). Needed so ty can resolve third-party imports — the
+  system Python's packages are in the per-user site-packages, which ty
+  doesn't search.
+- One-time `ruff format` of `code/` and `tests/` (12 files, formatting
+  only; all 23 tests pass after).
+- `.pre-commit-config.yaml` at the git repo root (ruff check, ruff format
+  --check, ty; Python files under `recipe_project/` only). **Not yet
+  activated** — the user runs `pre-commit install` when ready.
+
+**Baselines** (to burn down, not fixed in this change):
+- Coverage 36.98% → `fail_under = 36`.
+- `ruff check`: 34 errors, 19 of them in `recipe_ingest.py` (mostly
+  `from x import *` usage, F403/F405) — 13 auto-fixable.
+- `ty check`: 3 errors, all in `render_recipe_html.py` (string passed
+  where `Path` expected, next to its hard-coded local path).
+
+**Still to do:** env-var migration of the local paths; burn down the
+ruff/ty baselines; move `input_files/FormatTests` into `tests/fixtures/`;
+CI; decide whether to keep the pre-commit hook.
+
+---
 
 ### 2026-12-07 — Recipe-splitting bug fixed, servings parsed, first test suite
 
