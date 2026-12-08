@@ -19,7 +19,7 @@ _Last updated: 2026-12-07_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 37% (floor 36%, target 80%), ruff + ty configured in `pyproject.toml`, pre-commit hook on trial — see 2026-12-07 (standards) entry. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 37% (floor 36%, target 80%), ruff + ty configured in `pyproject.toml` and **clean (0 errors)**, pre-commit hook on trial — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -41,6 +41,40 @@ into `recipe_ingest.py` (validates every recipe on save).
 ---
 
 ## Session Log
+
+### 2026-12-07 (lint cleanup) — ruff and ty baselines burned down to zero
+
+All 34 `ruff check` errors and 3 `ty` errors fixed; `pre-commit run
+--all-files` passes all three hooks. 23 tests pass, coverage 36.86%.
+- **Star imports removed** (F403/F405): `recipe_ingest.py` now imports its
+  six names explicitly. `read_file_utils.py`'s `from ingredient_parsing
+  import *` was unused there — `recipe_ingest.py` had been getting
+  `parse_ingredient_line` through it indirectly; it now imports it from
+  `ingredient_parsing` directly.
+- **`webapp.py`** (B008): `conn=Depends(get_db)` replaced with FastAPI's
+  `Annotated` dependency form (`DbConn`). Both routes still resolve
+  `get_db` (checked via the app's route table; no live request — `httpx`
+  isn't installed).
+- **`render_recipe_html.py`**: module-level paths built as `Path` objects
+  (fixes the 3 ty errors; `render_all_recipes` already converted them, so
+  no runtime bug), unused `clean_text` removed, mid-file `Fraction` import
+  moved to the top. Its hard-coded local path is now marked with a TODO for
+  the env-var migration.
+- Smaller: `raise ... from e` in `config_utils.py`, `l` → `line`, three
+  long lines wrapped, plus ruff's 14 auto-fixes (import sorting, redundant
+  `open()` modes, unused `yaml` import, duplicate `Path` import,
+  `datetime.UTC`).
+
+**Web app checked in the browser:** loads and groups by meal type, but the
+list shows fake recipes such as "Directions", "Instructions", "Notes",
+"1½ cups cashews" and a bare URL. These are bad splits from the
+`split_into_recipes()` bug fixed earlier today; `data/webapp.db` was
+populated in August, before the fix. **To fix later:** re-run
+`recipe_ingest.py` on the real collection, then refresh the database with
+`import_recipes_to_db.py` (the old bad rows may need `--reset`, since a
+merge import never deletes rows).
+
+---
 
 ### 2026-12-07 (standards) — Code standards, test layout, lint/format/type tooling
 
