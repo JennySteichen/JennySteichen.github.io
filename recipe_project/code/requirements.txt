@@ -10,3 +10,4 @@ jinja2
 jsonschema
 fastapi
 uvicorn
+pytest
