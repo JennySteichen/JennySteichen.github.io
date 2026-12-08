@@ -1,27 +1,25 @@
+import argparse
 import hashlib
 import json
 import re
 import uuid
-import yaml
-from pathlib import Path
-from slugify import slugify
-import argparse
 from pathlib import Path
 
-from docx import Document
-from odf import text, teletype
-from odf.opendocument import load as load_odt
 import pdfplumber
 import pytesseract
+from docx import Document
+from odf import teletype, text
+from odf.opendocument import load as load_odt
 from PIL import Image
+from slugify import slugify
 
-from config_utils import *
-from formatting_utils import *
-from read_file_utils import *
-from dietary_rules import *
+from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
+from config_utils import load_config
+from dietary_rules import infer_dietary_tags
+from formatting_utils import normalize_meal_type
+from ingredient_parsing import parse_ingredient_line
+from read_file_utils import convert_doc_to_text, read_text_file_safely
 from schema_validator import validate_recipe
-from calculate_nutrition import load_or_build_index, calculate_recipe_nutrition
-
 
 # Used when config.yaml has no processing.supported_extensions key.
 DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png", ".jpg", ".jpeg"}
@@ -83,7 +81,7 @@ def load_existing_index(json_recipe_dir):
 
     for json_path in Path(json_recipe_dir).rglob("*.json"):
         try:
-            with open(json_path, "r", encoding="utf-8") as f:
+            with open(json_path, encoding="utf-8") as f:
                 existing = json.load(f)
         except (OSError, json.JSONDecodeError) as e:
             print(f"WARNING: Skipping unreadable existing JSON {json_path}: {e}")
@@ -269,8 +267,8 @@ def split_into_recipes(lines):
         # True once the block has an instructions header followed by at
         # least one actual instruction line.
         seen_header = False
-        for l in block:
-            if detect_section_headers(l) == "instructions":
+        for line in block:
+            if detect_section_headers(line) == "instructions":
                 seen_header = True
             elif seen_header:
                 return True
@@ -440,11 +438,11 @@ def process_recipe_dir(
 
             recipe["id"] = recipe_id
 
+            title = recipe.get("title", "<unknown>")
+
             errors = validate_recipe(recipe)
             if errors:
-                print(
-                    f"WARNING: Skipping invalid recipe '{recipe.get('title', '<unknown>')}' from {file_path}:"
-                )
+                print(f"WARNING: Skipping invalid recipe '{title}' from {file_path}:")
                 for err in errors:
                     print(f"  - {err}")
                 continue
@@ -453,9 +451,7 @@ def process_recipe_dir(
                 with open(out_path, "w", encoding="utf-8") as f:
                     json.dump(recipe, f, indent=2, ensure_ascii=False)
             except OSError as e:
-                print(
-                    f"WARNING: Failed to write recipe '{recipe.get('title', '<unknown>')}' from {file_path}: {e}"
-                )
+                print(f"WARNING: Failed to write recipe '{title}' from {file_path}: {e}")
                 continue
 
             verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
@@ -535,7 +531,8 @@ if __name__ == "__main__":
             print(f"Nutrition index ready: {len(nutrition_index['foods'])} foods.")
         else:
             print(
-                f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); skipping nutrition calculation."
+                f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); "
+                "skipping nutrition calculation."
             )
     else:
         print(

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from recipe_ingest import parse_servings, split_into_recipes, parse_recipe_block, process_recipe_dir
+from recipe_ingest import parse_recipe_block, parse_servings, process_recipe_dir, split_into_recipes
 from schema_validator import validate_recipe
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "input_files" / "FormatTests"

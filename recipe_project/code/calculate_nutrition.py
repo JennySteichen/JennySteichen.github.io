@@ -239,7 +239,7 @@ def load_or_build_index(fdc_dir, cache_path, force_rebuild=False):
     cache_path = Path(cache_path)
 
     if not force_rebuild and cache_path.exists():
-        with open(cache_path, "r", encoding="utf-8") as f:
+        with open(cache_path, encoding="utf-8") as f:
             index = json.load(f)
     else:
         index = build_nutrition_index(fdc_dir)

@@ -5,7 +5,7 @@ from jsonschema import Draft202012Validator
 
 SCHEMA_PATH = Path(__file__).parent / "recipe_schema.json"
 
-with open(SCHEMA_PATH, "r", encoding="utf-8") as f:
+with open(SCHEMA_PATH, encoding="utf-8") as f:
     _RECIPE_SCHEMA = json.load(f)
 
 _recipe_validator = Draft202012Validator(_RECIPE_SCHEMA)

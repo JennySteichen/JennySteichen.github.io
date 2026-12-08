@@ -1,7 +1,6 @@
 import subprocess
 import tempfile
 from pathlib import Path
-from ingredient_parsing import *
 
 LIBREOFFICE_PATH = Path("C:/Program Files/LibreOffice/program/soffice.exe")
 

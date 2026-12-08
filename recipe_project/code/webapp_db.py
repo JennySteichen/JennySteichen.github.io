@@ -19,7 +19,7 @@ operations. The database persists across both web app and import runs.
 
 import json
 import sqlite3
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 from recipe_ingest import compute_content_hash
@@ -102,7 +102,7 @@ def import_json_recipes(conn, json_recipe_dir):
     if not json_recipe_dir.exists():
         return inserted, updated, skipped
 
-    now = datetime.now(timezone.utc).isoformat()
+    now = datetime.now(UTC).isoformat()
     existing_ids = {row["id"] for row in conn.execute("SELECT id FROM recipes")}
     seen_hashes = {
         row["content_hash"]
