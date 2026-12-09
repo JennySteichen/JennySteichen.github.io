@@ -2,6 +2,7 @@ python-docx
 odfpy
 pdfplumber
 rapidfuzz
+pyspellchecker
 python-slugify
 pytesseract
 Pillow

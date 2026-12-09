@@ -39,6 +39,47 @@
         "file_type": { "type": "string" }
       }
     },
+    "sources": {
+      "type": "array",
+      "description": "Every local source file that contains this recipe, set when local-file deduplication consolidated copies (docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md). 'source' is the copy chosen as canonical.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file_path", "file_type"],
+        "properties": {
+          "file_path": { "type": "string" },
+          "file_type": { "type": "string" }
+        }
+      }
+    },
+    "variations": {
+      "type": "array",
+      "description": "Additions from a richer copy that are not clearly optional, kept as a labeled variation instead of changing the base ingredients.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["label", "source_file", "ingredients"],
+        "properties": {
+          "label": { "type": "string" },
+          "source_file": { "type": "string" },
+          "ingredients": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "adaptations": {
+      "type": "array",
+      "description": "Explicit dietary adaptations documented in a source (e.g. an egg-free substitution). Each tag is also added to 'tags' so the recipe is searchable by it.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["tag", "note", "source_file"],
+        "properties": {
+          "tag": { "type": "string" },
+          "note": { "type": "string" },
+          "source_file": { "type": "string" }
+        }
+      }
+    },
     "servings": { "type": ["number", "null"] },
     "time": {
       "type": "object",

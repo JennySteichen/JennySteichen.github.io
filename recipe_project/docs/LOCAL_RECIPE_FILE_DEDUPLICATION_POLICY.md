@@ -48,6 +48,16 @@ When recipe content is the same after normalization, keep one canonical recipe
 in the local collection. Retain provenance references to every source file
 containing that recipe.
 
+### Spelling variants
+
+When copies are otherwise identical but one misspells words that the other
+spells correctly, keep the correctly spelled copy as the canonical recipe and
+retain provenance references to every source file. A difference counts as a
+misspelling only when the words look alike and exactly one of them is a
+dictionary word. If both words are real words (for example "will" and
+"with"), or each copy has misspellings the other does not, send the pair for
+review.
+
 ### Compatible, richer copies
 
 When one copy is otherwise the same recipe but contains useful, compatible
@@ -92,10 +102,11 @@ the relevant content differences, and why the pair was flagged.
 
 1. Parse supported local files into individual recipe records.
 2. Produce a read-only candidate report before consolidating records. Include
-   counts of exact duplicates, compatible richer copies, dietary adaptations,
-   materially different same-name recipes, and ambiguous pairs.
-3. Apply automatic consolidation only to confident exact duplicates and
-   compatible richer copies. Route uncertain cases for review.
+   counts of exact duplicates, spelling variants, compatible richer copies,
+   dietary adaptations, materially different same-name recipes, and
+   ambiguous pairs.
+3. Apply automatic consolidation only to confident exact duplicates, spelling
+   variants, and compatible richer copies. Route uncertain cases for review.
 4. Preserve source files and source references throughout. Verify the
    consolidated local collection and dietary search tags before considering
    the run complete.
