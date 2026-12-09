@@ -1,6 +1,6 @@
 # Recipe Project — Plan Log
 
-A running record of progress against [`Project_Plan.md`](Project_Plan.md): what's
+A running record of progress against [`Project_Plan.md`](../code/Project_Plan.md): what's
 done, what's partial, what's not started, and every bug caught along the way
 (with the fix and how it was verified). New entries go at the top of the
 "Session Log" section; the "Progress Snapshot" table is updated in place.
@@ -19,7 +19,7 @@ _Last updated: 2026-12-09_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 37% (floor 36%, target 80%), ruff + ty configured in `pyproject.toml` and **clean (0 errors)**, pre-commit hook on trial — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 58% (floor 57%, target 80%), ruff + ty configured in `pyproject.toml` and **clean (0 errors)**, pre-commit hook on trial — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -57,7 +57,8 @@ showing fake recipes. Do these first, roughly in order:
      it when present (best quality), otherwise fall back to the page text.
    - RTF: convert to text with LibreOffice, same as `.doc` today.
    - The 133 `.links` files are not recipes — leave them out.
-3. **Cross-format duplicates.** Current dedup only catches exact parsed
+3. **Cross-format duplicates.** 🟢 Done 2026-12-09 for supported formats
+   (`recipe_dedup.py`, see Session Log); re-run after step 2. Current dedup only catches exact parsed
    matches or the same file + title. The same recipe saved as `.htm` and
    `.docx` parses slightly differently, so it would become two recipes.
    Add near-duplicate detection (normalized title + ingredient overlap) that
@@ -73,13 +74,128 @@ showing fake recipes. Do these first, roughly in order:
 Each step gets tests per `docs/CODE_STANDARDS.md`. Steps 1–3 run against
 copies or scratch output first; the real folder is only ever read.
 
+**Low priority** (after the app is up and running):
+- **Review the remaining duplicate recipes.** 76 recipes are left in
+  `review_list.md`, which `recipe_dedup.py` writes next to its report. Record
+  each decision in `data/dedup_decisions.json` (format: the "Review decisions"
+  comment in `recipe_dedup.py`); the first 13 are done. When there's no
+  deliberate choice: keep the Sulakshna Devi version, else the newest file.
+- Dedup follow-ups found while reviewing:
+  - Ignore section labels ("Notes", "Serving suggestion") when comparing
+    copies, so pairs like Amaranth Granola differ only by real content.
+  - Parse `Source:` lines into `author`, so the Sulakshna Devi rule can be
+    applied automatically.
+  - Other "Meat Free Keto" meal-plan blocks remain
+    (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
+    `MeatFreeKeto2019.pdf`); only two were ignored.
+  - `Raw\Sprouted Mung Salad.docx` text isn't read (probably text boxes).
+  - `normalize_meal_type()` turns `MainDishes` into "Maindishe" and uses
+    only the immediate folder ("Recipe Book 3", "Vegan Keto").
+
 ---
 
 ## Session Log
 
+### 2026-12-09 (later) — Deduplication policy implemented; first counts
+
+New `recipe_dedup.py` implements the policy's safe workflow: parse source
+files read-only → candidate pairs → classify → report
+(`dedup_report.json`/`.md`) → optional consolidation into a **new, empty**
+folder (`--consolidated_dir`). Only exact duplicates and compatible richer
+copies are merged; every record keeps `sources` for all contributing files.
+- **Comparison** is on normalized words, not lines: PDF line wrapping, step
+  numbering (`1)`/`1.`), unit spellings (`TBSP`/`Tbsp`, `c`/`cups`), `½` vs
+  `1/2`, BOMs, soft hyphens, `---` separators and PDF page footers
+  (`… Page 17 of 47`) are ignored.
+- **Candidates:** same normalized title (`Title:`/`RECIPE:` prefixes
+  stripped; section labels like `Category: Soup` or `Main Preparation:`
+  don't count as titles), same filename (single-recipe files only), or —
+  for different titles — 3+ identical ingredient lines and ≥0.6 overlap.
+- **Richer copy** = has every ingredient line and every instruction word of
+  the other, in order, plus more — and instructions still ≥0.6 similar
+  (much more text usually means the next recipe ran into the block).
+  Added ingredients not marked optional go to a labeled `variations` entry
+  instead of the base list. If no single copy contains all the others,
+  the group goes to review.
+- **Materially different** needs evidence on both sides: both copies have a
+  real method (≥20 words), ingredient names overlap <0.5 of the smaller list
+  and methods differ, and fewer than 3 identical ingredient lines.
+  Otherwise → ambiguous (review).
+- **Dietary adaptation** only from explicit statements about the recipe
+  (`to make this nut-free`, `For egg-free substitute, …`,
+  `VEGETARIANS: Skip …`), never from an ingredient adjective
+  (`vegan gelatin`, `gluten-free flour`). Tags are added to `tags` and
+  explained in `adaptations`.
+- Schema: optional `sources`, `variations`, `adaptations`.
+  `recipe_ingest.py`: `parse_source_file()` / `is_source_candidate()`
+  extracted so both tools parse identically; module-level `config` default.
+- 30 new tests (`tests/recipe_dedup_test.py`), including a check that
+  source files are byte- and mtime-identical after a run. Coverage 57.6%,
+  floor raised 36 → 57.
+
+**First run on the real collection** (supported formats only: 434 files,
+15 unreadable, 1,231 recipe blocks, 266 with too little content to compare):
+196 exact-duplicate groups (540 extra copies — mostly `Recipe Book 3/4`
+`recipesExport*.txt` backups and `ArtofFlavor.pdf`/`ArtofFlavor2.pdf`),
+16 compatible richer pairs (all merged, none sent to review),
+0 dietary-adaptation pairs, 3 materially different same-name pairs (Granola),
+162 ambiguous pairs (23 almost identical) → 675 recipes after consolidation.
+
+**Title extraction fixed** (found reviewing the first report; all in
+`recipe_ingest.py`, with regression tests):
+- `read_odt()` read only paragraphs, so a title styled as a heading was
+  dropped and the description line became the title ("A frothy beverage…"
+  instead of "Almond Milk"). Now reads headings and paragraphs in order.
+- `Title:` / `RECIPE:` lines always start a new recipe and the label is
+  stripped from the stored title (`clean_title()`); byte-order marks are
+  stripped in `clean_lines()`. Before, a `Title:` line that wasn't fully
+  Title Case was swallowed by the previous recipe (a big source of
+  "next recipe bleeding in").
+- Never titles: lines with no letters (`---`, since `"---".title()` is
+  `"---"`), `Category:`/`Cuisine:` lines, lines ending in `:` ("Early
+  Preparation:"), `Page N` lines. A `---` no longer counts as an instruction.
+- Source/author lines above a labeled title join that recipe instead of
+  becoming a one-line recipe.
+- Remaining: `Raw\Sprouted Mung Salad.docx` yields only headers (text not in
+  paragraphs or tables, probably text boxes); `version.txt` (Scrivener) and
+  a web-page `.jpg` aren't recipes.
+
+**Counts after the title fixes** (1,397 blocks, 245 not comparable): 209
+exact groups (600 extra copies), 11 richer pairs (all merged), 0 dietary
+adaptation pairs, 32 materially different same-name pairs, 212 ambiguous
+(26 almost identical) → 786 recipes after consolidation. The materially
+different count rose from 3 because correctly titled recipes now get
+compared by name; those 32 have not been reviewed by hand yet.
+
+**Spelling variants and review decisions** (same day, after the first review):
+- New pair class `spelling_variant`: copies identical except for words where
+  exactly one side is a dictionary word (`pyspellchecker`, added to
+  requirements) are merged, keeping the correctly spelled copy. Real-word
+  swaps ("will"/"with") and typos on both sides stay in review. Merged
+  titles use the copy with the fewest misspelled words. On the real data:
+  2 pairs (tumeric → turmeric in Poha, lettuse → lettuce in Tacos). Policy
+  doc updated with a "Spelling variants" rule.
+- `clean_title()` also cuts an `.odt` date field glued to the name
+  ("Sprouted Mung Lentils2006-03-28T00:00:00Source: …").
+- Review decisions: `--decisions` (default `paths.dedup_decisions`,
+  `data/dedup_decisions.json`, gitignored) with keep / keep newest file /
+  ignore / keep separate / title and meal-type edits. Unmatched versions are
+  reported, never half-applied. `review_list.md` is now written by the tool
+  and leaves decided recipes out. First 13 decisions applied: 771 recipes
+  after consolidation, 76 left to review.
+- 83 tests pass; coverage 62.5%, floor raised to 62.
+
+**Known limits:** `.htm`/`.html`/`.rtf` (≈450 files) aren't read yet, so
+cross-format pairs involving them are not counted. Many ambiguous pairs come
+from parsing debris (next recipe bleeding into a block, template `.txt`
+files whose method lands in the ingredient list, two-column PDFs gluing
+ingredients together) — step 4 work. A few richer-copy `variations`
+contain that debris (`Category: Candy`, `Source: …`). 9 `.odt` files fail
+with `ExternalReferenceForbidden` (Manifest DTD), plus some PDFs.
+
 ### 2026-12-09 — Local recipe file deduplication policy
 
-Added [`LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md`](../docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)
+Added [`LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md`](LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)
 to define deduplication for local source files only; app and database
 deduplication are explicitly out of scope. The policy compares parsed recipes
 across formats, keeps exact duplicates as one local recipe with all source

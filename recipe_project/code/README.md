@@ -31,7 +31,7 @@ These are Phase-2 enhancements, once you validate that ingestion is reliable
 
 Nutrition inference and cross-file deduplication *are* now implemented
 (`calculate_nutrition.py`, `resolve_recipe_identity()` in
-`recipe_ingest.py`) -- see [Plan_Log.md](Plan_Log.md) for current status
+`recipe_ingest.py`) -- see [Plan_Log.md](../docs/Plan_Log.md) for current status
 and design notes on both.
 
 ## Recommended next upgrades (in order)

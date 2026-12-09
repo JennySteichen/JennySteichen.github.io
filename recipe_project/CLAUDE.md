@@ -6,4 +6,4 @@ coverage never below the `fail_under` floor in `pyproject.toml`, and no local pa
 code or config.
 
 - Use the project venv: `.venv/Scripts/python -m pytest` (and `-m ruff`, `-m ty`) from `recipe_project/`.
-- Progress and decisions are logged in `code/Plan_Log.md`; the roadmap is `code/Project_Plan.md`.
+- Progress and decisions are logged in `docs/Plan_Log.md`; the roadmap is `code/Project_Plan.md`.
