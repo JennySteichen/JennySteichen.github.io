@@ -8,7 +8,8 @@ from pathlib import Path
 import pdfplumber
 import pytesseract
 from docx import Document
-from odf import teletype, text
+from odf import teletype
+from odf.namespaces import TEXTNS
 from odf.opendocument import load as load_odt
 from PIL import Image
 from slugify import slugify
@@ -23,6 +24,11 @@ from schema_validator import validate_recipe
 
 # Used when config.yaml has no processing.supported_extensions key.
 DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png", ".jpg", ".jpeg"}
+
+# Loaded config. The CLI below sets it; other entry points that call read_file()
+# (e.g. recipe_dedup.py) must set it too, since .doc and image readers need
+# paths.libreoffice / paths.tesseract from it.
+config: dict = {}
 
 
 # -------------------------
@@ -113,7 +119,33 @@ def load_existing_index(json_recipe_dir):
 
 
 def clean_lines(text):
+    # "﻿" is a byte-order mark some editors put at the start of a file;
+    # it's invisible but isn't whitespace, so strip() alone keeps it.
+    text = text.replace("﻿", "")
     return [line.strip() for line in text.splitlines() if line.strip()]
+
+
+# "Title: Almond Milk" / "RECIPE: Mush" -- an explicit title label, used by
+# recipe-program exports and the recipe .txt templates.
+_TITLE_LABEL_RE = re.compile(r"^(?:title|recipe)\s*:\s*(?=\S)", re.IGNORECASE)
+
+
+# "Page 6", "Page 3 of 47" -- page numbers from PDFs, never titles.
+_PAGE_LINE_RE = re.compile(r"^page\s+\d+\b", re.IGNORECASE)
+
+
+def is_labeled_title(line):
+    return bool(_TITLE_LABEL_RE.match(line))
+
+
+# "Sprouted Mung Lentils2006-03-28T00:00:00Source: Sulaksnha Devi" -- an .odt
+# date field (and whatever follows it) glued onto the recipe name.
+_GLUED_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*$")
+
+
+def clean_title(line):
+    """The recipe name without a 'Title:'/'RECIPE:' label or a glued-on date field."""
+    return _GLUED_TIMESTAMP_RE.sub("", _TITLE_LABEL_RE.sub("", line)).strip()
 
 
 def detect_section_headers(line):
@@ -166,10 +198,26 @@ def read_docx(path):
     return "\n".join(p.text for p in doc.paragraphs)
 
 
+_ODT_TEXT_BLOCKS = {(TEXTNS, "p"), (TEXTNS, "h")}
+
+
 def read_odt(path):
+    """
+    Text of every paragraph *and heading*, in document order. Recipe titles
+    are usually headings, so reading paragraphs alone loses the title.
+    """
     doc = load_odt(path)
-    paragraphs = doc.getElementsByType(text.P)
-    return "\n".join(teletype.extractText(p) for p in paragraphs)
+    lines = []
+
+    def walk(node):
+        for child in node.childNodes:
+            if getattr(child, "qname", None) in _ODT_TEXT_BLOCKS:
+                lines.append(teletype.extractText(child))
+            else:
+                walk(child)
+
+    walk(doc.text)
+    return "\n".join(lines)
 
 
 def read_pdf(path):
@@ -247,6 +295,9 @@ def split_into_recipes(lines):
     - A split only happens once the current block has reached its
       instructions section, so a Title-Case line inside an ingredient list
       can't cut a recipe in half.
+    - An explicitly labeled title ("Title: X", "RECIPE: X") always starts a
+      new recipe, whatever its capitalization. Lines before it that have no
+      recipe sections yet (e.g. "SOURCE: ...") belong to that recipe.
     """
     recipes = []
     current = []
@@ -254,10 +305,22 @@ def split_into_recipes(lines):
     def looks_like_title(line):
         return (
             len(line) < 80
+            and any(c.isalpha() for c in line)  # not a "---" separator
             and line == line.title()
-            and not line.endswith(".")
+            and not line.endswith((".", ":"))  # "Main Preparation:" is a label
+            and not _PAGE_LINE_RE.match(line)
             and not line.lower().startswith(
-                ("author:", "source:", "serving", "notes", "note:", "yield", "makes")
+                (
+                    "author:",
+                    "source:",
+                    "category:",
+                    "cuisine:",
+                    "serving",
+                    "notes",
+                    "note:",
+                    "yield",
+                    "makes",
+                )
             )
             and detect_section_headers(line) is None
             and parse_servings(line) is None
@@ -265,17 +328,27 @@ def split_into_recipes(lines):
 
     def has_instructions_section(block):
         # True once the block has an instructions header followed by at
-        # least one actual instruction line.
+        # least one actual instruction line (a "---" separator isn't one).
         seen_header = False
         for line in block:
             if detect_section_headers(line) == "instructions":
                 seen_header = True
-            elif seen_header:
+            elif seen_header and any(c.isalpha() for c in line):
                 return True
         return False
 
+    def has_any_section(block):
+        return any(detect_section_headers(line) for line in block)
+
     for line in lines:
-        if looks_like_title(line):
+        if is_labeled_title(line):
+            if current and has_any_section(current):
+                recipes.append(current)
+                current = [line]
+            else:
+                # Preamble only (source/author lines): keep it with this recipe.
+                current = [line, *current]
+        elif looks_like_title(line):
             # Only split if current block has already reached its instructions
             if current and has_instructions_section(current):
                 recipes.append(current)
@@ -292,7 +365,7 @@ def split_into_recipes(lines):
 
 
 def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutrition_index=None):
-    title = block[0]
+    title = clean_title(block[0]) or block[0]
 
     ingredients = []
     instructions = []
@@ -391,6 +464,28 @@ def resolve_recipe_identity(
     return "new", new_id, meal_dir / f"{new_id}.json"
 
 
+def is_source_candidate(file_path: Path, supported_extensions) -> bool:
+    """True for a file ingest should read: a supported type and not an editor lock file."""
+    # "~$" files are Word/LibreOffice lock files left behind by an open
+    # document, not real recipe content.
+    return file_path.suffix.lower() in supported_extensions and not file_path.name.startswith("~$")
+
+
+def parse_source_file(file_path: Path, nutrition_index=None) -> list[dict]:
+    """
+    Read one source file (read-only) and return its parsed recipes, one per
+    recipe block. Ids are left as None -- the caller decides identity.
+    Raises on unreadable files.
+    """
+    meal_type = normalize_meal_type(file_path.parent.name)
+    blocks = split_into_recipes(clean_lines(read_file(file_path)))
+    resolved_source_path = str(file_path.resolve())
+    return [
+        parse_recipe_block(block, meal_type, file_path, resolved_source_path, nutrition_index)
+        for block in blocks
+    ]
+
+
 def process_recipe_dir(
     recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None
 ):
@@ -404,30 +499,19 @@ def process_recipe_dir(
     by_source, by_hash = load_existing_index(json_recipe_dir)
 
     for file_path in recipe_dir.rglob("*"):
-        if file_path.suffix.lower() not in supported_extensions:
-            continue
-
-        if file_path.name.startswith("~$"):
-            # Word/LibreOffice lock file left behind by an open document,
-            # not real recipe content.
+        if not is_source_candidate(file_path, supported_extensions):
             continue
 
         try:
-            meal_type = normalize_meal_type(file_path.parent.name)
-            text = read_file(file_path)
-            lines = clean_lines(text)
-            recipe_blocks = split_into_recipes(lines)
+            recipes = parse_source_file(file_path, nutrition_index)
         except Exception as e:
             print(f"WARNING: Skipping unreadable file {file_path}: {e}")
             continue
 
         resolved_source_path = str(file_path.resolve())
+        meal_type = normalize_meal_type(file_path.parent.name)
 
-        for block in recipe_blocks:
-            recipe = parse_recipe_block(
-                block, meal_type, file_path, resolved_source_path, nutrition_index
-            )
-
+        for recipe in recipes:
             action, recipe_id, out_path = resolve_recipe_identity(
                 recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash
             )
