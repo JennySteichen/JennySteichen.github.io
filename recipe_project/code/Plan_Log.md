@@ -40,6 +40,41 @@ into `recipe_ingest.py` (validates every recipe on save).
 
 ---
 
+## Next Session Plan (2026-12-08) — clean up the real recipe data
+
+Goal: re-ingest `${RECIPE_DIR}` into a **fresh, empty**
+output folder and rebuild `webapp.db` with `--reset`, so the web app stops
+showing fake recipes. Do these first, roughly in order:
+
+1. **Skip dish photos.** Before OCR, check how much readable text an image
+   has (`pytesseract.image_to_data` word confidences); too few confident
+   words → treat it as a dish photo, skip it, and list it in a report
+   (feeds the deferred dish-photo feature). Glance at the 37 `.jpg` files
+   to choose the threshold.
+2. **Add `.htm`/`.html` and `.rtf` readers** (~450 files currently skipped).
+   - HTML: many recipe sites embed a schema.org `Recipe` block (JSON-LD)
+     with title, ingredients, steps and servings already separated — use
+     it when present (best quality), otherwise fall back to the page text.
+   - RTF: convert to text with LibreOffice, same as `.doc` today.
+   - The 133 `.links` files are not recipes — leave them out.
+3. **Cross-format duplicates.** Current dedup only catches exact parsed
+   matches or the same file + title. The same recipe saved as `.htm` and
+   `.docx` parses slightly differently, so it would become two recipes.
+   Add near-duplicate detection (normalized title + ingredient overlap) that
+   **flags pairs for review** rather than merging automatically.
+4. **Quality report, then fix the most common bugs.** After the run,
+   generate a report: recipes with no ingredients or instructions,
+   suspicious titles, unmatched ingredients, parsing debris in ingredient
+   names. Fix the biggest categories first (likely: leftover words in
+   `normalized_name`, missing metric/count units in `UNIT_MAP`), add a
+   regression test for each using real examples, re-run. This report is
+   also the Phase 3 batch view of unmatched ingredients.
+
+Each step gets tests per `docs/CODE_STANDARDS.md`. Steps 1–3 run against
+copies or scratch output first; the real folder is only ever read.
+
+---
+
 ## Session Log
 
 ### 2026-12-07 (lint cleanup) — ruff and ty baselines burned down to zero
