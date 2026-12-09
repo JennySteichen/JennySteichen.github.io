@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-07_
+_Last updated: 2026-12-09_
 
 | Phase | Status | Notes |
 |---|---|---|
@@ -76,6 +76,18 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-09 — Local recipe file deduplication policy
+
+Added [`LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md`](../docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)
+to define deduplication for local source files only; app and database
+deduplication are explicitly out of scope. The policy compares parsed recipes
+across formats, keeps exact duplicates as one local recipe with all source
+references, prefers compatible richer copies, records clear dietary
+substitutions as searchable adaptations (for example, an egg-free note makes
+the recipe searchable as egg-free), keeps materially different recipes
+separate, and sends ambiguous pairs for review. Original source files remain
+untouched.
 
 ### 2026-12-07 (lint cleanup) — ruff and ty baselines burned down to zero
 
