@@ -136,6 +136,19 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-10 — Preparing the first recipe-project pull request
+
+The first PR is intended to add the local recipe-processing and read-only
+browsing foundation, not a hosted family release. Draft PR scope and release
+boundaries are in
+[`pull_requests/recipe-project-foundation.md`](pull_requests/recipe-project-foundation.md).
+The PR must not include local `code/config.yaml`; use the tracked
+`code/config.example.yaml` and ignored `.env` for machine-specific recipe
+paths. Earlier branch commits contain personal paths, so history cleanup must
+be reviewed before publishing. The current FastAPI interface is unauthenticated
+and local-only; nutrition output is preliminary and not ready for menu
+planning.
+
 ### 2026-12-09 (night) — Recipe list review: sections, titles, parsing
 
 Reviewed the app's recipe list. Fixes, all general rules with tests:

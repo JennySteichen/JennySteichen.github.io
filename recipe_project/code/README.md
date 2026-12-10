@@ -59,6 +59,13 @@ From `recipe_project/` (the project root, one level above this folder):
 - Install runtime + dev tools: `pip install -r requirements-dev.txt`
   (runtime only: `pip install -r code/requirements.txt`)
 
+## Local configuration
+`code/config.yaml` contains local paths and is not committed. Start with
+`code/config.example.yaml`, copy it to `code/config.yaml`, then set the
+`RECIPE_DIR` and `JSON_RECIPE_DIR` values in `recipe_project/.env` (copy
+`.env.example` first). Set `LIBREOFFICE_PATH` and `TESSERACT_PATH` there too
+if those tools are installed. Never commit `.env` or `code/config.yaml`.
+
 ## Tests and checks
 Run from `recipe_project/`. Standards: [docs/CODE_STANDARDS.md](../docs/CODE_STANDARDS.md).
 - Tests + coverage: `python -m pytest`
