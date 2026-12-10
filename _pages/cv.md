@@ -8,7 +8,7 @@ redirect_from:
 ---
 
 
-**Lead Data Scientist | Educational AI & Model Evaluation | Mathematics PhD**
+**Data Scientist | Mathematics PhD | Researcher**
 
 [LinkedIn](https://www.linkedin.com/in/jenny-steichen/)
 
