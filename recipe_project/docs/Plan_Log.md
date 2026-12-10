@@ -74,7 +74,43 @@ showing fake recipes. Do these first, roughly in order:
 Each step gets tests per `docs/CODE_STANDARDS.md`. Steps 1–3 run against
 copies or scratch output first; the real folder is only ever read.
 
+**App follow-ups** (found in the 2026-12-09 app check, see Session Log):
+- **43 recipe-book recipes aren't listed:** they're in `Collections` with no
+  `Category:` line, or category Menu (e.g. Thanksgiving Menu). Give them a
+  section (a decision, or a guess from the title) or leave them out.
+- **Whole guides read as one recipe:** "Recapping What To Eat" (Vegan Keto,
+  800+ lines), "Food" (Raw). A size limit (say over 60 steps) could flag them.
+- **Mixed numbers split wrongly:** "1 1/2 tsp ginger" and "1 ½ tsp salt"
+  parse as quantity 1 plus text "1/2 tsp ginger".
+- **Nutrition is stored but not shown.** Only ~36% of ingredients match the
+  USDA index on average (426 low, 2 medium, 343 no result), so totals are
+  misleading. Improve matching before displaying it.
+- The page lists source files with full local paths; fine locally, hide or
+  shorten them before hosting.
+
+**Medium priority:**
+- **Add menus to the app.** Meal plans as their own kind of page (a week of
+  meals linking to recipes), not mixed into the recipe list. The `Menus`
+  folder is hidden from the recipe list until this exists.
+
 **Low priority** (after the app is up and running):
+- **Extract recipes from the menu documents** (`Menus\*.odt`, `.docx`): each
+  weekly plan holds several full recipes, but split as recipes it gives 176
+  pieces, many junk. Issues seen 2026-12-09:
+  - Plan headings read as recipes ("Weekly Meal Plan", "Batch Cooking Order",
+    "Grocery List", "Daily Assembly", "Sheet1").
+  - Recipe parts split off as recipes of their own ("Portion" ×6, "Use" ×3,
+    "Storage", "Topping", "Dressing", "Onion", "Nutrition" ×4).
+  - Numbered and emoji prefixes in titles ("2. Kadhi", "3️⃣ Tofu Vegetable
+    Coconut Curry (7 Servings)", "⭐ Masala Broth Sauce", "? 2. Carrot–Daikon
+    Masala Mix").
+  - The same recipe repeated across weeks ("Arugula–Walnut Pesto" ×3,
+    "Smoky Tempeh" ×2, "Keto Coconut Macaroons" ×2): dedup should merge them.
+  - Some files in `Menus` aren't menus or recipes: a job-related message, diet
+    discussions about a friend's health, a transition-diet checklist. Keep
+    them out of the app (they shouldn't be hosted); moving them out of
+    `Menus` would be simplest.
+  - `Ideas and Menus` (4 pieces, none recipes) needs the same treatment.
 - **Review the remaining duplicate recipes.** 76 recipes are left in
   `review_list.md`, which `recipe_dedup.py` writes next to its report. Record
   each decision in `data/dedup_decisions.json` (format: the "Review decisions"
@@ -87,14 +123,105 @@ copies or scratch output first; the real folder is only ever read.
     applied automatically.
   - Other "Meat Free Keto" meal-plan blocks remain
     (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
-    `MeatFreeKeto2019.pdf`); only two were ignored.
-  - `Raw\Sprouted Mung Salad.docx` text isn't read (probably text boxes).
-  - `normalize_meal_type()` turns `MainDishes` into "Maindishe" and uses
-    only the immediate folder ("Recipe Book 3", "Vegan Keto").
+    `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
+  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
+    Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
+    document, "Option 2: From Scratch-Cooked Chickpeas").
+  - Some recipes still read with 0 steps (Apple Cinnamon Pancakes .odt,
+    Instant Pot Millet–Chia, Keto Chocolate Eclairs): headings not recognized.
+  - Near-identical numbered pairs to merge or keep: Holiday Rice / 2,
+    Baingan Bertha / 2, Basil Walnut Pesto / 2, Chickpea Fudge / 2.
 
 ---
 
 ## Session Log
+
+### 2026-12-09 (night) — Recipe list review: sections, titles, parsing
+
+Reviewed the app's recipe list. Fixes, all general rules with tests:
+- **Section names** keep their plural and spacing ("Breads and Starches",
+  "Main Dishes", "Lunches"); top-level files go to "Other". Hidden sections
+  moved from code to `config.yaml` (`sections.hidden`).
+- **Application folders skipped** as sources (`.scriv`, `.tex`, `.html`,
+  `_files`): removed the Doc, File, Pic and "Keto Butter Spritz … _File"
+  sections.
+- **Parser:** named ingredient lists ("DOSA PANCAKE INGREDIENTS:"), Art of
+  Flavor method headings ("EARLY PREPARATION:", kept as subheadings), numbered
+  steps without a heading, recipes with no headings at all, hard-wrapped steps
+  joined, emoji headings, "Nutrition Estimate" blocks ignored, Word tables and
+  content controls read (the Raw .docx recipes were empty before), part
+  headings like "Filling"/"Spices" kept in their recipe, a file with no title
+  line named after the file (Apple Pie). Many "duplicates" the review flagged
+  were really misparses (one copy had 0 steps or 0 ingredients).
+- **Junk dropped:** blocks with no ingredients and no steps, and unstructured
+  fragments after a file's first recipe (copyright lines, tags, tips).
+- **Titles:** web addresses removed (a bare address becomes its page name),
+  trailing "Recipe" dropped, ALL CAPS recapitalized, lowercase first letter.
+- **Same-name recipes that differ are numbered within their section**
+  (Kitchiri, Kitchiri 2, Kitchiri (Lentil Stew) 3); a record whose kept copy
+  is in a hidden folder takes a listed copy's section.
+
+Per-recipe decisions (renames, merges, section moves from Other) were added to
+`data/dedup_decisions.json` (23 applied, 0 problems).
+
+**Rebuilt:** 681 recipes after dedup into
+`JSONRecipes/consolidated_2026-12-09` (now `paths.json_recipe_dir`); the app
+database (backup `data/webapp.db.bak-20261209b`) was re-imported with
+`--reset`: 419 listed in 15 sections, 262 in hidden sections skipped. The old
+output folders `JSONRecipes/consolidated` (771, built earlier today) and
+`JSONRecipes/processed_files` (5,089, from the August ingest) were deleted;
+both are regenerable from the sources.
+
+**Later: folder cleanup (by hand) and collections.** The recipe folder was
+reorganized: Dinners became Main Dishes; Breads and Starches and Vegetables
+moved to the top (Veggies merged into Vegetables); Chutneys became Chutneys
+and Sauces; Recipe Book 3, Recipe Book 4, RecipeBook, Pamphlet, Testing and
+ToTry moved under `Collections`. Code and config to match:
+- `config.yaml` `sections.collections` + `sections.categories`: a recipe in a
+  collection takes its section from its own `Category:` line (Entree → Main
+  Dishes, Soup → Main Dishes, Salad → Vegetables, Household → Other, ...);
+  recipe books are never a section. The parser now keeps that line as
+  `category`.
+- Titles with unreadable PDF text (`(cid:603)...`) or ending in ":" ("Meat
+  Free Keto:") aren't recipes.
+- `data/dedup_decisions.json` paths updated for the moved files; section
+  moves dropped where the folder now decides.
+
+Test run: 674 recipes, 428 listed in 12 sections (preview refreshed). Not yet
+rebuilt into the app.
+
+**Later: no local paths (CODE_STANDARDS section 5 done).**
+- `config.yaml` paths are relative to `code/` (`../../../../Recipes`,
+  `../data/webapp.db`, ...), so they resolve the same from any working folder.
+- Tool locations are `${LIBREOFFICE_PATH}` and `${TESSERACT_PATH}`, filled in
+  from the environment or a gitignored `recipe_project/.env`; `.env.example`
+  lists them. An unset variable gives None, and ingest says to set it.
+- `read_file_utils.convert_doc_to_docx` takes the LibreOffice path;
+  `render_recipe_html.py` takes its JSON folder from config and writes to
+  `recipe_project/html_files`.
+- New `tests/config_utils_test.py`. Coverage floor raised 68 → 70 (now 73%).
+
+### 2026-12-09 (evening) — Web app rebuilt from the consolidated recipes
+
+- `recipe_dedup.py --consolidated_dir` now also calculates nutrition on each
+  merged record (after merging and review edits), when the USDA index or its
+  cache exists. Nutrition is stored but the page doesn't show it (see App
+  follow-ups: match rate too low).
+- `import_recipes_to_db.py` gained `--json_dir`, to import from a folder other
+  than the configured one; it stops if the folder doesn't exist.
+- Recipe page: tags show as "vegetarian, dairy-free" instead of a Python
+  list; new Dietary adaptations, Variations and Source files sections.
+- Parser drops separator lines ("---") that the Recipe Book exports put
+  around ingredient and direction lists.
+- Ran it on the real folder: 771 consolidated recipes written to
+  `Recipes\JSONRecipes\consolidated`; `webapp.db` rebuilt with `--reset`
+  (backup: `data/webapp.db.bak-20261209`): 662 imported, 109 skipped
+  (75 in Backup/Testing/ToTry, 34 empty records with identical content).
+- Spot check: Almond Milk is one recipe merged from 10 files; Aloo Gobi and
+  Aloo Gobi 2 are separate as decided; Kitchiri still has 8 entries, waiting
+  in the review list.
+- New tests: `render_recipe_html_test.py`, `webapp_db_test.py`, nutrition on
+  consolidated records, separator lines. Coverage 68.8%; floor raised to 68.
 
 ### 2026-12-09 (later) — Deduplication policy implemented; first counts
 
