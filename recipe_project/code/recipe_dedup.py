@@ -39,7 +39,9 @@ from pathlib import Path
 from spellchecker import SpellChecker
 
 import recipe_ingest
+from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
 from config_utils import load_config
+from formatting_utils import SectionRules
 from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
 from schema_validator import validate_recipe
 
@@ -862,7 +864,11 @@ def _source_ref(recipe: dict) -> dict:
     }
 
 
-def consolidate(analysis: Analysis) -> list[dict]:
+def consolidate(
+    analysis: Analysis,
+    nutrition_index: dict | None = None,
+    hidden: frozenset[str] = frozenset(),
+) -> list[dict]:
     """
     Build the consolidated local collection: one record per exact-duplicate
     group or compatible richer cluster, every other recipe unchanged. Each
@@ -904,6 +910,13 @@ def consolidate(analysis: Analysis) -> list[dict]:
                 sources.append(ref)
         recipe["sources"] = sources
         recipe["title"] = recipes[best_title_index(features, [canonical, *indexes])]["title"]
+        if recipe["meal_type"] in hidden:
+            # The kept copy is in a staging folder (Backups, Pamphlet, ...):
+            # list the recipe under the section of a copy that has one.
+            recipe["meal_type"] = next(
+                (recipes[i]["meal_type"] for i in indexes if recipes[i]["meal_type"] not in hidden),
+                recipe["meal_type"],
+            )
         for rep in reps:
             recipe.update(edits.get(rep, {}))  # the user's title / meal type changes
 
@@ -926,10 +939,51 @@ def consolidate(analysis: Analysis) -> list[dict]:
                 if a["tag"] not in recipe["tags"]:
                     recipe["tags"].append(a["tag"])
 
+        if nutrition_index is not None:
+            # After merging and edits, so it reflects the final ingredient list.
+            recipe["nutrition"] = calculate_recipe_nutrition(recipe, nutrition_index)
+        out.append(recipe)
+
+    number_same_name_recipes(out, hidden)
+    for recipe in out:
         recipe["content_hash"] = compute_content_hash(recipe)
         recipe["id"] = generate_id(recipe["title"])
-        out.append(recipe)
     return out
+
+
+def dish_key(title: str) -> str:
+    """
+    The dish a title names, for telling same-name recipes apart: case and
+    a parenthetical ignored, so "Kitchiri (Lentil Stew)" names the same dish
+    as "Kitchiri".
+    """
+    without = re.sub(r"\([^)]*\)", " ", title)
+    return " ".join(without.casefold().split())
+
+
+def number_same_name_recipes(recipes: list[dict], hidden: frozenset[str] = frozenset()) -> None:
+    """
+    Give recipes in one section that are still separate but name the same
+    dish a number: "Kitchiri", "Kitchiri 2", "Kitchiri (Lentil Stew) 3". The
+    fullest one (most ingredients and steps) keeps the plain name. Recipes in
+    hidden sections don't take part -- the app doesn't list them.
+    """
+    groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
+    for recipe in recipes:
+        if recipe["meal_type"] not in hidden:
+            groups[(recipe["meal_type"], dish_key(recipe["title"]))].append(recipe)
+    taken = set(groups)  # an existing "Aloo Gobi 2" keeps its number
+    for (section, _), members in list(groups.items()):
+        if len(members) < 2:
+            continue
+        members.sort(key=lambda r: (-(len(r["ingredients"]) + len(r["instructions"])), r["title"]))
+        number = 1
+        for recipe in members[1:]:
+            number += 1
+            while (section, dish_key(f"{recipe['title']} {number}")) in taken:
+                number += 1
+            recipe["title"] = f"{recipe['title']} {number}"
+            taken.add((section, dish_key(recipe["title"])))
 
 
 def _misspelled_count(title_key: str) -> int:
@@ -1233,7 +1287,7 @@ def parse_collection(
     recipes, failures, files_read = [], [], 0
     skip = tuple(d.resolve() for d in skip_dirs)
     for path in sorted(recipe_dir.rglob("*")):
-        if not path.is_file() or not is_source_candidate(path, supported_extensions):
+        if not path.is_file() or not is_source_candidate(path, supported_extensions, recipe_dir):
             continue
         if any(path.resolve().is_relative_to(d) for d in skip):
             continue
@@ -1243,6 +1297,15 @@ def parse_collection(
         except Exception as e:
             failures.append({"file": str(path.resolve()), "error": str(e) or type(e).__name__})
     return recipes, files_read, failures
+
+
+def assign_sections(recipes: list[dict], recipe_dir: Path, sections: SectionRules) -> None:
+    """Set each recipe's section from its folders and "Category:" line (see SectionRules)."""
+    root = recipe_dir.resolve()
+    for recipe in recipes:
+        path = Path(recipe["source"]["file_path"])
+        folders = path.relative_to(root).parts[:-1] if path.is_relative_to(root) else ()
+        recipe["meal_type"] = sections.section_for(folders, recipe.get("category"))
 
 
 def write_consolidated(recipes: list[dict], out_dir: Path) -> None:
@@ -1267,8 +1330,12 @@ def run(
     consolidated_dir: Path | None = None,
     skip_dirs: tuple[Path, ...] = (),
     decisions_path: Path | None = None,
+    nutrition_index: dict | None = None,
+    sections: SectionRules | None = None,
 ) -> dict:
+    sections = sections or SectionRules()
     recipes, files_read, failures = parse_collection(recipe_dir, supported_extensions, skip_dirs)
+    assign_sections(recipes, recipe_dir, sections)
     decisions = load_decisions(decisions_path) if decisions_path else []
     analysis = analyze(recipes, decisions)
     report = build_report(analysis, files_read, failures)
@@ -1280,7 +1347,7 @@ def run(
         review_list_markdown(report, recipe_dir), encoding="utf-8"
     )
     if consolidated_dir is not None:
-        consolidated = consolidate(analysis)
+        consolidated = consolidate(analysis, nutrition_index, sections.hidden)
         write_consolidated(consolidated, consolidated_dir)
         report["summary"]["recipes_after_consolidation"] = len(consolidated)
     return report
@@ -1324,6 +1391,14 @@ if __name__ == "__main__":
             raise FileNotFoundError(f"decisions file does not exist: {decisions_path}")
         decisions_path = None  # the configured default just hasn't been created yet
     print(f"Review decisions: {decisions_path or 'none'}")
+    # Nutrition for consolidated records, same source and cache as recipe_ingest.py.
+    # Optional: without the FDC data, records keep nutrition: null.
+    nutrition_index = None
+    fdc_dir = config["paths"].get("nutritional_db_dir")
+    cache = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
+    if args.consolidated_dir and (cache.exists() or (fdc_dir and Path(fdc_dir).exists())):
+        nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
+    print(f"Nutrition: {'calculated' if nutrition_index else 'skipped (no FDC data)'}")
     result = run(
         recipe_dir,
         Path(args.report_dir),
@@ -1331,6 +1406,8 @@ if __name__ == "__main__":
         Path(args.consolidated_dir) if args.consolidated_dir else None,
         skip_dirs=skip,
         decisions_path=decisions_path,
+        nutrition_index=nutrition_index,
+        sections=SectionRules.from_config(config),
     )
     for key, value in result["summary"].items():
         print(f"{key}: {value}")

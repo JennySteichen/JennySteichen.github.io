@@ -11,6 +11,8 @@ from pathlib import Path
 
 import pytest
 
+import recipe_dedup
+from formatting_utils import SectionRules
 from recipe_dedup import (
     ADAPTATION,
     AMBIGUOUS,
@@ -430,6 +432,53 @@ def test_separate_decision_with_edits():
     ]
 
 
+def test_different_recipes_with_one_name_are_numbered():
+    # From the 2026-12-09 review: "Kitchiri, Kitchiri 2, ... Kitchiri (Lentil Stew) 4".
+    full = make_recipe("Kitchiri", OATS, [*OATS_STEPS, "Serve."], "a.txt")
+    short = make_recipe("Kitchiri", ["2 cups rice", "1 cup mung dal"], ["Cook."], "b.txt")
+    stew = make_recipe("Kitchiri (Lentil Stew)", ["1 cup lentils", "4 cups water"], [], "c.txt")
+    taken = make_recipe("Kitchiri 2", ["1 cup quinoa", "2 cups water"], ["Simmer."], "d.txt")
+    hidden = make_recipe("Kitchiri", ["1 cup barley", "3 cups water"], ["Boil."], "e.txt")
+    hidden["meal_type"] = "Testing"
+    elsewhere = make_recipe("Kitchiri", ["1 cup millet", "5 cups water"], ["Stew."], "f.txt")
+    elsewhere["meal_type"] = "Recipe Book 3"
+    decisions = [
+        {
+            "name": "keep apart",
+            "versions": {
+                k: {"file": f, "title": t}
+                for k, f, t in [("A", "a.txt", "Kitchiri"), ("B", "b.txt", "Kitchiri")]
+            },
+            "separate": True,
+        }
+    ]
+
+    recipes = [full, short, stew, taken, hidden, elsewhere]
+    titles = [
+        r["title"] for r in consolidate(analyze(recipes, decisions), hidden=frozenset({"Testing"}))
+    ]
+
+    assert sorted(titles) == [
+        "Kitchiri",
+        "Kitchiri",  # the hidden one: not listed, so not numbered
+        "Kitchiri",  # another section: numbers count within a section
+        "Kitchiri (Lentil Stew) 4",
+        "Kitchiri 2",
+        "Kitchiri 3",
+    ]
+
+
+def test_record_from_a_hidden_folder_takes_a_listed_section():
+    backup = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Backups/a.txt")
+    backup["meal_type"] = "Backups"
+    listed = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Breakfasts/a.txt")
+    listed["meal_type"] = "Breakfasts"
+
+    merged = consolidate(analyze([backup, listed]), hidden=frozenset({"Backups"}))
+
+    assert [r["meal_type"] for r in merged] == ["Breakfasts"]
+
+
 def test_unmatched_decision_is_reported_not_applied():
     a, b = conflicting_pair()
     versions = {**VERSIONS, "B": {"file": "Book/missing.txt", "title": "Oat Bake"}}
@@ -492,7 +541,57 @@ def test_run_reports_consolidates_and_leaves_sources_untouched(tmp_path):
     assert after == before
 
 
+def test_nutrition_is_calculated_on_the_final_record(monkeypatch):
+    seen = []
+
+    def fake_nutrition(recipe, index):
+        seen.append([i["raw_text"] for i in recipe["ingredients"]])
+        return {
+            "per_serving": {},
+            "method": "test",
+            "confidence": "low",
+            "unmatched_ingredients": [],
+        }
+
+    monkeypatch.setattr(recipe_dedup, "calculate_recipe_nutrition", fake_nutrition)
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], OATS_STEPS, "rich.docx")
+    merged = consolidate(analyze([base, rich]), nutrition_index={"foods": {}})
+
+    assert merged[0]["nutrition"]["method"] == "test"
+    assert seen == [OATS]  # raisins moved to a variation before nutrition ran
+    assert validate_recipe(merged[0]) == []
+
+
 def test_consolidated_dir_must_be_new_or_empty(tmp_path):
     (tmp_path / "existing.json").write_text("{}", encoding="utf-8")
     with pytest.raises(FileExistsError):
         write_consolidated([], tmp_path)
+
+
+def test_recipe_book_recipes_take_their_category_section(tmp_path):
+    src = tmp_path / "Recipes"
+    book = src / "Collections" / "Recipe Book 3" / "recipes.txt"
+    book.parent.mkdir(parents=True)
+    book.write_text(
+        "Title: Oat Bake\nCategory: Breakfast\nIngredients\n"
+        + "\n".join(OATS)
+        + "\nInstructions\n"
+        + "\n".join(OATS_STEPS)
+        + "\nTitle: Thanksgiving Menu\nCategory: Menu\nIngredients\n1 turkey\n"
+        + "Instructions\nRoast it.\n",
+        encoding="utf-8",
+    )
+    sections = SectionRules.from_config(
+        {"sections": {"collections": ["Collections"], "categories": {"Breakfast": "Breakfasts"}}}
+    )
+
+    run(src, tmp_path / "report", {".txt"}, tmp_path / "out", sections=sections)
+
+    written = [
+        json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
+    ]
+    assert sorted((r["title"], r["meal_type"]) for r in written) == [
+        ("Oat Bake", "Breakfasts"),
+        ("Thanksgiving Menu", "Collections"),  # Menu isn't mapped: not listed
+    ]

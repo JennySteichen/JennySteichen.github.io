@@ -34,6 +34,7 @@ from pathlib import Path
 
 import webapp_db
 from config_utils import load_config
+from formatting_utils import hidden_sections
 
 CONFIG_PATH = "config.yaml"
 
@@ -48,10 +49,17 @@ def main():
         help="Destructive: permanently delete all recipes already in the database "
         "before importing. Testing/dev only -- never the default.",
     )
+    parser.add_argument(
+        "--json_dir",
+        help="Import recipe JSON from this folder instead of paths.json_recipe_dir "
+        "(e.g. the consolidated output of recipe_dedup.py).",
+    )
     args = parser.parse_args()
 
     config = load_config(CONFIG_PATH)
-    json_recipe_dir = Path(config["paths"]["json_recipe_dir"])
+    json_recipe_dir = Path(args.json_dir or config["paths"]["json_recipe_dir"])
+    if not json_recipe_dir.exists():
+        raise FileNotFoundError(f"JSON folder does not exist: {json_recipe_dir}")
     db_path = Path(config["paths"].get("webapp_db", "../data/webapp.db"))
 
     conn = webapp_db.init_db(db_path)
@@ -61,7 +69,9 @@ def main():
         print(f"--reset passed: permanently deleting {existing} existing recipe(s) from {db_path}")
         webapp_db.reset_db(conn)
 
-    inserted, updated, skipped = webapp_db.import_json_recipes(conn, json_recipe_dir)
+    inserted, updated, skipped = webapp_db.import_json_recipes(
+        conn, json_recipe_dir, hidden_sections(config)
+    )
     conn.close()
 
     print(f"Inserted {inserted}, updated {updated}, skipped {skipped} from {json_recipe_dir}")

@@ -24,12 +24,6 @@ from pathlib import Path
 
 from recipe_ingest import compute_content_hash
 
-# Folders in the real recipe collection that aren't meal categories --
-# scratch/staging areas from before this project's dedup handling existed.
-# Their JSON still exists on disk (untouched); this just keeps them out of
-# the browsable app.
-EXCLUDED_MEAL_TYPES = {"Backup", "Testing", "Totry"}
-
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (
     id TEXT PRIMARY KEY,
@@ -69,7 +63,7 @@ def init_db(db_path):
     return conn
 
 
-def import_json_recipes(conn, json_recipe_dir):
+def import_json_recipes(conn, json_recipe_dir, hidden_sections=frozenset()):
     """
     Merge recipe JSON files from json_recipe_dir into the recipes table:
     insert new recipes, update existing ones (matched by id) in place.
@@ -80,7 +74,8 @@ def import_json_recipes(conn, json_recipe_dir):
     recipe is in it.
 
     Two things are filtered out of what gets imported in the first place:
-    - EXCLUDED_MEAL_TYPES folders (scratch/staging, not real recipes).
+    - Recipes in hidden_sections (config sections.hidden: staging folders,
+      meal plans, the booklet). Their JSON stays on disk, untouched.
     - Duplicate content, for recipes not already in the database: many
       real recipes were ingested more than once before this project had
       duplicate detection (see Plan_Log.md), so several files with
@@ -121,7 +116,7 @@ def import_json_recipes(conn, json_recipe_dir):
             skipped += 1
             continue
 
-        if meal_type in EXCLUDED_MEAL_TYPES:
+        if meal_type in hidden_sections:
             skipped += 1
             continue
 
