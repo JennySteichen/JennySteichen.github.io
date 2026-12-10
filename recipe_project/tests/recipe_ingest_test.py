@@ -8,15 +8,20 @@ import json
 from pathlib import Path
 
 import pytest
+from docx import Document
+from docx.oxml import OxmlElement
 from odf.opendocument import OpenDocumentText
 from odf.text import H, P
 
 from recipe_ingest import (
     clean_lines,
     clean_title,
+    is_source_candidate,
     parse_recipe_block,
     parse_servings,
+    parse_source_file,
     process_recipe_dir,
+    read_docx,
     read_odt,
     split_into_recipes,
 )
@@ -157,13 +162,33 @@ def test_separator_and_metadata_lines_are_not_titles(line):
         ("Title: Almond Milk", "Almond Milk"),
         ("RECIPE: Mush", "Mush"),
         ("recipe:Holiday Rice", "Holiday Rice"),
-        ("Tomato Recipe", "Tomato Recipe"),
         ("Sprouted Mung Lentils2006-03-28T00:00:00Source: Sulaksnha Devi", "Sprouted Mung Lentils"),
         ("Kitchiri2006-04-09T00:00:00Based on recipe in a book", "Kitchiri"),
         ("Almond Milk", "Almond Milk"),
     ],
 )
 def test_clean_title_removes_label(line, expected):
+    assert clean_title(line) == expected
+
+
+@pytest.mark.parametrize(
+    "line, expected",
+    [
+        ("Flatbread Crust Recipe", "Flatbread Crust"),
+        ("Pregnancy Belly Balm Recipe (Printable)", "Pregnancy Belly Balm Recipe (Printable)"),
+        ("KETO CHOCOLATE ECLAIRS WITH LOW CARB", "Keto Chocolate Eclairs with Low Carb"),
+        ("PALAK TOFU", "Palak Tofu"),
+        ("Low-fat granola", "Low-fat granola"),  # not all capitals: left alone
+        ("okra", "Okra"),
+        ("http://wellnessmama.com/8945/natural-ginger-ale/", "Natural Ginger Ale"),
+        (
+            "Keto Christmas Crinkle Cookies - Explorer Momma https://example.com/171/print",
+            "Keto Christmas Crinkle Cookies",
+        ),
+    ],
+)
+def test_clean_title_tidies_names(line, expected):
+    # From the 2026-12-09 review of the recipe list.
     assert clean_title(line) == expected
 
 
@@ -220,9 +245,234 @@ def test_title_label_not_stored_in_title():
     assert recipe["title"] == "Almond Milk"
 
 
+def test_separator_lines_are_not_ingredients_or_steps():
+    recipe = _parse(
+        ["Almond Milk", "Ingredients", "---", "1 c almonds", "---", "Instructions", "***", "Blend."]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["1 c almonds"]
+    assert recipe["instructions"] == ["Blend."]
+
+
 def test_servings_none_when_absent():
     recipe = _parse(["Test Soup", "Ingredients", "1 cup lentils", "Instructions", "Boil it."])
     assert recipe["servings"] is None
+
+
+def test_named_ingredient_lists_and_preparation_headings():
+    # Regression (MasalaDosa.odt, HolidayRice.doc): "DOSA PANCAKE INGREDIENTS:"
+    # wasn't a heading, and "EARLY PREPARATION:" steps were read as ingredients.
+    recipe = _parse(
+        [
+            "Masala Dosa",
+            "DOSA PANCAKE INGREDIENTS:",
+            "2 cups rice",
+            "EARLY PREPARATION:",
+            "Soak the rice.",
+            "MAIN PREPARATION:",
+            "Fry the dosas.",
+            "Filling ingredients:",
+            "6 potatoes",
+            "Mix the dry ingredients",  # a step-like line inside a list: not a heading
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "2 cups rice",
+        "6 potatoes",
+        "Mix the dry ingredients",
+    ]
+    assert recipe["instructions"] == [
+        "EARLY PREPARATION:",
+        "Soak the rice.",
+        "MAIN PREPARATION:",
+        "Fry the dosas.",
+    ]
+
+
+def test_numbered_steps_end_the_ingredient_list():
+    recipe = _parse(["Holiday Rice", "Ingredients", "2 cups rice", "1) Cook the rice."])
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["2 cups rice"]
+    assert recipe["instructions"] == ["1) Cook the rice."]
+
+
+def test_recipe_without_headings_and_wrapped_steps():
+    # Regression (dosa.txt): no headings at all, steps hard-wrapped at 70 columns.
+    recipe = _parse(
+        [
+            "RECIPE: Dosa Crepe Pancakes",
+            "SOURCE: Jenny Steichen",
+            "2 cups rice",
+            "salt (to taste)",
+            "1) Rinse rice in cold water.",
+            "2) Soak mixture in a large bowl",
+            "for at least 5 hours.",
+            "3) Crush it.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["2 cups rice", "salt (to taste)"]
+    assert recipe["instructions"] == [
+        "1) Rinse rice in cold water.",
+        "2) Soak mixture in a large bowl for at least 5 hours.",
+        "3) Crush it.",
+    ]
+
+
+def test_recipe_without_headings_or_numbers_starts_steps_at_a_step_like_line():
+    # Regression (Gluten-free Porridge.docx): no headings, unnumbered steps.
+    recipe = _parse(
+        [
+            "Gluten-free Porridge",
+            "http://www.example.com/gluten-free-porridge/",
+            "1 tablespoon chia seeds",
+            "¼ teaspoon sea salt (I like things super salty, so you may want to reduce this)",
+            "Parchment paper",
+            "Combine all ingredients in a Vitamix",
+            "Blend until finely ground",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "1 tablespoon chia seeds",
+        "¼ teaspoon sea salt (I like things super salty, so you may want to reduce this)",
+        "Parchment paper",
+    ]
+    assert recipe["instructions"] == [
+        "Combine all ingredients in a Vitamix",
+        "Blend until finely ground",
+    ]
+
+
+def test_emoji_headings_and_nutrition_estimate():
+    # Regression (Chickpea Muffins.odt): emoji headings arrive as "? Ingredients:".
+    recipe = _parse(
+        [
+            "Chickpea Muffins",
+            "? Ingredients:",
+            "½ cup rolled oats",
+            "? Instructions:",
+            "Bake for 25 minutes.",
+            "? Nutrition Estimate (per muffin):",
+            "Calories: ~110",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["½ cup rolled oats"]
+    assert recipe["instructions"] == ["Bake for 25 minutes."]
+
+
+@pytest.mark.parametrize(
+    "first_line", ["M(cid:603)(cid:565)(cid:724) F(cid:704)", "Meat Free Keto:", "Breakfast:"]
+)
+def test_unreadable_or_heading_titles_are_not_recipes(tmp_path, first_line):
+    # Regression (Vegan Keto PDFs, 2026-12-09 list review).
+    path = tmp_path / "Vegan Keto" / "plan.txt"
+    path.parent.mkdir()
+    path.write_text(
+        f"{first_line}\nIngredients\n1 avocado\nInstructions\nEat it.\n", encoding="utf-8"
+    )
+    assert parse_source_file(path) == []
+
+
+def test_category_line_is_kept_not_parsed_as_content():
+    recipe = _parse(
+        ["Title: Chana masala", "Category: Entree", "---", "Ingredients", "1 c chickpeas"]
+    )
+    assert recipe["category"] == "Entree"
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["1 c chickpeas"]
+
+
+def test_file_without_a_title_line_is_named_after_the_file(tmp_path):
+    path = tmp_path / "Desserts" / "ApplePie.txt"
+    path.parent.mkdir()
+    path.write_text("¾ cup brown sugar\n6 sliced apples\nBake at 425.\n", encoding="utf-8")
+
+    [recipe] = parse_source_file(path)
+
+    assert recipe["title"] == "Apple Pie"
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "¾ cup brown sugar",
+        "6 sliced apples",
+    ]
+
+
+def test_recipe_without_headings_or_steps_has_no_content():
+    recipe = _parse(["Breads and Starches", "Cheela wraps", "Dosa"])
+    assert recipe["ingredients"] == []
+    assert recipe["instructions"] == []
+
+
+def test_part_heading_does_not_start_a_new_recipe():
+    # Regression (Gluten-Free Baked Samosas.docx): "Filling" became a recipe.
+    lines = ["Samosas", "Ingredients", "flour", "Instructions", "Make dough.", "Filling", "Mix."]
+    assert split_into_recipes(lines) == [lines]
+
+
+# -------------------------
+# Source files
+# -------------------------
+
+
+def test_contentless_blocks_are_not_recipes(tmp_path):
+    path = tmp_path / "Breakfasts" / "Pancakes.txt"
+    path.parent.mkdir()
+    path.write_text(
+        "Buckwheat Pancakes\nIngredients\n1 cup flour\nInstructions\nCook them.\n"
+        "Second Pancakes\nIngredients\n1 cup oats\nInstructions\nCook them too.\n"
+        "One Important Tip\nAlways soak the cashews first so they blend smoothly.\n",
+        encoding="utf-8",
+    )
+    # The tip reads like a step, but it trails a recipe and has no structure.
+    assert [r["title"] for r in parse_source_file(path)] == [
+        "Buckwheat Pancakes",
+        "Second Pancakes",
+    ]
+
+
+@pytest.mark.parametrize(
+    "relative, expected",
+    [
+        ("Desserts/Cookies.pdf", True),
+        ("Desserts/Cookies - Site_files/pin.jpg", False),  # a saved web page's images
+        ("Recipe Book 3/Book.scriv/Files/Docs/1_synopsis.txt", False),
+        ("Recipe Book 3/recipes.html/pics/4.jpg", False),
+        ("Desserts/~$Cookies.docx", False),
+        ("Desserts/notes.md", False),
+    ],
+)
+def test_is_source_candidate(tmp_path, relative, expected):
+    assert is_source_candidate(
+        tmp_path / relative, {".pdf", ".jpg", ".txt", ".docx"}, tmp_path
+    ) is (expected)
+
+
+def test_read_docx_includes_tables(tmp_path):
+    # Regression (Raw/Barbeque Crackers.docx): the recipe was in a table and
+    # only "Ingredients" came through.
+    doc = Document()
+    doc.add_paragraph("Barbeque Crackers")
+    table = doc.add_table(rows=2, cols=2)
+    table.cell(0, 0).text = "Ingredients"
+    table.cell(0, 1).text = "Instructions"
+    table.cell(1, 0).text = "2 cups flax seeds"
+    table.cell(1, 1).text = "Soak the seeds."
+    merged = doc.add_table(rows=1, cols=2)
+    merged.cell(0, 0).merge(merged.cell(0, 1)).text = "Serves 4"
+    # A fill-in content control (Raw/Almond Vanilla Ice Cream.docx keeps its
+    # whole recipe in these).
+    paragraph = doc.add_paragraph("Author: Jenny Steichen")._p
+    sdt, content = OxmlElement("w:sdt"), OxmlElement("w:sdtContent")
+    paragraph.addprevious(sdt)
+    content.append(paragraph)
+    sdt.append(content)
+    path = tmp_path / "crackers.docx"
+    doc.save(str(path))
+
+    assert clean_lines(read_docx(path)) == [
+        "Barbeque Crackers",
+        "Ingredients",
+        "Instructions",
+        "2 cups flax seeds",
+        "Soak the seeds.",
+        "Serves 4",  # once, though the merged cell spans two columns
+        "Author: Jenny Steichen",
+    ]
 
 
 # -------------------------

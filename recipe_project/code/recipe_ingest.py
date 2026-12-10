@@ -8,6 +8,8 @@ from pathlib import Path
 import pdfplumber
 import pytesseract
 from docx import Document
+from docx.oxml.ns import qn
+from docx.table import Table
 from odf import teletype
 from odf.namespaces import TEXTNS
 from odf.opendocument import load as load_odt
@@ -134,6 +136,81 @@ _TITLE_LABEL_RE = re.compile(r"^(?:title|recipe)\s*:\s*(?=\S)", re.IGNORECASE)
 _PAGE_LINE_RE = re.compile(r"^page\s+\d+\b", re.IGNORECASE)
 
 
+# "---", "***", "====" -- section separators in the Recipe Book exports.
+# Any line with no letters or digits carries no recipe content.
+_SEPARATOR_RE = re.compile(r"^[\W_]+$")
+
+
+# "Category: Entree" -- the recipe program's own category for the recipe.
+_CATEGORY_RE = re.compile(r"^category\s*:\s*(\S.*)$", re.IGNORECASE)
+
+
+# "SOURCE: Jenny Steichen", "Author: ...", "Last Updated: 9/4/2009" -- labeled
+# details about a recipe, not part of its ingredients.
+_METADATA_LABEL_RE = re.compile(
+    r"^(?:source|author|category|cuisine|tags|keys|last updated|adapted from|from)\s*:",
+    re.IGNORECASE,
+)
+
+
+# "2 cups rice", "¾ cup brown sugar", "1/2 tsp salt" -- starts with an amount.
+_QUANTITY_START_RE = re.compile(r"^(?:\d|[¼½¾⅓⅔⅛⅜⅝⅞])")
+
+_STEP_VERBS = {
+    "add",
+    "bake",
+    "blend",
+    "boil",
+    "bring",
+    "chop",
+    "combine",
+    "cook",
+    "cool",
+    "cover",
+    "fry",
+    "garnish",
+    "heat",
+    "let",
+    "mix",
+    "oven",
+    "peel",
+    "place",
+    "pour",
+    "preheat",
+    "put",
+    "roast",
+    "serve",
+    "simmer",
+    "soak",
+    "spread",
+    "stir",
+    "toss",
+    "transfer",
+    "whisk",
+}
+
+
+def _looks_like_step(line):
+    """
+    For a recipe with no headings or numbered steps: does this line read like
+    the start of the method rather than an ingredient? An amount at the start
+    always means an ingredient ("¼ teaspoon salt (I like things salty, so...)").
+    """
+    if _QUANTITY_START_RE.match(line):
+        return False
+    first_word = re.split(r"\W+", line.lower(), maxsplit=1)[0]
+    return first_word in _STEP_VERBS or line.rstrip().endswith((".", "!")) or len(line.split()) >= 8
+
+
+def _continues_previous_line(previous, line):
+    """
+    True when a step was hard-wrapped onto the next line ("Soak in a large
+    bowl" / "for at least 5 hours."): the earlier line has no closing
+    punctuation and this one starts in lowercase.
+    """
+    return not re.search(r"[.!?:;)]\s*$", previous) and line[:1].islower()
+
+
 def is_labeled_title(line):
     return bool(_TITLE_LABEL_RE.match(line))
 
@@ -143,19 +220,94 @@ def is_labeled_title(line):
 _GLUED_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*$")
 
 
+_URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
+
+# Words kept lowercase when an ALL-CAPS title is recapitalized.
+_SMALL_WORDS = {"a", "an", "and", "as", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
+
+
+def _title_from_url(url):
+    """'http://site.com/8945/natural-ginger-ale/' -> 'Natural Ginger Ale'."""
+    segments = [s for s in re.split(r"[/?#]", url.split("://", 1)[-1])[1:] if s]
+    words = [s for s in segments if re.search(r"[A-Za-z]", s)]
+    if not words:
+        return ""
+    return " ".join(w.capitalize() for w in re.split(r"[-_+]+", words[-1]) if w)
+
+
+def _recapitalize(title):
+    """'KETO CHOCOLATE ECLAIRS WITH LOW CARB' -> 'Keto Chocolate Eclairs with Low Carb'."""
+    words = title.lower().split()
+    return " ".join(
+        w if i > 0 and w in _SMALL_WORDS else w[:1].upper() + w[1:] for i, w in enumerate(words)
+    )
+
+
 def clean_title(line):
-    """The recipe name without a 'Title:'/'RECIPE:' label or a glued-on date field."""
-    return _GLUED_TIMESTAMP_RE.sub("", _TITLE_LABEL_RE.sub("", line)).strip()
+    """
+    The recipe name as it should be shown:
+    - no 'Title:'/'RECIPE:' label or glued-on date field
+    - no web address; a title that is only an address becomes the page name
+      in it, and a "- Site Name" before the address goes with it
+    - no trailing word "Recipe" ("Flatbread Crust Recipe" -> "Flatbread Crust")
+    - ALL CAPS recapitalized ("PALAK TOFU" -> "Palak Tofu")
+    """
+    title = _GLUED_TIMESTAMP_RE.sub("", _TITLE_LABEL_RE.sub("", line)).strip()
+    urls = _URL_RE.findall(title)
+    if urls:
+        without = _URL_RE.sub("", title).strip()
+        title = re.sub(r"\s+[-–—|]\s+[^-–—|]+$", "", without).strip() or _title_from_url(urls[0])
+    title = re.sub(r"\s+recipe$", "", title, flags=re.IGNORECASE)
+    letters = [c for c in title if c.isalpha()]
+    if len(letters) > 1 and all(c.isupper() for c in letters):
+        title = _recapitalize(title)
+    elif title[:1].islower():
+        title = title[0].upper() + title[1:]  # "okra" -> "Okra"
+    return title
+
+
+# "DOSA FILLING INGREDIENTS:", "Filling ingredients:" -- a named ingredient
+# list. Needs the colon or capitals, so "Mix the dry ingredients" stays a step.
+_NAMED_INGREDIENTS_RE = re.compile(r"^[\w ,&/'()-]{0,40}\bingredients\s*:$", re.IGNORECASE)
+_NAMED_INGREDIENTS_CAPS_RE = re.compile(r"^[A-Z ,&/'()-]{0,40}\bINGREDIENTS$")
+
+# "EARLY PREPARATION:", "Main Preparation:", "EARLY PREPARATION 1 (16--24 hours
+# in advance):" -- the method headings of the Art of Flavor recipes. They start
+# the instructions and are kept in them as subheadings.
+_PREPARATION_HEADING_RE = re.compile(
+    r"^(?:(?:early|main|final|advance|day[- ]before)\s+)?preparation\b(?!\s+time)[^:]{0,40}:$",
+    re.IGNORECASE,
+)
+
+# "1) Rinse the rice.", "2. Soak overnight." -- a numbered step. A word must
+# follow the number, so "1) 2 cups rice" isn't one.
+_NUMBERED_STEP_RE = re.compile(r"^\(?\d{1,2}[.)]\s+[A-Za-z]")
+
+
+def is_preparation_heading(line):
+    return bool(_PREPARATION_HEADING_RE.match(line))
 
 
 def detect_section_headers(line):
+    """
+    "ingredients", "instructions", "nutrition" (a nutrition estimate: not
+    recipe content) or None. A leading symbol is ignored: emoji headings like
+    "🥣 Ingredients:" come out of some files as "? Ingredients:".
+    """
+    line = re.sub(r"^[\W_]+", "", line)
     headers = {
         "ingredients": ["ingredients"],
         "instructions": ["instructions", "directions", "method"],
+        "nutrition": ["nutrition estimate", "nutrition facts", "nutrition:"],
     }
+    lower = line.lower()
     for section, keywords in headers.items():
-        if any(line.lower().startswith(k) for k in keywords):
+        if any(lower.startswith(k) for k in keywords):
             return section
+    if _NAMED_INGREDIENTS_RE.match(line) or _NAMED_INGREDIENTS_CAPS_RE.match(line):
+        return "ingredients"
+    if is_preparation_heading(line):
+        return "instructions"
     return None
 
 
@@ -193,9 +345,45 @@ def parse_servings(line):
 # -------------------------
 
 
+def _docx_paragraph_text(p):
+    """A paragraph's text, including runs inside content controls and links."""
+    parts = []
+    for node in p.iter(qn("w:t"), qn("w:tab"), qn("w:br")):
+        if node.tag == qn("w:t"):
+            parts.append(node.text or "")
+        else:
+            parts.append("\t" if node.tag == qn("w:tab") else "\n")
+    return "".join(parts)
+
+
 def read_docx(path):
+    """
+    Text of every paragraph, table cell and content control, in document
+    order. Some recipe templates keep the ingredients and steps in a table
+    or in fill-in content controls, so reading top-level paragraphs alone
+    loses the whole recipe.
+    """
     doc = Document(path)
-    return "\n".join(p.text for p in doc.paragraphs)
+    lines = []
+
+    def walk(container):
+        for child in container.iterchildren():
+            if child.tag == qn("w:p"):
+                lines.append(_docx_paragraph_text(child))
+            elif child.tag == qn("w:tbl"):
+                for row in Table(child, doc).rows:
+                    seen_cells = []  # holding them keeps lxml's element objects stable
+                    for cell in row.cells:
+                        if any(cell._tc is seen for seen in seen_cells):
+                            continue  # a merged cell repeats across columns
+                        seen_cells.append(cell._tc)
+                        walk(cell._tc)
+            elif child.tag == qn("w:sdt"):
+                for content in child.iterchildren(qn("w:sdtContent")):
+                    walk(content)
+
+    walk(doc.element.body)
+    return "\n".join(lines)
 
 
 _ODT_TEXT_BLOCKS = {(TEXTNS, "p"), (TEXTNS, "h")}
@@ -241,12 +429,20 @@ def read_image(path):
         return pytesseract.image_to_string(img)
 
 
+def _libreoffice_path():
+    """Where LibreOffice is (config paths.libreoffice, from LIBREOFFICE_PATH)."""
+    soffice = config.get("paths", {}).get("libreoffice")
+    if not soffice:
+        raise RuntimeError("LibreOffice isn't configured: set LIBREOFFICE_PATH in .env")
+    return Path(soffice)
+
+
 def read_file(path):
     ext = path.suffix.lower()
 
     # --- Legacy Word: always convert to text ---
     if ext == ".doc":
-        soffice_path = Path(config["paths"]["libreoffice"])
+        soffice_path = _libreoffice_path()
         return convert_doc_to_text(path, soffice_path)
 
     # --- Modern Word: try normal parsing first ---
@@ -259,7 +455,7 @@ def read_file(path):
                 f"falling back to text conversion: {path}\n"
                 f"Reason: {e}"
             )
-            soffice_path = Path(config["paths"]["libreoffice"])
+            soffice_path = _libreoffice_path()
             return convert_doc_to_text(path, soffice_path)
 
     # --- OpenDocument ---
@@ -286,6 +482,28 @@ def read_file(path):
 # -------------------------
 
 
+# One-word headings for a part of a recipe ("Filling" in a samosa recipe,
+# "Finish" in a kadhi recipe) -- never the start of a new recipe.
+_SUBSECTION_WORDS = {
+    "assembly",
+    "batter",
+    "combine",
+    "crust",
+    "dough",
+    "dressing",
+    "filling",
+    "finish",
+    "frosting",
+    "garnish",
+    "glaze",
+    "sauce",
+    "spices",
+    "to serve",
+    "topping",
+    "toppings",
+}
+
+
 def split_into_recipes(lines):
     """
     Heuristic:
@@ -307,6 +525,7 @@ def split_into_recipes(lines):
             len(line) < 80
             and any(c.isalpha() for c in line)  # not a "---" separator
             and line == line.title()
+            and line.casefold() not in _SUBSECTION_WORDS
             and not line.endswith((".", ":"))  # "Main Preparation:" is a label
             and not _PAGE_LINE_RE.match(line)
             and not line.lower().startswith(
@@ -370,10 +589,24 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
     ingredients = []
     instructions = []
 
-    current_section = None
+    # A recipe with no section headings at all ("2 cups rice" ... "1) Rinse
+    # the rice") is read as: ingredients until the first numbered step, or,
+    # with no numbered steps, until the first line that reads like a step.
+    has_headings = any(detect_section_headers(line) for line in block[1:])
+    has_numbered_steps = any(_NUMBERED_STEP_RE.match(line) for line in block[1:])
+    current_section = None if has_headings else "ingredients"
     servings = None
+    category = None
 
     for line in block[1:]:
+        if _SEPARATOR_RE.match(line):
+            continue
+
+        category_match = _CATEGORY_RE.match(line)
+        if category_match and category is None and current_section != "instructions":
+            category = category_match.group(1).strip()
+            continue
+
         line_servings = parse_servings(line)
         if line_servings is not None:
             if servings is None:
@@ -383,13 +616,32 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         section = detect_section_headers(line)
         if section:
             current_section = section
+            if is_preparation_heading(line):
+                instructions.append(line)  # "Early Preparation:" is a useful subheading
             continue
 
+        starts_method = (current_section != "instructions" and _NUMBERED_STEP_RE.match(line)) or (
+            current_section == "ingredients"
+            and not has_headings
+            and not has_numbered_steps
+            and _looks_like_step(line)
+        )
+        if starts_method:
+            current_section = "instructions"
+
         if current_section == "ingredients":
+            if not has_headings and (_METADATA_LABEL_RE.match(line) or _URL_RE.match(line)):
+                continue  # "SOURCE: Jenny Steichen" or a web address above the list
             ingredients.append(parse_ingredient_line(line))
 
         elif current_section == "instructions":
-            instructions.append(line)
+            if instructions and _continues_previous_line(instructions[-1], line):
+                instructions[-1] = f"{instructions[-1]} {line}"
+            else:
+                instructions.append(line)
+
+    if not has_headings and not instructions:
+        ingredients = []  # no numbered steps either: no structure to go on
 
     recipe = {
         # Placeholder; overwritten once we know whether this is a new
@@ -399,6 +651,7 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         "author": None,
         "contributor": "Jenny Steichen",
         "meal_type": meal_type,
+        "category": category,
         "source": {"file_path": resolved_source_path, "file_type": source_path.suffix[1:]},
         "servings": servings,
         "time": {"prep_minutes": None, "cook_minutes": None},
@@ -464,26 +717,79 @@ def resolve_recipe_identity(
     return "new", new_id, meal_dir / f"{new_id}.json"
 
 
-def is_source_candidate(file_path: Path, supported_extensions) -> bool:
-    """True for a file ingest should read: a supported type and not an editor lock file."""
+# Folders that belong to an application, not to the recipe collection: a
+# Scrivener project, a LaTeX build, a saved web page and its "_files" folder.
+_BUNDLE_FOLDER_SUFFIXES = (".scriv", ".tex", ".html", ".htm")
+
+
+def is_bundle_folder(name: str) -> bool:
+    lower = name.lower()
+    return lower.endswith(_BUNDLE_FOLDER_SUFFIXES) or lower.endswith("_files")
+
+
+def is_source_candidate(file_path: Path, supported_extensions, root: Path | None = None) -> bool:
+    """
+    True for a file ingest should read: a supported type, not an editor lock
+    file, and (given the recipe folder as root) not inside an application's
+    folder -- their files are its internals (synopses, version numbers,
+    images), not recipes.
+    """
     # "~$" files are Word/LibreOffice lock files left behind by an open
     # document, not real recipe content.
-    return file_path.suffix.lower() in supported_extensions and not file_path.name.startswith("~$")
+    if file_path.suffix.lower() not in supported_extensions or file_path.name.startswith("~$"):
+        return False
+    if root is not None:
+        folders = file_path.relative_to(root).parts[:-1]
+        if any(is_bundle_folder(folder) for folder in folders):
+            return False
+    return True
+
+
+def title_from_file_name(file_path: Path) -> str:
+    """'ApplePie.txt' -> 'Apple Pie', 'Oatmeal_Breakfast.odt' -> 'Oatmeal Breakfast'."""
+    stem = re.sub(r"[_-]+", " ", file_path.stem)
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem).strip()
 
 
 def parse_source_file(file_path: Path, nutrition_index=None) -> list[dict]:
     """
     Read one source file (read-only) and return its parsed recipes, one per
     recipe block. Ids are left as None -- the caller decides identity.
+    A block with no ingredients and no instructions isn't a recipe (a
+    copyright line, a tip, a list of tags) and is left out.
     Raises on unreadable files.
     """
     meal_type = normalize_meal_type(file_path.parent.name)
     blocks = split_into_recipes(clean_lines(read_file(file_path)))
+    if blocks and _QUANTITY_START_RE.match(blocks[0][0]):
+        # No title line: the file starts with its first ingredient ("¾ cup
+        # brown sugar" in ApplePie.txt). Name the recipe after the file.
+        blocks[0] = [title_from_file_name(file_path), *blocks[0]]
     resolved_source_path = str(file_path.resolve())
-    return [
+    # After a file's first recipe, a block with no headings and no numbered
+    # steps is a leftover piece of the recipe before it ("One Important Tip",
+    # "© Explorer Momma", "Tips"), not a recipe of its own.
+    blocks = [blocks[0], *[b for b in blocks[1:] if _has_structure(b)]] if blocks else []
+    recipes = [
         parse_recipe_block(block, meal_type, file_path, resolved_source_path, nutrition_index)
         for block in blocks
     ]
+    return [r for r in recipes if (r["ingredients"] or r["instructions"]) and _is_recipe_name(r)]
+
+
+def _is_recipe_name(recipe):
+    """
+    False for a title that can't be a recipe's name:
+    - "M(cid:603)(cid:565)..." -- PDF text whose font has no readable mapping
+    - "Meat Free Keto:", "Breakfast:" -- a heading (the splitter never starts
+      a recipe at such a line, so it only happens at the top of a file)
+    """
+    title = recipe["title"]
+    return "(cid:" not in title and not title.rstrip().endswith(":")
+
+
+def _has_structure(block):
+    return any(detect_section_headers(line) or _NUMBERED_STEP_RE.match(line) for line in block[1:])
 
 
 def process_recipe_dir(
@@ -499,7 +805,7 @@ def process_recipe_dir(
     by_source, by_hash = load_existing_index(json_recipe_dir)
 
     for file_path in recipe_dir.rglob("*"):
-        if not is_source_candidate(file_path, supported_extensions):
+        if not is_source_candidate(file_path, supported_extensions, recipe_dir):
             continue
 
         try:

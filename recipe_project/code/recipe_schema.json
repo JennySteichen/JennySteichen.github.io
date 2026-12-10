@@ -30,6 +30,10 @@
     "author": { "type": ["string", "null"] },
     "contributor": { "type": ["string", "null"] },
     "meal_type": { "type": "string", "minLength": 1 },
+    "category": {
+      "type": ["string", "null"],
+      "description": "The recipe's own 'Category:' line (recipe-program exports), e.g. 'Entree'. Used to give recipes in a collection folder a section (config sections.categories)."
+    },
     "source": {
       "type": "object",
       "additionalProperties": false,
