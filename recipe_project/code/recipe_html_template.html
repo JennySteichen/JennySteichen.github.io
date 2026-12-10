@@ -66,7 +66,7 @@
 <div class="meta">
   {{ recipe.meal_type }}
   {% if recipe.servings %} · Servings: {{ recipe.servings }}{% endif %}
-  {{recipe.tags}}
+  {% if recipe.tags %} · {{ recipe.tags | join(", ") }}{% endif %}
 </div>
 
 <section>
@@ -105,6 +105,38 @@
   </ol>
 </div>
 </section>
+
+{% if recipe.adaptations %}
+<section>
+  <h2>Dietary adaptations</h2>
+  <ul>
+    {% for a in recipe.adaptations %}
+      <li><strong>{{ a.tag }}:</strong> {{ a.note }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if recipe.variations %}
+<section>
+  <h2>Variations</h2>
+  {% for v in recipe.variations %}
+    <h3 class="instr-heading">{{ v.label }}</h3>
+    <ul class="ingredients">
+      {% for line in v.ingredients %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if recipe.sources and recipe.sources | length > 1 %}
+<section class="meta">
+  <h2>Source files</h2>
+  <ul>
+    {% for s in recipe.sources %}<li>{{ s.file_path }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
 
 </body>
 </html>
