@@ -41,7 +41,7 @@ python -m venv .venv
 - **Regression tests:** every bug fix comes with a test that would have caught it. ✅
 - **Coverage:** target **80% overall**. Enforced as a ratchet: `fail_under` in `pyproject.toml`
   is set to the current baseline, raised whenever coverage goes up, and never lowered. 🟡
-  (recipe_project baseline: 36%.)
+  (recipe_project baseline: 70%.)
 
 Run: `python -m pytest` from the project root (coverage report included).
 
@@ -71,15 +71,15 @@ The three checks above run automatically on staged Python files before each comm
 ## 5. No local paths
 
 - No absolute or user-specific paths in committed code or config — no `C:/Users/...`,
-  `/home/...` or `C:/Program Files/...`. ⏳
+  `/home/...` or `C:/Program Files/...`. ✅
 - Machine-specific values (data folders, external tool locations) come from **environment
   variables**. A committed `.env.example` lists every variable with a placeholder value; the real
-  `.env` is gitignored. ⏳
-- Relative paths resolve from the project root (built from `Path(__file__)`), not from whatever
-  directory the command happens to run in. ⏳
+  `.env` is gitignored. ✅
+- Relative paths resolve from a fixed anchor (the config file's folder, or `Path(__file__)` in
+  code), not from whatever directory the command happens to run in. ✅
 
-recipe_project still has local paths to migrate: `code/config.yaml` (4 paths),
-`code/read_file_utils.py`, `code/render_recipe_html.py`.
+recipe_project: `config.yaml` paths are relative to `code/` or `${NAME}` variables, filled in by
+`config_utils.load_config` from the environment or `recipe_project/.env`.
 
 ## 6. General
 

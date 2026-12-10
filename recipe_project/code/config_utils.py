@@ -1,24 +1,72 @@
 """
-Docstring for config_utils.py
+Loading config.yaml.
+
+Per docs/CODE_STANDARDS.md "No local paths": committed config holds no
+absolute or user-specific paths. Under `paths`:
+- a relative path resolves from the config file's folder (not from wherever
+  the command runs), so "../data/webapp.db" always means recipe_project/data;
+- "${NAME}" is replaced by an environment variable, for machine-specific
+  values such as where LibreOffice is installed. Variables may also come from
+  a gitignored `.env` file in recipe_project/ (see `.env.example`). A path
+  whose variable isn't set is None: that tool or folder isn't configured.
 """
 
+import os
+import re
 from pathlib import Path
 
 import yaml
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
+
+_VARIABLE_RE = re.compile(r"\$\{(\w+)\}")
 
 
 class ConfigError(Exception):
     pass
 
 
-def load_config(config_path):
+def load_env_file(env_path):
+    """
+    Set variables from a `NAME=value` file (blank lines and # comments
+    skipped). Variables already set in the environment win.
+    """
+    env_path = Path(env_path)
+    if not env_path.exists():
+        return
+    for line in env_path.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        name, value = line.split("=", 1)
+        os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
+
+
+def resolve_path(value, base_dir):
+    """A config path: variables filled in, relative paths made absolute from base_dir."""
+    if value is None:
+        return None
+    if any(name not in os.environ for name in _VARIABLE_RE.findall(str(value))):
+        return None
+    value = _VARIABLE_RE.sub(lambda m: os.environ[m.group(1)], str(value))
+    path = Path(value)
+    return str(path if path.is_absolute() else (base_dir / path).resolve())
+
+
+def load_config(config_path, env_path=DEFAULT_ENV_FILE):
     config_path = Path(config_path)
 
     if not config_path.exists():
         raise ConfigError(f"Config file not found: {config_path}")
 
+    load_env_file(env_path)
     with open(config_path, encoding="utf-8") as f:
         config = yaml.safe_load(f)
+
+    base_dir = config_path.resolve().parent
+    paths = config.get("paths") or {}
+    config["paths"] = {key: resolve_path(value, base_dir) for key, value in paths.items()}
 
     validate_config(config)
     return config
@@ -29,7 +77,7 @@ def validate_config(config):
         paths = config["paths"]
         recipe_dir = Path(paths["recipe_dir"])
         json_recipe_dir = Path(paths["json_recipe_dir"])
-    except KeyError as e:
+    except (KeyError, TypeError) as e:
         raise ConfigError(f"Missing required config key: {e}") from e
 
     if not recipe_dir.exists():

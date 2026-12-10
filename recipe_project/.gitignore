@@ -5,6 +5,7 @@ json_files/
 nutritional_dbs/
 pdf_files/
 data/
+.env
 **/__pycache__/
 *.pyc
 .pytest_cache/

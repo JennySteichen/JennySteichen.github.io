@@ -5,11 +5,10 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-# TODO: local path -- move to an environment variable (see docs/CODE_STANDARDS.md).
-project_path = Path("C:/Users/jenny/Documents/Recipes/JSONRecipes")
-all_recipes_json_path = project_path / "json_files"
-all_recipes_html_path = project_path / "html_files"
-template_dir = project_path / "code"
+# The template sits next to this file; HTML output goes to recipe_project/html_files
+# (gitignored). Recipe JSON comes from config paths.json_recipe_dir.
+template_dir = Path(__file__).resolve().parent
+all_recipes_html_path = template_dir.parent / "html_files"
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
@@ -131,8 +130,10 @@ def format_quantity(q):
 
 
 if __name__ == "__main__":
+    from config_utils import load_config
+
     render_all_recipes(
-        all_recipes_json_path,
+        Path(load_config(template_dir / "config.yaml")["paths"]["json_recipe_dir"]),
         template_dir,
         all_recipes_html_path,
     )

@@ -2,8 +2,6 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-LIBREOFFICE_PATH = Path("C:/Program Files/LibreOffice/program/soffice.exe")
-
 
 def read_text_file_safely(path: Path) -> str:
     """
@@ -76,7 +74,7 @@ def convert_doc_to_text(doc_path: Path, soffice_path: Path) -> str:
         return text
 
 
-def convert_doc_to_docx(doc_path: Path) -> Path:
+def convert_doc_to_docx(doc_path: Path, soffice_path: Path) -> Path:
     """
     Convert .doc file to .docx using LibreOffice.
     Returns path to converted .docx.
@@ -85,15 +83,15 @@ def convert_doc_to_docx(doc_path: Path) -> Path:
     if not doc_path.exists():
         raise FileNotFoundError(doc_path)
 
-    if not LIBREOFFICE_PATH.exists():
-        raise RuntimeError(f"LibreOffice not found: {LIBREOFFICE_PATH}")
+    if not soffice_path.exists():
+        raise RuntimeError(f"LibreOffice not found: {soffice_path}")
 
     print(f"Converting legacy Word file: {doc_path}")
 
     with tempfile.TemporaryDirectory() as tmpdir:
         subprocess.run(
             [
-                str(LIBREOFFICE_PATH),
+                str(soffice_path),
                 "--headless",
                 "--invisible",
                 "--nologo",
