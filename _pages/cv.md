@@ -7,11 +7,6 @@ redirect_from:
   - /resume
 ---
 
-
-**Data Scientist | Mathematics PhD | Researcher**
-
-[LinkedIn](https://www.linkedin.com/in/jenny-steichen/)
-
 ## Recent Professional Experience
 
 ### McGraw Hill | Data Scientist III (Consultant)
