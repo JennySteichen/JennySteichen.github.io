@@ -128,8 +128,23 @@ copies or scratch output first; the real folder is only ever read.
   - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
     Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
     document, "Option 2: From Scratch-Cooked Chickpeas").
-  - Some recipes still read with 0 steps (Apple Cinnamon Pancakes .odt,
-    Instant Pot Millet–Chia, Keto Chocolate Eclairs): headings not recognized.
+  - Some recipes still read with 0 steps. Fixed 2026-12-11: a bare
+    "Preparation" heading, and a cooking-step sentence in the ingredient list
+    with no amounts after it, now start the method (Apple Cinnamon Pancakes 2,
+    Spring Onion Potato Cake, Weekly Meal Plan — 10 Servings). Still open:
+    - Instant Pot Millet–Chia and Millet & Lentil Pilaf: most of the method
+      is still read as ingredients (short steps like "Rinse the millet very
+      well" with no period). A heading like "Instant Pot Batch Method" would
+      start it, but then the splitter reads Title-Case lines in the method
+      ("Millet", "Water") as new recipe titles. Needs a splitter change
+      (a title should be followed by ingredients or a heading) and a
+      before/after check over the whole collection.
+    - Keto Chocolate Eclairs (PDF lost its two columns: "EQUIPMENT
+      INSTRUCTIONS"), Paneer & Vegetable Kabobs, Fried Plantains,
+      "Cheesy" Risotto: no method found.
+    - Interleaved formats repeat ingredients inside the method ("In a large
+      mixing bowl, combine: 1 cup flour ..."), so those lines stay in the
+      ingredient list twice.
   - Near-identical numbered pairs to merge or keep: Holiday Rice / 2,
     Baingan Bertha / 2, Basil Walnut Pesto / 2, Chickpea Fudge / 2.
 

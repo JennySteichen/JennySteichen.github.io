@@ -17,6 +17,7 @@ import recipe_ingest
 from recipe_ingest import (
     clean_lines,
     clean_title,
+    detect_section_headers,
     is_source_candidate,
     parse_recipe_block,
     parse_servings,
@@ -623,3 +624,78 @@ def test_ingredient_headings_kept_and_debris_dropped():
     ]
     assert recipe["ingredients"][1]["quantity"] == 1.5
     assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+# -------------------------
+# Where the method starts
+# -------------------------
+
+
+@pytest.mark.parametrize("line", ["Preparation", "Preparation:", "Steps", "How to make it:"])
+def test_bare_method_headings(line):
+    assert detect_section_headers(line) == "instructions"
+
+
+@pytest.mark.parametrize(
+    "line", ["Preparation time: 10 minutes", "EQUIPMENT INSTRUCTIONS NOTES", "Steps to success"]
+)
+def test_not_method_headings(line):
+    assert detect_section_headers(line) != "instructions"
+
+
+def test_preparation_heading_starts_the_method():
+    # Regression (Spring Onion and Cheese Potato Cake): "Preparation" had no
+    # colon, so the whole method was read as ingredients.
+    recipe = _parse(
+        [
+            "Potato Cake",
+            "Ingredients",
+            "For the Potato Cake:",
+            "6 large red bliss potatoes",
+            "Preparation",
+            "Add the potatoes to a large pot and cover with water.",
+            "Bake for 30 minutes.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "For the Potato Cake:",
+        "6 large red bliss potatoes",
+    ]
+    assert len(recipe["instructions"]) == 2
+
+
+def test_step_sentence_in_ingredient_list_starts_the_method():
+    # Regression (Apple Cinnamon Pancakes 2): no method heading at all.
+    recipe = _parse(
+        [
+            "Apple Pancakes",
+            "Ingredients",
+            "1 cup whole wheat flour",
+            "1 tsp baking powder",
+            "Pour the wet mixture into the dry ingredients.",
+            "Add apple:",
+            "Fold in the grated apple gently.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "1 cup whole wheat flour",
+        "1 tsp baking powder",
+    ]
+    assert recipe["instructions"][0] == "Pour the wet mixture into the dry ingredients."
+
+
+def test_note_inside_an_ingredient_list_does_not_end_it():
+    # More amounts follow, so the list isn't over.
+    recipe = _parse(
+        [
+            "Bean Soup",
+            "Ingredients",
+            "2 cups dried beans",
+            "Soak the beans overnight before you start.",
+            "1 onion, chopped",
+            "Instructions",
+            "Simmer for an hour.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]][-1] == "1 onion, chopped"
+    assert recipe["instructions"] == ["Simmer for an hour."]

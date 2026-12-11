@@ -217,6 +217,33 @@ def _looks_like_step(line):
     return first_word in _STEP_VERBS or line.rstrip().endswith((".", "!")) or len(line.split()) >= 8
 
 
+def _is_step_sentence(line):
+    """
+    'Pour the wet mixture into the dry ingredients.' -- a full sentence that
+    starts with a cooking verb: the method has begun, even with no heading.
+    """
+    words = line.split()
+    first_word = re.split(r"\W+", line.lower(), maxsplit=1)[0]
+    return (
+        not _QUANTITY_START_RE.match(line)
+        and first_word in _STEP_VERBS
+        and len(words) >= 5
+        and line.rstrip().endswith((".", "!"))
+    )
+
+
+def _amount_follows(lines):
+    """True if a line starting with an amount comes before the next section
+    heading: the ingredient list isn't over yet ("Soak the beans overnight."
+    as a note in the middle of a list)."""
+    for line in lines:
+        if detect_section_headers(line):
+            return False
+        if _QUANTITY_START_RE.match(line):
+            return True
+    return False
+
+
 def _continues_previous_line(previous, line):
     """
     True when a step was hard-wrapped onto the next line ("Soak in a large
@@ -303,6 +330,15 @@ def is_preparation_heading(line):
     return bool(_PREPARATION_HEADING_RE.match(line))
 
 
+# "Preparation", "Steps", "How to make it:" -- a whole line naming the method.
+# Not "Preparation time: 10 minutes". (Longer headings ending in "method" were
+# tried and dropped: a PDF that lost its columns reads "EQUIPMENT INSTRUCTIONS".)
+_METHOD_HEADING_RE = re.compile(
+    r"^(?:preparation|procedure|steps|how\s+to\s+make(?:\s+it)?)\s*:?$",
+    re.IGNORECASE,
+)
+
+
 def detect_section_headers(line):
     """
     "ingredients", "instructions", "nutrition" (a nutrition estimate: not
@@ -318,6 +354,8 @@ def detect_section_headers(line):
     for section, keywords in headers.items():
         if any(lower.startswith(k) for k in keywords):
             return section
+    if _METHOD_HEADING_RE.match(line):
+        return "instructions"
     if is_nutrition_heading(line):
         return "nutrition"
     if _NAMED_INGREDIENTS_RE.match(line) or _NAMED_INGREDIENTS_CAPS_RE.match(line):
@@ -618,7 +656,8 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
     nutrition_sets: list[list[str]] = []
     after_nutrition_line = False
 
-    for line in block[1:]:
+    body = block[1:]
+    for position, line in enumerate(body):
         if _SEPARATOR_RE.match(line):
             continue
 
@@ -652,11 +691,20 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
                 nutrition_sets.append([line])  # the heading may say "per muffin"
             continue
 
-        starts_method = (current_section != "instructions" and _NUMBERED_STEP_RE.match(line)) or (
-            current_section == "ingredients"
-            and not has_headings
-            and not has_numbered_steps
-            and _looks_like_step(line)
+        starts_method = (
+            (current_section != "instructions" and _NUMBERED_STEP_RE.match(line))
+            or (
+                current_section == "ingredients"
+                and not has_headings
+                and not has_numbered_steps
+                and _looks_like_step(line)
+            )
+            or (
+                current_section == "ingredients"
+                and has_headings
+                and _is_step_sentence(line)
+                and not _amount_follows(body[position + 1 :])
+            )
         )
         if starts_method:
             current_section = "instructions"
