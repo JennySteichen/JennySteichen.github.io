@@ -106,7 +106,12 @@
           "normalized_name": { "type": "string" },
           "quantity": { "type": ["number", "null"] },
           "unit": { "type": ["string", "null"] },
-          "notes": { "type": ["string", "null"] }
+          "notes": { "type": ["string", "null"] },
+          "kind": {
+            "type": "string",
+            "enum": ["heading", "to_taste"],
+            "description": "Absent for an ordinary ingredient. heading: a label within the list ('Spices'), never counted. to_taste: an amount left to the cook ('salt to taste', optional garnish), left out of nutrition and listed in its footnote."
+          }
         }
       }
     },
@@ -120,28 +125,70 @@
     },
     "nutrition": {
       "type": ["object", "null"],
+      "description": "null when nothing was stated and no USDA data was available to calculate with. Shown as 'Nutrition information not available' when null or status is 'unavailable'.",
       "additionalProperties": false,
-      "required": ["per_serving", "method", "confidence", "unmatched_ingredients"],
+      "required": [
+        "status",
+        "basis",
+        "basis_label",
+        "servings",
+        "amounts",
+        "method",
+        "excluded_ingredients",
+        "unmatched_ingredients"
+      ],
       "properties": {
-        "per_serving": {
-          "type": "object",
+        "status": {
+          "type": "string",
+          "enum": ["stated", "calculated", "unavailable"],
+          "description": "stated: given in the recipe itself, trusted as given. calculated: every counted ingredient matched a USDA food and converted to grams. unavailable: at least one counted ingredient is unknown, so no amounts are given (never partial totals)."
+        },
+        "basis": {
+          "type": ["string", "null"],
+          "enum": ["serving", "recipe", null],
+          "description": "What the amounts are for: one serving, or the whole recipe (calculated with no servings known). null: the recipe states amounts without saying for how much."
+        },
+        "basis_label": {
+          "type": ["string", "null"],
+          "description": "The serving as the recipe names it, e.g. '2 pancakes = ½ recipe', '1 cookie'."
+        },
+        "servings": { "type": ["number", "null"] },
+        "amounts": {
+          "type": ["object", "null"],
           "additionalProperties": false,
+          "description": "null when status is 'unavailable'. A stated recipe has only the nutrients it states; a stated range or percentage is null (its text is in stated_text).",
           "properties": {
             "calories_kcal": { "type": ["number", "null"] },
             "carbohydrates_g": { "type": ["number", "null"] },
+            "net_carbs_g": { "type": ["number", "null"] },
             "fiber_g": { "type": ["number", "null"] },
             "sugar_alcohols_g": { "type": ["number", "null"] },
             "protein_g": { "type": ["number", "null"] },
             "fat_g": { "type": ["number", "null"] },
-            "saturated_fat_g": { "type": ["number", "null"] }
+            "saturated_fat_g": { "type": ["number", "null"] },
+            "sodium_mg": { "type": ["number", "null"] }
           }
         },
+        "derived_fields": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["net_carbs_g"] },
+          "description": "Amounts worked out here rather than stated or looked up: net carbs = carbohydrates - fiber - sugar alcohols."
+        },
+        "stated_text": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "The recipe's own nutrition lines, verbatim (status 'stated' only)."
+        },
         "method": { "type": "string" },
-        "confidence": { "type": "string", "enum": ["low", "medium", "high"] },
+        "excluded_ingredients": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Ingredients left out on purpose because the amount is up to the cook (salt to taste, optional garnish); listed in a footnote."
+        },
         "unmatched_ingredients": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Ingredients that couldn't be confidently matched to a FoodData Central food or converted to grams; excluded from per_serving totals. Flagged for manual review, per Project_Plan.md Phase 3."
+          "description": "Counted ingredients that couldn't be matched to a FoodData Central food or converted to grams. Any entry makes the status 'unavailable'. Flagged for manual review, per Project_Plan.md Phase 3."
         }
       }
     }

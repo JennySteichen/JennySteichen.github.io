@@ -56,6 +56,7 @@ def test_recipe_list_detail_and_unknown_recipe_routes(
         assert "Test Oat Bake" in detail_response.text
         assert "rolled oats" in detail_response.text
         assert "Mix the oats." in detail_response.text
+        assert "Nutrition information not available." in detail_response.text
 
         missing_response = client.get("/recipes/unknown-recipe")
         assert missing_response.status_code == 404

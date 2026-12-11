@@ -13,9 +13,11 @@ from docx.oxml import OxmlElement
 from odf.opendocument import OpenDocumentText
 from odf.text import H, P
 
+import recipe_ingest
 from recipe_ingest import (
     clean_lines,
     clean_title,
+    detect_section_headers,
     is_source_candidate,
     parse_recipe_block,
     parse_servings,
@@ -240,6 +242,28 @@ def test_servings_parsed_and_not_treated_as_content():
     assert recipe["instructions"] == ["Boil it."]
 
 
+def test_two_column_ingredient_line_becomes_two_ingredients():
+    recipe = _parse(
+        [
+            "Flax Crackers",
+            "Ingredients",
+            "1 ½ cups flax seeds 1/3 cup sunflower seeds optional",
+            "Instructions",
+            "Mix and dry.",
+        ]
+    )
+    flax, sunflower = recipe["ingredients"]
+    assert (flax["raw_text"], flax["quantity"], flax.get("kind")) == (
+        "1 ½ cups flax seeds",
+        1.5,
+        None,
+    )
+    assert (sunflower["raw_text"], sunflower.get("kind")) == (
+        "1/3 cup sunflower seeds optional",
+        "to_taste",
+    )
+
+
 def test_title_label_not_stored_in_title():
     recipe = _parse(["Title: Almond Milk", "Ingredients", "1 c almonds", "Instructions", "Blend."])
     assert recipe["title"] == "Almond Milk"
@@ -355,6 +379,109 @@ def test_emoji_headings_and_nutrition_estimate():
     )
     assert [i["raw_text"] for i in recipe["ingredients"]] == ["½ cup rolled oats"]
     assert recipe["instructions"] == ["Bake for 25 minutes."]
+    assert recipe["nutrition"]["status"] == "stated"
+    assert recipe["nutrition"]["basis_label"] == "1 muffin"
+    assert recipe["nutrition"]["amounts"] == {"calories_kcal": 110}
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+def test_nutrition_section_in_ingredients_is_stated_not_ingredients():
+    # Regression (Apple Cinnamon Pancakes (Low-Fat, Whole Grain)): the heading
+    # wasn't recognized, so the nutrition lines were parsed as ingredients.
+    recipe = _parse(
+        [
+            "Apple Cinnamon Pancakes",
+            "Ingredients",
+            "1 cup oat flour",
+            "Instructions",
+            "Cook on a hot griddle.",
+            "✅ Nutrition per Serving (2 pancakes = ½ recipe)",
+            "Calories: 330g",
+            "Fat: 3 g",
+            "Net Carbs: 54 g",
+            "Protein: 17 g",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["1 cup oat flour"]
+    assert recipe["instructions"] == ["Cook on a hot griddle."]
+    nutrition = recipe["nutrition"]
+    assert (nutrition["status"], nutrition["basis_label"]) == ("stated", "2 pancakes = ½ recipe")
+    assert nutrition["amounts"]["calories_kcal"] == 330
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+def test_stand_alone_nutrition_line_with_wrapped_sodium():
+    # Regression (To Try/Vegetable Soup): a "Per serving" line in the steps,
+    # wrapped so the sodium is on its own line.
+    recipe = _parse(
+        [
+            "Vegetable Soup",
+            "Serves 12",
+            "Ingredients",
+            "2 cups broth",
+            "Instructions",
+            "Cook on low 7-9 hours.",
+            "Per serving: 88 Calories (kcal); 4g Total Fat; 5g Protein; 9g Carbohydrate;",
+            "658mg Sodium",
+            "Food Exchanges: 0 Grain (Starch); 1 Vegetable",
+        ]
+    )
+    assert recipe["instructions"] == [
+        "Cook on low 7-9 hours.",
+        "Food Exchanges: 0 Grain (Starch); 1 Vegetable",
+    ]
+    nutrition = recipe["nutrition"]
+    assert (nutrition["basis"], nutrition["servings"]) == ("serving", 12)
+    assert nutrition["amounts"]["sodium_mg"] == 658
+
+
+def test_yield_in_nutrition_block_fills_missing_servings():
+    recipe = _parse(
+        [
+            "Keto Christmas Crinkle Cookies",
+            "Ingredients",
+            "1 cup almond flour",
+            "Instructions",
+            "Bake for 10 minutes.",
+            "NUTRITION INFORMATION: YIELD: 24 SERVING SIZE: 1 cookie",
+            "Amount Per Serving: CALORIES: 76TOTAL FAT: 6gCARBOHYDRATES: 2g",
+        ]
+    )
+    assert recipe["servings"] == 24
+    assert recipe["nutrition"]["basis_label"] == "1 cookie"
+
+
+def test_stated_nutrition_wins_over_calculation(monkeypatch):
+    def fail(recipe, index):
+        raise AssertionError("stated nutrition must not be recalculated")
+
+    monkeypatch.setattr(recipe_ingest, "calculate_recipe_nutrition", fail)
+    recipe = parse_recipe_block(
+        ["Pancakes", "Ingredients", "1 egg", "Instructions", "Cook.", "344 calories, 29g fat"],
+        "Breakfasts",
+        Path("p.txt"),
+        "/abs/p.txt",
+        nutrition_index={"foods": []},
+    )
+    assert recipe["nutrition"]["status"] == "stated"
+
+
+def test_several_recipes_nutrition_in_one_block_gives_none():
+    # Regression (Vegan Keto PDFs): recipes run together, each with its own line.
+    recipe = _parse(
+        [
+            "Avocado Protein Pudding",
+            "Ingredients",
+            "1 avocado",
+            "Instructions",
+            "Blend.",
+            "481 calories | 5.9g net carbs | 16.6g protein | 40.1g fat",
+            "Creamy Spinach w/ Pepitas",
+            "466 calories | 5g net carbs | 13.8g protein | 38.9g fat",
+        ]
+    )
+    assert recipe["nutrition"] is None
+    assert recipe["instructions"] == ["Blend.", "Creamy Spinach w/ Pepitas"]
 
 
 @pytest.mark.parametrize(
@@ -493,3 +620,104 @@ def test_ingest_format_fixtures(tmp_path):
         assert r["ingredients"], r["title"]
         assert r["instructions"], r["title"]
         assert validate_recipe(r) == []
+
+
+def test_ingredient_headings_kept_and_debris_dropped():
+    # Regression (Vegan Keto PDFs and others, 2026-12-11 nutrition survey).
+    recipe = _parse(
+        [
+            "Dosa",
+            "Ingredients",
+            "DOSA PANCAKE:",
+            "1 1/2 cups rice",
+            "Elizabeth MacDowell, N.C.| http://www.meatfreeketo.com | liz@meatfreeketo.com",
+            "M(cid:603)(cid:565)(cid:724) F(cid:704)",
+            "Spices",
+            "1 tsp cumin",
+            "Instructions",
+            "Soak the rice.",
+        ]
+    )
+    assert [(i["raw_text"], i.get("kind")) for i in recipe["ingredients"]] == [
+        ("DOSA PANCAKE:", "heading"),
+        ("1 1/2 cups rice", None),
+        ("Spices", "heading"),
+        ("1 tsp cumin", None),
+    ]
+    assert recipe["ingredients"][1]["quantity"] == 1.5
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+# -------------------------
+# Where the method starts
+# -------------------------
+
+
+@pytest.mark.parametrize("line", ["Preparation", "Preparation:", "Steps", "How to make it:"])
+def test_bare_method_headings(line):
+    assert detect_section_headers(line) == "instructions"
+
+
+@pytest.mark.parametrize(
+    "line", ["Preparation time: 10 minutes", "EQUIPMENT INSTRUCTIONS NOTES", "Steps to success"]
+)
+def test_not_method_headings(line):
+    assert detect_section_headers(line) != "instructions"
+
+
+def test_preparation_heading_starts_the_method():
+    # Regression (Spring Onion and Cheese Potato Cake): "Preparation" had no
+    # colon, so the whole method was read as ingredients.
+    recipe = _parse(
+        [
+            "Potato Cake",
+            "Ingredients",
+            "For the Potato Cake:",
+            "6 large red bliss potatoes",
+            "Preparation",
+            "Add the potatoes to a large pot and cover with water.",
+            "Bake for 30 minutes.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "For the Potato Cake:",
+        "6 large red bliss potatoes",
+    ]
+    assert len(recipe["instructions"]) == 2
+
+
+def test_step_sentence_in_ingredient_list_starts_the_method():
+    # Regression (Apple Cinnamon Pancakes 2): no method heading at all.
+    recipe = _parse(
+        [
+            "Apple Pancakes",
+            "Ingredients",
+            "1 cup whole wheat flour",
+            "1 tsp baking powder",
+            "Pour the wet mixture into the dry ingredients.",
+            "Add apple:",
+            "Fold in the grated apple gently.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == [
+        "1 cup whole wheat flour",
+        "1 tsp baking powder",
+    ]
+    assert recipe["instructions"][0] == "Pour the wet mixture into the dry ingredients."
+
+
+def test_note_inside_an_ingredient_list_does_not_end_it():
+    # More amounts follow, so the list isn't over.
+    recipe = _parse(
+        [
+            "Bean Soup",
+            "Ingredients",
+            "2 cups dried beans",
+            "Soak the beans overnight before you start.",
+            "1 onion, chopped",
+            "Instructions",
+            "Simmer for an hour.",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]][-1] == "1 onion, chopped"
+    assert recipe["instructions"] == ["Simmer for an hour."]

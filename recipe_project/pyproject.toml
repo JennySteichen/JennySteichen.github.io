@@ -20,7 +20,7 @@ source = ["code"]
 [tool.coverage.report]
 # Ratchet: set to the current baseline, raise as coverage grows, never lower.
 # Target is 80.
-fail_under = 75
+fail_under = 80
 
 # -------------------------
 # Lint + format
