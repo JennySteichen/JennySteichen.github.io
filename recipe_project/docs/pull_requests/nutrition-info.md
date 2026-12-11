@@ -23,7 +23,7 @@ A side effect is clearer parsing of ingredient amounts and units.
 | 3 | Ingredient parsing fixed: mixed numbers, units, headings, debris | f5fd419, df6b3a0 |
 | 4 | Units converted to grams from USDA portions, "to taste" handled | 3ccf058 |
 | 5 | Reviewed aliases, strict matching, review report, researched addendum | 3fa294a, d596408, 93b2743 |
-| 6 | Real run: re-ingest, USDA cache rebuild, app database re-import, spot-checks, docs; fixes found by the run (two ingredients on one line split apart, flaxseed labels, piece sizes like "cut into 1-inch cubes") | 999b154, bd94963, _next two commits_ |
+| 6 | Real run: re-ingest, USDA cache rebuild, app database re-import, spot-checks, docs; fixes found by the run (two ingredients on one line split apart, flaxseed labels, piece sizes like "cut into 1-inch cubes") | 999b154, bd94963, a7fd68b, 23265d3 |
 
 ## Nutrients shown
 
@@ -79,24 +79,8 @@ listed as not included), Apple Pie Moonshine (not available).
   PR; some of them put meal-plan or other-recipe nutrition on the wrong page
   in hidden sections (Menus "Salt", "Lasagna" in To Try).
 
-## Verification
+## Code standards
 
-Latest local checks on `feat/nutrition-info`:
-
-- `.venv\Scripts\python -m pytest`: 481 passed; 86.72% coverage (75% floor).
-- `.venv\Scripts\python -m ruff check code tests`: passed.
-- `.venv\Scripts\python -m ruff format --check code tests`: passed.
-- `.venv\Scripts\python -m ty check`: passed.
-
-## Pre-PR checklist
-
-- [x] Ruff check passes.
-- [x] Ruff formatting check passes.
-- [x] `ty` check passes.
-- [x] Test coverage is above 75%.
-- [x] No real recipe collection files, USDA data files or credentials are
-  included.
-- [x] No local paths in committed code or config.
-- [x] Phase 6 real run done and spot-checked in the app.
-- [x] `docs/Plan_Log.md` and `code/Project_Plan.md` updated.
-- [x] `git diff --check` passes.
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 481
+tests pass with 86.72% coverage (80% floor), and ruff, `ty` and
+`git diff --check` are clean.
