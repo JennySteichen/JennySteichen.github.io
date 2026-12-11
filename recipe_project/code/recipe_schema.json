@@ -162,14 +162,17 @@
             "carbohydrates_g": { "type": ["number", "null"] },
             "net_carbs_g": { "type": ["number", "null"] },
             "fiber_g": { "type": ["number", "null"] },
-            "sugar_g": { "type": ["number", "null"] },
             "sugar_alcohols_g": { "type": ["number", "null"] },
             "protein_g": { "type": ["number", "null"] },
             "fat_g": { "type": ["number", "null"] },
             "saturated_fat_g": { "type": ["number", "null"] },
-            "sodium_mg": { "type": ["number", "null"] },
-            "cholesterol_mg": { "type": ["number", "null"] }
+            "sodium_mg": { "type": ["number", "null"] }
           }
+        },
+        "derived_fields": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["net_carbs_g"] },
+          "description": "Amounts worked out here rather than stated or looked up: net carbs = carbohydrates - fiber - sugar alcohols."
         },
         "stated_text": {
           "type": "array",

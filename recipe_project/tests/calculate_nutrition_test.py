@@ -191,3 +191,42 @@ def test_match_prefers_plain_ingredient_over_prepared_dish():
     assert count == 2
     assert match_food("dragonfruit", {"foods": [bread, spice]}) == (None, 0)
     assert match_food("and", {"foods": [bread]}) == (None, 0)
+
+
+def test_net_carbs_are_carbs_minus_fiber_minus_sugar_alcohols():
+    grain = food("6", "Grain, test", {"carbohydrates_g": 60, "fiber_g": 10}, {"cup": 100})
+    recipe = recipe_with([ingredient("1 cup test grain", "test grain", 1, "cup")])
+    nutrition = calculate_recipe_nutrition(recipe, {"foods": [grain]})
+    assert nutrition["amounts"]["net_carbs_g"] == 50
+    assert nutrition["derived_fields"] == ["net_carbs_g"]
+
+
+def test_missing_sugar_alcohols_count_as_zero_for_usda_foods():
+    grain = food("6", "Grain, test", {"carbohydrates_g": 60, "fiber_g": 10}, {"cup": 100})
+    del grain["per_100g"]["sugar_alcohols_g"]  # no USDA food records them
+    recipe = recipe_with([ingredient("1 cup test grain", "test grain", 1, "cup")])
+    nutrition = calculate_recipe_nutrition(recipe, {"foods": [grain]})
+    assert nutrition["amounts"]["sugar_alcohols_g"] == 0
+    assert nutrition["amounts"]["net_carbs_g"] == 50
+
+
+def test_missing_fiber_is_zero_only_when_the_food_has_no_carbohydrate():
+    oil = food("7", "Oil, olive", {"carbohydrates_g": 0, "fat_g": 100}, {"tbsp": 13.5})
+    seed = food("8", "Seeds, test", {"carbohydrates_g": 20}, {"tbsp": 10})
+    for entry in (oil, seed):
+        del entry["per_100g"]["fiber_g"]
+    index = {"foods": [oil, seed]}
+
+    only_oil = recipe_with([ingredient("1 tbsp olive oil", "olive oil", 1, "tbsp")])
+    assert calculate_recipe_nutrition(only_oil, index)["amounts"]["net_carbs_g"] == 0
+
+    with_seed = recipe_with(
+        [
+            ingredient("1 tbsp olive oil", "olive oil", 1, "tbsp"),
+            ingredient("1 tbsp test seeds", "test seeds", 1, "tbsp"),
+        ]
+    )
+    amounts = calculate_recipe_nutrition(with_seed, index)["amounts"]
+    assert amounts["fiber_g"] is None
+    assert amounts["net_carbs_g"] is None
+    assert amounts["carbohydrates_g"] == 2

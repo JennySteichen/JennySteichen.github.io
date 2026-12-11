@@ -148,3 +148,17 @@ def test_unavailable_or_missing_nutrition_says_not_available(tmp_path):
         html = render(tmp_path, {**RECIPE, "nutrition": value})
         assert "Nutrition information not available." in html
         assert "Calories" not in html
+
+
+def test_worked_out_net_carbs_show_without_a_note(tmp_path):
+    calculated = nutrition(
+        "calculated",
+        "recipe",
+        {"carbohydrates_g": 60.0, "fiber_g": 10.0, "sugar_alcohols_g": 0.0, "net_carbs_g": 50.0},
+        derived_fields=["net_carbs_g"],
+    )
+    html = text_of(render(tmp_path, {**RECIPE, "nutrition": calculated}))
+
+    assert "Net carbs</th> <td>50 g</td>" in html
+    assert "Net carbs =" not in html
+    assert "Sugar alcohols</th> <td>0 g</td>" in html

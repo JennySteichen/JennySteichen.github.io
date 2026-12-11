@@ -34,18 +34,38 @@ FDC_NUTRIENT_IDS = {
     1008: "calories_kcal",
     1005: "carbohydrates_g",
     1079: "fiber_g",
-    2000: "sugar_g",  # "Sugars, total including NLEA" (SR Legacy)
-    1063: "sugar_g",  # "Sugars, Total" (Foundation Foods)
     1086: "sugar_alcohols_g",
     1003: "protein_g",
     1004: "fat_g",
     1258: "saturated_fat_g",
     1093: "sodium_mg",
-    1253: "cholesterol_mg",
 }
 
-# The nutrients a calculated record reports, in display order.
-CALCULATED_FIELDS = tuple(dict.fromkeys(FDC_NUTRIENT_IDS.values()))
+# The nutrients a calculated record reports: the USDA ones plus net carbs,
+# which are worked out from them (carbohydrates - fiber - sugar alcohols).
+CALCULATED_FIELDS = (*FDC_NUTRIENT_IDS.values(), "net_carbs_g")
+
+# Inferred values for a nutrient a USDA food has no value for -- the only
+# cases where a missing value is not treated as unknown:
+# - Sugar alcohols: no SR Legacy or Foundation food records them (checked
+#   2026-12-11: 0 of 8,157). Plain foods contain essentially none; they come
+#   from sweeteners such as erythritol, which have no USDA entry, so a recipe
+#   using one is already "unavailable".
+# - Fiber, when the food records 0 g carbohydrate: fiber is part of
+#   carbohydrate, so it must be 0 too (oils, most meats, eggs).
+
+
+def _per_100g(food_entry, field):
+    """The food's amount of `field` per 100 g, or None when it isn't known."""
+    value = food_entry["per_100g"].get(field)
+    if value is not None:
+        return value
+    if field == "sugar_alcohols_g":
+        return 0.0
+    if field == "fiber_g" and food_entry["per_100g"].get("carbohydrates_g") == 0:
+        return 0.0
+    return None
+
 
 METHOD = "USDA FoodData Central (SR Legacy + Foundation) per-ingredient lookup"
 
@@ -332,6 +352,10 @@ def convert_to_grams(quantity, unit, food_entry):
     return None
 
 
+def _round_or_none(value):
+    return None if value is None else round(value, 2)
+
+
 def _record(status, servings, amounts, excluded, unmatched):
     basis = None if status == "unavailable" else "serving" if servings else "recipe"
     return {
@@ -340,6 +364,7 @@ def _record(status, servings, amounts, excluded, unmatched):
         "basis_label": None,
         "servings": servings,
         "amounts": amounts,
+        "derived_fields": ["net_carbs_g"] if amounts else [],
         "method": METHOD,
         "excluded_ingredients": excluded,
         "unmatched_ingredients": unmatched,
@@ -356,9 +381,9 @@ def calculate_recipe_nutrition(recipe, index):
     servings = recipe.get("servings") or None
     excluded = []
     unmatched = []
-    totals = {field: 0.0 for field in CALCULATED_FIELDS}
+    totals = {field: 0.0 for field in FDC_NUTRIENT_IDS.values()}
     # A nutrient a matched food has no value for can't be totaled: unknown,
-    # not zero.
+    # not zero (see _per_100g for the only inferred values).
     missing_fields = set()
     counted = 0
 
@@ -383,8 +408,8 @@ def calculate_recipe_nutrition(recipe, index):
             continue
 
         scale = grams / 100.0
-        for field in CALCULATED_FIELDS:
-            per_100g = food_entry["per_100g"].get(field)
+        for field in totals:
+            per_100g = _per_100g(food_entry, field)
             if per_100g is None:
                 missing_fields.add(field)
             else:
@@ -394,8 +419,19 @@ def calculate_recipe_nutrition(recipe, index):
         return _record("unavailable", servings, None, excluded, unmatched)
 
     divisor = servings or 1  # no servings: the amounts are for the whole recipe
-    amounts = {
-        field: None if field in missing_fields else round(total / divisor, 2)
+    per = {
+        field: None if field in missing_fields else total / divisor
         for field, total in totals.items()
     }
+    carbs, fiber, sugar_alcohols = (
+        per["carbohydrates_g"],
+        per["fiber_g"],
+        per["sugar_alcohols_g"],
+    )
+    per["net_carbs_g"] = (
+        None
+        if carbs is None or fiber is None or sugar_alcohols is None
+        else max(0.0, carbs - fiber - sugar_alcohols)
+    )
+    amounts = {field: _round_or_none(per[field]) for field in CALCULATED_FIELDS}
     return _record("calculated", servings, amounts, excluded, unmatched)

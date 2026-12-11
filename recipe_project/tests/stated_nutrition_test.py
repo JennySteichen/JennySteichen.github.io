@@ -307,3 +307,67 @@ def test_same_set_twice_is_fine():
 )
 def test_nothing_usable(sets):
     assert parse_stated_nutrition(sets) is None
+
+
+# -------------------------
+# Kept nutrients and net carbs
+# -------------------------
+
+
+def test_sugar_and_cholesterol_are_read_but_not_kept():
+    record = parse_stated_nutrition(
+        [["Per serving: 268 Calories; 80mg Cholesterol; 402mg Sodium; 5g Sugar"]]
+    )
+    assert record is not None
+    assert record["amounts"] == {"calories_kcal": 268, "sodium_mg": 402}
+
+
+def test_sugar_alcohols_are_not_sugar():
+    assert find_amounts("Sugar Alcohols: 4g, Sugar: 1g") == {
+        "sugar_alcohols_g": 4,
+        "sugar_g": 1,
+    }
+
+
+def test_net_carbs_worked_out_when_no_sweetener_with_sugar_alcohols():
+    record = parse_stated_nutrition(
+        [["Calories: 200, Carbohydrates: 20 g, Fiber: 6 g"]], recipe_text="1 cup oats"
+    )
+    assert record is not None
+    assert record["amounts"]["net_carbs_g"] == 14
+    assert record["derived_fields"] == ["net_carbs_g"]
+
+
+def test_net_carbs_subtract_stated_sugar_alcohols():
+    record = parse_stated_nutrition(
+        [["Calories: 90, Carbs: 12 g, Fiber: 3 g, Sugar alcohols: 6 g"]],
+        recipe_text="1/2 cup erythritol",
+    )
+    assert record is not None
+    assert record["amounts"]["net_carbs_g"] == 3
+
+
+@pytest.mark.parametrize(
+    "recipe_text",
+    ["1/2 cup erythritol", "Sweeten with Swerve to taste.", "1/4 cup monk fruit blend"],
+)
+def test_no_net_carbs_guess_when_a_sugar_alcohol_sweetener_is_used(recipe_text):
+    record = parse_stated_nutrition(
+        [["Calories: 90, Carbs: 12 g, Fiber: 3 g"]], recipe_text=recipe_text
+    )
+    assert record is not None
+    assert "net_carbs_g" not in record["amounts"]
+    assert record["derived_fields"] == []
+
+
+def test_stated_net_carbs_are_never_replaced():
+    record = parse_stated_nutrition([["Carbs: 12 g, Fiber: 3 g, Net Carbs: 5 g"]])
+    assert record is not None
+    assert record["amounts"]["net_carbs_g"] == 5
+    assert record["derived_fields"] == []
+
+
+def test_no_net_carbs_without_plain_carbs_and_fiber():
+    record = parse_stated_nutrition([["Calories: 90, Carbs: 12 g, Fiber: 2–3 g"]])
+    assert record is not None
+    assert "net_carbs_g" not in record["amounts"]

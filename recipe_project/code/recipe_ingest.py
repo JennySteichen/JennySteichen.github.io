@@ -672,7 +672,8 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
     if not has_headings and not instructions:
         ingredients = []  # no numbered steps either: no structure to go on
 
-    stated_nutrition = parse_stated_nutrition(nutrition_sets, servings)
+    recipe_text = "\n".join([*(i["raw_text"] for i in ingredients), *instructions])
+    stated_nutrition = parse_stated_nutrition(nutrition_sets, servings, recipe_text)
     if stated_nutrition is not None and servings is None:
         servings = stated_nutrition["servings"]  # "YIELD: 24" in the nutrition block
 

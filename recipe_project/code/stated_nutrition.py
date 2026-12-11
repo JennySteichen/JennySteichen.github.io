@@ -13,16 +13,22 @@ Ranges ("Net carbs: ~10-12 g") and percentages ("Fat: 68%") are not read as
 amounts; they stay visible in `stated_text`. A recipe whose text holds two
 different nutrition sets (a file with several recipes run together, or a
 two-column PDF page) gets none: there's no telling which set is its own.
+
+Net carbs (carbohydrates - fiber - sugar alcohols) are worked out when the
+recipe doesn't state them, but only when that is safe: see derive_net_carbs().
 """
 
 import re
 
 # Schema field for each nutrient name, most specific first: "net carbs" must
-# win over "carbs", "saturated fat" over "fat".
+# win over "carbs", "saturated fat" over "fat", "sugar alcohols" over "sugar".
+# Sugar and cholesterol are recognized (so their numbers are never misread as
+# something else) but not kept: they aren't among the NUTRIENT_FIELDS shown.
 _NUTRIENT_NAMES = [
     (r"net\s+carb(?:ohydrate)?s?", "net_carbs_g"),
     (r"(?:total\s+)?carb(?:ohydrate)?s?", "carbohydrates_g"),
     (r"(?:dietary\s+)?fib(?:er|re)", "fiber_g"),
+    (r"sugar\s+alcohols?", "sugar_alcohols_g"),
     (r"(?:total\s+)?sugars?", "sugar_g"),
     (r"protein", "protein_g"),
     (r"sat(?:urated)?\.?\s+fat", "saturated_fat_g"),
@@ -32,19 +38,25 @@ _NUTRIENT_NAMES = [
     (r"calories|kcal|cals?\b", "calories_kcal"),
 ]
 
-# Every field a stated or calculated nutrition record can carry.
+# The nutrients a stated or calculated nutrition record carries, in display order.
 NUTRIENT_FIELDS = (
     "calories_kcal",
-    "carbohydrates_g",
-    "net_carbs_g",
-    "fiber_g",
-    "sugar_g",
-    "sugar_alcohols_g",
-    "protein_g",
     "fat_g",
     "saturated_fat_g",
     "sodium_mg",
-    "cholesterol_mg",
+    "carbohydrates_g",
+    "fiber_g",
+    "sugar_alcohols_g",
+    "net_carbs_g",
+    "protein_g",
+)
+
+# Sweeteners that are (or contain) sugar alcohols. A recipe using one may
+# subtract them from its net carbs, so carbs - fiber alone would be wrong.
+_SUGAR_ALCOHOL_SWEETENER_RE = re.compile(
+    r"\b(?:erythritol|xylitol|maltitol|sorbitol|isomalt|lactitol|mannitol|swerve|lakanto"
+    r"|monk\s*fruit|truvia|pyure|sukrin|sugar\s+alcohols?)\b",
+    re.IGNORECASE,
 )
 
 _LABEL = "|".join(f"(?:{pattern})" for pattern, _ in _NUTRIENT_NAMES)
@@ -161,10 +173,10 @@ def find_amounts(text):
 
 
 def _usable(amounts):
-    """Calories, or at least two other amounts: enough to be worth showing."""
+    """Calories, or at least two other shown amounts: enough to be worth showing."""
     if not amounts:
         return False
-    numbers = [f for f, v in amounts.items() if v is not None]
+    numbers = [f for f, v in amounts.items() if v is not None and f in NUTRIENT_FIELDS]
     return "calories_kcal" in numbers or len(numbers) >= 2
 
 
@@ -225,7 +237,28 @@ def _basis(text, recipe_servings):
     return None, None, servings  # not said: shown as "as stated in the recipe"
 
 
-def parse_stated_nutrition(sets, recipe_servings=None):
+def derive_net_carbs(amounts, recipe_text=""):
+    """
+    Net carbs (carbohydrates - fiber - sugar alcohols) for stated amounts that
+    don't give them, or None when that isn't safe to work out: carbohydrates
+    or fiber not stated as plain numbers, or sugar alcohols not stated while
+    the recipe uses a sugar-alcohol sweetener (erythritol, Swerve, ...) --
+    its carbohydrates may or may not already leave those out.
+    """
+    if amounts.get("net_carbs_g") is not None:
+        return None
+    carbs, fiber = amounts.get("carbohydrates_g"), amounts.get("fiber_g")
+    if carbs is None or fiber is None:
+        return None
+    sugar_alcohols = amounts.get("sugar_alcohols_g")
+    if sugar_alcohols is None:
+        if "sugar_alcohols_g" in amounts or _SUGAR_ALCOHOL_SWEETENER_RE.search(recipe_text):
+            return None
+        sugar_alcohols = 0.0
+    return round(max(0.0, carbs - fiber - sugar_alcohols), 2)
+
+
+def parse_stated_nutrition(sets, recipe_servings=None, recipe_text=""):
     """
     The recipe's own nutrition record, or None.
 
@@ -233,6 +266,8 @@ def parse_stated_nutrition(sets, recipe_servings=None):
     recipe (a "Nutrition" section with its heading, or a single nutrition
     line plus any wrapped continuation). More than one set with different
     amounts means the text mixes recipes, so none of them is used.
+    `recipe_text` (ingredients and steps) is checked for sugar-alcohol
+    sweeteners before net carbs are worked out.
     """
     parsed = []
     for lines in sets:
@@ -250,12 +285,19 @@ def parse_stated_nutrition(sets, recipe_servings=None):
 
     lines, amounts, text = parsed[0]
     basis, basis_label, servings = _basis(text, recipe_servings)
+    kept = {field: amounts[field] for field in NUTRIENT_FIELDS if field in amounts}
+    derived_fields = []
+    net_carbs = derive_net_carbs(kept, recipe_text)
+    if net_carbs is not None:
+        kept["net_carbs_g"] = net_carbs
+        derived_fields.append("net_carbs_g")
     return {
         "status": "stated",
         "basis": basis,
         "basis_label": basis_label,
         "servings": servings or recipe_servings,
-        "amounts": {field: amounts.get(field) for field in NUTRIENT_FIELDS if field in amounts},
+        "amounts": {field: kept[field] for field in NUTRIENT_FIELDS if field in kept},
+        "derived_fields": derived_fields,
         "stated_text": [line.strip() for line in lines],
         "method": METHOD,
         "excluded_ingredients": [],
