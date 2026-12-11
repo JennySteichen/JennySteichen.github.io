@@ -151,7 +151,7 @@ def test_format_quantity_uses_cooking_fractions():
     assert format_quantity(2.0) == "2"
 
 
-def test_grocery_aggregation_combines_only_matching_units_and_marks_optional():
+def test_grocery_aggregation_combines_matching_units_and_preserves_optional_status():
     first = scale_recipe(
         recipe(
             ingredients=[
@@ -167,6 +167,13 @@ def test_grocery_aggregation_combines_only_matching_units_and_marks_optional():
                     "normalized_name": "apple",
                     "quantity": 2,
                     "unit": None,
+                    "notes": "optional",
+                },
+                {
+                    "name": "walnut",
+                    "normalized_name": "walnut",
+                    "quantity": 1,
+                    "unit": "cup",
                     "notes": "optional",
                 },
             ]
@@ -198,6 +205,13 @@ def test_grocery_aggregation_combines_only_matching_units_and_marks_optional():
                     "unit": None,
                     "notes": None,
                 },
+                {
+                    "name": "walnuts",
+                    "normalized_name": "walnut",
+                    "quantity": 1,
+                    "unit": "cup",
+                    "notes": "optional",
+                },
             ],
         ),
         8,
@@ -208,10 +222,12 @@ def test_grocery_aggregation_combines_only_matching_units_and_marks_optional():
     assert [(item.name, item.quantity, item.unit) for item in groceries] == [
         ("rolled oat", 3.0, "cup"),
         ("apple", 3.0, None),
+        ("walnut", 2.0, "cup"),
         ("rolled oat", 1.0, "tbsp"),
     ]
     assert groceries[1].category == "Produce"
-    assert groceries[1].optional
+    assert not groceries[1].optional
+    assert groceries[2].optional
     assert groceries[0].category == "Other"
 
 

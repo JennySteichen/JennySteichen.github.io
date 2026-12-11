@@ -311,7 +311,7 @@ def aggregate_groceries(
                 item = combined[key]
                 if ingredient.quantity is not None:
                     item["quantity"] += ingredient.quantity
-                item["optional"] = item["optional"] or optional
+                item["optional"] = item["optional"] and optional
                 item["to_taste"] = item["to_taste"] or to_taste
 
     return [GroceryItem(**item) for item in combined.values()]
