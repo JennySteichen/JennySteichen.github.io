@@ -1,7 +1,11 @@
 # Draft pull request: Recipe project foundation
 
-**Target branch:** `master`  
-**Status:** Ready to open; the automated route smoke test passes.
+
+This PR adds a local recipe-processing foundation and a read-only browser.
+It is not a family-facing or hosted release. Nutrition estimates are
+preliminary and are not ready for weekly menu planning. The web app has no
+authentication by design and must remain bound to localhost; public deployment
+is blocked until authentication and authorization are implemented.
 
 ## Summary
 
@@ -56,25 +60,6 @@ the console and a rotating local file at `data/logs/recipe_project.log`; this
 directory is gitignored, and the configured severity comes from
 `logging.level`.
 
-## Suggested GitHub PR title
-
-Add local recipe processing and read-only browsing foundation
-
-## Additional checks recommended before merge
-
-- Test setup from a clean clone using only the tracked example configuration
-  and disposable recipe/database fixtures.
-- Optionally verify the pages in a browser with Uvicorn bound to localhost;
-  automated route behavior is covered by `tests/webapp_routes_test.py`.
-- Add CI to run pytest, Ruff check/format, and `ty` on future PRs.
-
-## Suggested GitHub PR description
-
-This PR adds a local recipe-processing foundation and a read-only browser.
-It is not a family-facing or hosted release. Nutrition estimates are
-preliminary and are not ready for weekly menu planning. The web app has no
-authentication by design and must remain bound to localhost; public deployment
-is blocked until authentication and authorization are implemented.
 
 ## Pre-PR checklist
 

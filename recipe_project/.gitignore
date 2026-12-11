@@ -12,4 +12,5 @@ data/
 .ruff_cache/
 .coverage
 .venv/
+.vscode/
 code/config.yaml
