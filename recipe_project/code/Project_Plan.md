@@ -25,6 +25,7 @@ Phases and Steps
 3) Nutrition and validation
 - Validate nutrient totals and unit conversions. Flag any missing ingredient matches for manual review.
 - Add `nutrition_summary` to each recipe JSON (calories, protein, carbs, fat, fiber, sodium, key vitamins/minerals as available).
+- Status (2026-12-11): each recipe has a `nutrition` record: stated in the recipe, calculated (only when every counted ingredient is known; per serving or per recipe), or unavailable. Shown nutrients: calories, carbohydrates, protein, fat, fiber, sugar alcohols, net carbs, saturated fat, sodium. Unmatched ingredients are listed for review by `nutrition_review.py`; reviewed aliases live in `food_aliases.yaml` and researched foods in `food_addendum.yaml`.
 
 4) Menu creation workflow
 - Inputs: menu type (`weekly`, `special occasion`, `single-day`), required tags (e.g., `high-protein`, `low-sugar`), constraints (allergies, servings, prep time).
