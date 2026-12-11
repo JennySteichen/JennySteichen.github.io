@@ -49,6 +49,7 @@ UNIT_MAP = {
     **dict.fromkeys(["clove", "cloves"], "clove"),
     **dict.fromkeys(["inch", "inches"], "inch"),
     **dict.fromkeys(["stalk", "stalks", "rib", "ribs"], "stalk"),  # "2 ribs celery"
+    **dict.fromkeys(["block", "blocks"], "block"),  # "2 blocks extra-firm tofu"
     **dict.fromkeys(["small"], "small"),
     **dict.fromkeys(["medium", "med"], "medium"),
     **dict.fromkeys(["large", "lg"], "large"),

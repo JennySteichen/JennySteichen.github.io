@@ -120,7 +120,18 @@ VOLUME_UNIT_ML = {
 
 # Count units: a weight only from the matched food's own FDC portion ("1
 # clove" of garlic = 3 g, "1 large" egg = 50 g).
-COUNT_UNITS = {"large", "medium", "small", "clove", "slice", "stick", "stalk", "leaf", "head"}
+COUNT_UNITS = {
+    "large",
+    "medium",
+    "small",
+    "clove",
+    "slice",
+    "stick",
+    "stalk",
+    "leaf",
+    "head",
+    "block",
+}
 
 # A whole item counted without a size ("2 carrots", "1 onion", "3 eggs") is
 # that food's USDA "medium" portion, except where the usual recipe convention
@@ -129,6 +140,7 @@ COUNT_UNITS = {"large", "medium", "small", "clove", "slice", "stick", "stalk", "
 DEFAULT_COUNT_SIZE = "medium"
 DEFAULT_COUNT_SIZE_BY_FOOD = {
     "egg": "large",  # recipes assume large eggs (USDA "Egg, whole, raw, fresh": 1 large = 50 g)
+    "curry": "leaf",  # "21 curry leaves": the leaf weight in food_addendum.yaml
 }
 
 # Portion units as FDC writes them -- measure_unit.csv names (Foundation
@@ -444,9 +456,10 @@ class FoodMatch:
 def load_addendum(path=DEFAULT_ADDENDUM_PATH):
     """
     The addendum foods as index entries. Every entry needs a description, a
-    value for each USDA nutrient (FDC_NUTRIENT_IDS), its portion weights in
-    grams, and the source of those numbers; a malformed entry is an error,
-    not a guess.
+    value for each USDA nutrient (FDC_NUTRIENT_IDS) -- null when the source
+    doesn't report it, which is then shown as not known -- its portion
+    weights in grams, and the source of those numbers; a malformed entry is
+    an error, not a guess.
     """
     path = Path(path)
     if not path.exists():
@@ -462,6 +475,12 @@ def load_addendum(path=DEFAULT_ADDENDUM_PATH):
         missing = [name for name in FDC_NUTRIENT_IDS.values() if name not in per_100g]
         if missing:
             raise ValueError(f"{where} has no value for {', '.join(missing)}")
+        # null is allowed: the source doesn't report it, so it's shown as not known.
+        if not all(
+            isinstance(per_100g[name], (int, float, type(None)))
+            for name in FDC_NUTRIENT_IDS.values()
+        ):
+            raise ValueError(f"{where} has a nutrient value that isn't a number or null")
         portions = entry.get("portions") or {}
         if not all(isinstance(grams, (int, float)) and grams > 0 for grams in portions.values()):
             raise ValueError(f"{where} has a portion that isn't a positive weight in grams")
@@ -473,6 +492,7 @@ def load_addendum(path=DEFAULT_ADDENDUM_PATH):
                 "per_100g": {name: per_100g[name] for name in FDC_NUTRIENT_IDS.values()},
                 "portions": portions,
                 "source": entry["source"],
+                "negligible": bool(entry.get("negligible")),
             }
         )
     return foods
@@ -700,8 +720,9 @@ def match_name(ingredient):
 def check_ingredient(ingredient, index):
     """
     How one ingredient counts toward a recipe's nutrition: not at all (a list
-    heading), left out on purpose (to taste), known to add nothing (water),
-    a matched food and its grams, or unknown with the reason.
+    heading), left out on purpose (to taste), known to add nothing (water, or
+    an addendum food marked negligible), a matched food and its grams, or
+    unknown with the reason.
     """
     kind = ingredient.get("kind")
     if kind in NOT_COUNTED_KINDS:
@@ -715,6 +736,8 @@ def check_ingredient(ingredient, index):
     match = find_food(match_name(ingredient), index)
     if match.food is None:
         return IngredientCheck("unknown", reason=match.reason, match=match)
+    if match.food.get("negligible"):
+        return IngredientCheck("zero", food=match.food, match=match)
     quantity, unit = ingredient.get("quantity"), ingredient.get("unit")
     grams = convert_to_grams(quantity, unit, match.food)
     if grams is None:

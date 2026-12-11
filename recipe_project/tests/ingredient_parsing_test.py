@@ -128,6 +128,7 @@ def test_count_unit_keeps_the_food_name():
         ("5 whole cloves", None, "whole clove", None),
         ("2 stalks celery", "stalk", "celery", None),
         ("2 ribs celery", "stalk", "celery", None),
+        ("2 blocks extra-firm tofu", "block", "extra-firm tofu", None),
     ],
 )
 def test_count_units_found_in_the_name(line, unit, normalized, notes):

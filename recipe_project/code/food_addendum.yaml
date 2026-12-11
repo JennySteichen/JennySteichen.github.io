@@ -7,10 +7,13 @@
 #   description  how it's named, USDA style ("Salt, sea" matches "sea salt")
 #   per_100g     a value for each nutrient: calories_kcal, carbohydrates_g,
 #                fiber_g, sugar_alcohols_g, protein_g, fat_g, saturated_fat_g,
-#                sodium_mg (0 only when the source says the food has none)
+#                sodium_mg (0 only when the source says the food has none;
+#                null when the source doesn't report it -- never a guess)
 #   portions     grams per unit (tsp, tbsp, cup, medium, ...), from the source
 #   source       where every number came from, so it can be checked
 #   note         (optional) anything a reader should know
+#   negligible   (optional) true: counts as adding nothing, at any amount or
+#                none, because recipes use too little to matter
 
 sea-salt:
   description: Salt, sea
@@ -35,3 +38,662 @@ sea-salt:
     Fine sea salt. Coarse or flaky sea salt weighs less per teaspoon and so
     has less sodium per teaspoon; it isn't matched to this entry. The label
     has no fiber, saturated fat or sugar alcohols, which salt doesn't contain.
+
+nutritional-yeast-bragg:
+  description: Yeast, nutritional
+  per_100g:
+    calories_kcal: 400
+    carbohydrates_g: 30
+    fiber_g: 20
+    sugar_alcohols_g: 0
+    protein_g: 50
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 200
+  portions:
+    tbsp: 5
+  source: >-
+    Bragg Premium Nutritional Yeast Seasoning (UPC 074305066054), package
+    label (read from the package by the recipe owner, 2026-12-11): 2 Tbsp
+    (10 g) = 40 calories, 0 g total fat, 20 mg sodium, 3 g total
+    carbohydrate, 2 g dietary fiber, 5 g protein. Older labels in USDA
+    FoodData Central Branded Foods (fdc_id 387331, 623470) differ and are
+    not used.
+  note: >-
+    Fortified with B vitamins (niacin, B6, riboflavin, thiamin, folic acid,
+    B12); vitamins aren't tracked here. Other brands differ, but this is the
+    one used in these recipes.
+
+urad-dal:
+  description: Urad dal
+  per_100g:
+    calories_kcal: 343
+    carbohydrates_g: 60
+    fiber_g: 28.6
+    sugar_alcohols_g: 0
+    protein_g: 22.86
+    fat_g: 1.5
+    saturated_fat_g: 0
+    sodium_mg: 40
+  portions:
+    cup: 180
+  source: >-
+    Median of 3 package labels (3 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 472145, 593298, 2583003. The cup weight is 4 times the
+    median 1/4 cup serving (45 g) on the urad, masoor, moong and mung labels
+    used in these entries.
+  note: >-
+    Split, skinned black gram (white urad dal), dry.
+
+masoor-dal:
+  description: Masoor dal
+  per_100g:
+    calories_kcal: 333
+    carbohydrates_g: 59.48
+    fiber_g: 13.35
+    sugar_alcohols_g: 0
+    protein_g: 24.44
+    fat_g: 0.5
+    saturated_fat_g: 0
+    sodium_mg: 16.5
+  portions:
+    cup: 180
+  source: >-
+    Median of 4 package labels (4 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 393497, 404444, 1148100, 2612362. Cup weight: as for
+    urad-dal.
+  note: >-
+    Split red lentils (masoor dal), dry.
+
+moong-dal:
+  description: Moong dal
+  per_100g:
+    calories_kcal: 343
+    carbohydrates_g: 60.78
+    fiber_g: 16
+    sugar_alcohols_g: 0
+    protein_g: 25
+    fat_g: 1.34
+    saturated_fat_g: 0
+    sodium_mg: 9
+  portions:
+    cup: 180
+  source: >-
+    Median of 5 package labels (5 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 445233, 472146, 1148098, 1162557, 2554588. Cup weight: as
+    for urad-dal.
+  note: >-
+    Split, skinned mung beans (yellow moong dal), dry.
+
+mung-beans-whole:
+  description: Mung beans, whole, green
+  per_100g:
+    calories_kcal: 351.5
+    carbohydrates_g: 62.11
+    fiber_g: 15.65
+    sugar_alcohols_g: 0
+    protein_g: 24
+    fat_g: 1
+    saturated_fat_g: 0
+    sodium_mg: 15
+  portions:
+    cup: 180
+  source: >-
+    Median of 10 package labels (10 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 442182, 444898, 445239, 521300, 543232, 551557, 1148099,
+    2419336, 2583002, 2592059. Cup weight: as for urad-dal.
+  note: >-
+    Whole green mung beans (sabut moong), dry.
+
+basmati-rice-white:
+  description: Rice, basmati, white
+  per_100g:
+    calories_kcal: 356
+    carbohydrates_g: 77.78
+    fiber_g: 2
+    sugar_alcohols_g: 0
+    protein_g: 8
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    cup: 180
+  source: >-
+    Median of 152 package labels (93 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1106304, 1108214, 1109223, 1111571, 1118728, 1127956,
+    1131725, 1131803, 1133971, 1135817, 1135924, 1136765, 356581, 360291,
+    361082, 364182, 364536, 365193, 370397, 370410, 377176, 377547, 386406,
+    386937, 392879, 397304, 401214, 401778, 407152, 447239, 447683, 447979,
+    449459, 449863, 449960, 450905, 452328, 454169, 473637, 473975, 474244,
+    474580, 485327, 488813, 498808, 506234, 512819, 515438, 528189, 536951,
+    538572, 542841, 546237, 546906, 547126, 547979, 549517, 549914, 549998,
+    551568, 554141, 555127, 558144, 558607, 559440, 563367, 569933, 577978,
+    578586, 578588, 602587, 604487, 604488, 642200, 714164, 716450, 718260,
+    733840, 734038, 740738, 742582, 743304, 776390, 779726, 795909, 812616,
+    813896, 817678, 820542, 820796, 824524, 834848, 837820, 842358, 844820,
+    845884, 870444, 909984, 911630, 922446, 922818, 931998, 932170, 937124,
+    941930, 942178, 945196, 954429, 1028831, 1036601, 1042335, 1066919,
+    1868106, 1870040, 1145232, 1146967, 1160993, 1663650, 1777061, 1777463,
+    1799805, 1801006, 1801986, 1804209, 1805222, 1806479, 1823635, 1827673,
+    1831799, 1845806, 1898856, 2179554, 2180575, 2194779, 2195584, 2271648,
+    2276986, 2299519, 2311267, 2375611, 2406561, 2414993, 2501975, 2510522,
+    2552033, 2553032, 2589778, 2611959, 2630920, 2631273, 2643220, 2677770.
+    Only labels with a dry 1/4 cup (40 to 50 g) serving; the cup weight is 4
+    times their median (45 g).
+  note: >-
+    Uncooked white basmati rice.
+
+ghee:
+  description: Ghee
+  per_100g:
+    calories_kcal: 900
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 100
+    saturated_fat_g: 61.54
+    sodium_mg: 0
+  portions:
+    tbsp: 14
+  source: >-
+    Median of 91 package labels (58 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1113081, 1113400, 1120101, 1124424, 393834, 403083, 446313,
+    446563, 454493, 469488, 470621, 474528, 485436, 515862, 519435, 530861,
+    552287, 564420, 568325, 579093, 590714, 594744, 595077, 599262, 625356,
+    627552, 689180, 689184, 689186, 704420, 704426, 713962, 718294, 722574,
+    731298, 731818, 735850, 742616, 801285, 803681, 805275, 841118, 880220,
+    899580, 902644, 902646, 914312, 947008, 1039965, 1042901, 1089967,
+    1865216, 1868637, 1143770, 1143796, 1160154, 1746836, 1747280, 1776196,
+    1803091, 1803121, 1814190, 1815535, 1815685, 1819802, 1819804, 1819805,
+    1833651, 1833726, 1833727, 1833729, 1833733, 1835151, 1835152, 1966981,
+    1967877, 1998156, 1998299, 1999426, 2182109, 2280089, 2312713, 2374277,
+    2535494, 2535595, 2537690, 2553617, 2580608, 2593899, 2593901, 2669690.
+    Only labels with at least 90 g fat per 100 g; the tbsp weight is their
+    median 1 Tbsp serving.
+  note: >-
+    Plain ghee (clarified butter).
+
+paneer:
+  description: Paneer
+  per_100g:
+    calories_kcal: 321
+    carbohydrates_g: 3.57
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 21.43
+    fat_g: 25
+    saturated_fat_g: 16.07
+    sodium_mg: 50
+  portions: {}
+  source: >-
+    Median of 7 package labels (6 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 392808, 439226, 590122, 598486, 1836198, 2317191, 2589194.
+    Only weights (g, oz, lb) convert.
+  note: >-
+    Plain paneer cheese, not a prepared dish.
+
+tofu-extra-firm:
+  description: Tofu, extra firm
+  per_100g:
+    calories_kcal: 101
+    carbohydrates_g: 2.35
+    fiber_g: 1.2
+    sugar_alcohols_g: 0
+    protein_g: 10.59
+    fat_g: 4.88
+    saturated_fat_g: 0.6
+    sodium_mg: 12
+  portions:
+    block: 396.9
+  source: >-
+    Median of 45 package labels (24 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1107858, 1131276, 383501, 388646, 390201, 390237, 392259,
+    395843, 395850, 397551, 397607, 397629, 478280, 529908, 556624, 576446,
+    588717, 596512, 740274, 798311, 823912, 887280, 907718, 927234, 957433,
+    958277, 1866530, 1866542, 1147422, 1153943, 1745221, 1810172, 1837505,
+    1846105, 2192029, 2192030, 2194104, 2270223, 2373961, 2374770, 2450455,
+    2539282, 2570623, 2655781, 2670501. A block is 14 oz (396.9 g), the
+    package size the recipe owner uses.
+  note: >-
+    Plain extra-firm tofu.
+
+erythritol:
+  description: Erythritol
+  per_100g:
+    calories_kcal: 0
+    carbohydrates_g: 100
+    fiber_g: 0
+    sugar_alcohols_g: 100
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    tsp: 4
+  source: >-
+    Median of 31 package labels (21 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1138068, 1138098, 370129, 576799, 600095, 624760, 709534,
+    805735, 806357, 915372, 930774, 1027783, 1043807, 1095857, 1096865,
+    1855401, 1747887, 1998387, 2182626, 2203881, 2207783, 2279984, 2291491,
+    2510471, 2536875, 2537714, 2582337, 2582342, 2582347, 2584504, 2668940.
+    The tsp weight is the median labeled teaspoon.
+  note: >-
+    Granular erythritol: all of its carbohydrate is sugar alcohol.
+
+monk-fruit-sweetener:
+  description: Sweetener, monk fruit with erythritol
+  per_100g:
+    calories_kcal: 0
+    carbohydrates_g: 100
+    fiber_g: 0
+    sugar_alcohols_g: 100
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    tsp: 4
+  source: >-
+    Median of 14 package labels (8 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1128720, 370129, 803857, 805735, 805797, 912898, 924600,
+    1096865, 1855401, 1998387, 2272976, 2279733, 2367753, 2536875. Only
+    erythritol-based labels (75 g or more sugar alcohols per 100 g); the tsp
+    weight is the median labeled teaspoon.
+  note: >-
+    Granular monk fruit sweetener made with erythritol (e.g. Lakanto Classic).
+
+psyllium-husk:
+  description: Psyllium husk
+  per_100g:
+    calories_kcal: 350
+    carbohydrates_g: 80
+    fiber_g: 70
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 100
+  portions:
+    tbsp: 5
+  source: >-
+    Median of 2 package labels (1 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 581296, 2367828. NOW Foods whole psyllium husks; 2 level
+    Tbsp = 10 g on the label.
+  note: >-
+    Whole psyllium husks (powder packs denser: 9 g per tbsp).
+
+liquid-aminos-bragg:
+  description: Liquid aminos
+  per_100g:
+    calories_kcal: 100
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 20
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 6200
+  portions:
+    tsp: 5
+  source: >-
+    Package label in USDA FoodData Central, Branded Foods, fdc_id 2189002.
+  note: >-
+    Bragg Liquid Aminos (soy). Per 100 ml as labeled; portions in ml.
+
+mustard-dijon:
+  description: Mustard, Dijon
+  per_100g:
+    calories_kcal: 100
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 20
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 2300
+  portions:
+    tsp: 5
+  source: >-
+    Median of 196 package labels (116 brands) in USDA FoodData Central,
+    Branded Foods, fdc_ids 1106323, 1107785, 1108486, 1110170, 1111243,
+    1119384, 1119559, 1125390, 1130748, 1132945, 1134879, 1137940, 356437,
+    356438, 357998, 358707, 358844, 359797, 361483, 361484, 362941, 364910,
+    366065, 366639, 368688, 368701, 369492, 372647, 372938, 373157, 373888,
+    381874, 382716, 383613, 384106, 384116, 385589, 387003, 388435, 388581,
+    388660, 390528, 390542, 392194, 392440, 392818, 392875, 395188, 395440,
+    395459, 405907, 406376, 408940, 409240, 414251, 458157, 459584, 460161,
+    460501, 461115, 461658, 463638, 466168, 467968, 468051, 479339, 482313,
+    490024, 491107, 492360, 498317, 508678, 514808, 520337, 521987, 524809,
+    535621, 538456, 542577, 547351, 549744, 556358, 556493, 567183, 573972,
+    574393, 576616, 580145, 589109, 590645, 592631, 595340, 596159, 616052,
+    621976, 622872, 624928, 634502, 645762, 658634, 675428, 697152, 704020,
+    705646, 711984, 713220, 714994, 718938, 731442, 804957, 811792, 812692,
+    814196, 819092, 819602, 821776, 828980, 833620, 846236, 865584, 869706,
+    875260, 877070, 884170, 885282, 906284, 908808, 913996, 918560, 929554,
+    934792, 939510, 952265, 1001763, 1020585, 1024723, 1033375, 1046323,
+    1056179, 1059425, 1063223, 1082191, 1085085, 1090437, 1850590, 1853943,
+    1863455, 1864862, 1869601, 1870871, 1145356, 1215146, 1222722, 1371976,
+    1455633, 1456413, 1637655, 1685675, 1779022, 1781793, 1789164, 1793868,
+    1797999, 1804553, 1809414, 1810221, 1823360, 1823810, 1832922, 1833657,
+    1833796, 1998948, 2193547, 2198136, 2198692, 2198715, 2291983, 2298142,
+    2374013, 2377704, 2413477, 2439707, 2444100, 2476018, 2492478, 2523643,
+    2529900, 2529901, 2538072, 2551851, 2566099, 2629771, 2659855, 2664349,
+    2693298, 2718375.
+  note: >-
+    Labels round a 1 tsp serving, so small carbohydrate and protein amounts
+    read as 0.
+
+quinoa-flakes:
+  description: Quinoa flakes
+  per_100g:
+    calories_kcal: 373
+    carbohydrates_g: 69.39
+    fiber_g: 4.85
+    sugar_alcohols_g: 0
+    protein_g: 12.47
+    fat_g: 5.67
+    saturated_fat_g: 0
+    sodium_mg: 7
+  portions: {}
+  source: >-
+    Median of 2 package labels (2 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1837294, 2571613. The labels give no cup weight, so only
+    weights (g, oz) convert.
+  note: >-
+    Rolled quinoa flakes.
+
+karela:
+  description: Karela (bitter melon)
+  per_100g:
+    calories_kcal: 17
+    carbohydrates_g: 3.7
+    fiber_g: 2.8
+    sugar_alcohols_g: 0
+    protein_g: 1
+    fat_g: 0.17
+    saturated_fat_g: null
+    sodium_mg: 5
+  portions:
+    cup: 93
+  source: >-
+    USDA FoodData Central, SR Legacy, fdc_id 168393 'Balsam-pear (bitter
+    gourd), pods, raw' (balsam pear is another name for bitter melon), with
+    its cup (1/2 inch pieces) weight. Agrees with the package labels in
+    Branded Foods: fdc_id 450617 (bitter melon: 21 kcal, 4.3 g carbohydrate,
+    2.1 g fiber per 100 g) and 1139139 (bitter gourd: 7 g carbohydrate,
+    2 g fiber per 100 g). Saturated fat is not reported by either, so it is
+    null (shown as not known).
+  note: >-
+    Raw karela (bitter gourd, bitter melon), sliced or chopped.
+
+almond-extract:
+  description: Almond extract
+  per_100g:
+    calories_kcal: 240
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    tsp: 5
+  source: >-
+    Package label in USDA FoodData Central, Branded Foods, fdc_id 577822
+    (Morton Bassett organic pure almond extract: 1 tsp (5 ml) = 12 calories,
+    0 g fat, carbohydrate, protein and sodium). Per 100 ml as labeled;
+    portions in ml.
+  note: >-
+    The calories are from its alcohol. Labels with a 1/4 tsp serving
+    (including Simply Organic's) round those to 0; this unrounded label is
+    used instead.
+
+# Dried spices: one averaged entry each, from salt-free brands (salted blends,
+# such as some US garam masalas, have about 550 mg sodium per tsp). A
+# teaspoon adds about 5 to 10 calories and 1 to 2 g carbohydrate.
+
+garam-masala:
+  description: Garam masala
+  per_100g:
+    calories_kcal: 380
+    carbohydrates_g: 64
+    fiber_g: 20
+    sugar_alcohols_g: 0
+    protein_g: 14
+    fat_g: 10
+    saturated_fat_g: 1
+    sodium_mg: 150
+  portions:
+    tsp: 2.6
+  source: >-
+    Median of 5 salt-free package labels (5 brands) in USDA FoodData Central,
+    Branded Foods, fdc_ids 393707, 454414, 509271, 2612365, 1126845; only
+    labels with a serving of 1 g or more (a 1/4 tsp serving rounds every
+    value to 0). The tsp weight is 4 times the median 1/4 tsp serving
+    (0.65 g) of all garam masala labels.
+  note: >-
+    Salt-free garam masala. Labels with salt (fdc_ids 719468, 1026885,
+    1203140: about 24,000 mg sodium per 100 g) are left out.
+
+red-pepper-flakes:
+  description: Red pepper flakes
+  per_100g:
+    calories_kcal: 278
+    carbohydrates_g: 55.56
+    fiber_g: 55.56
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    tsp: 1.8
+  source: >-
+    Median of 3 package labels (3 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1135511, 737288, 1162177 (1 tsp = 1.8 g: 5 calories, 1 g
+    carbohydrate, 1 g fiber); labels with a 1/4 tsp serving round to 0 and
+    are left out. Fiber is set equal to carbohydrate: the labels' rounding
+    puts it 0.04 g above.
+  note: >-
+    Crushed red pepper / red chili flakes.
+
+amchur:
+  description: Amchur (dry mango powder)
+  per_100g:
+    calories_kcal: 350
+    carbohydrates_g: 90
+    fiber_g: 20
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 0
+  portions:
+    tbsp: 10
+  source: >-
+    Median of 3 package labels (3 brands) in USDA FoodData Central, Branded
+    Foods, fdc_ids 1135516, 400113, 592856. Sodium from the salt-free label
+    (592856, Deep: 0 mg); the other two list 3,000 mg per 100 g. The tbsp
+    weight is the 1 Tbsp = 10 g label (400113).
+  note: >-
+    Dry mango powder.
+
+ajwain:
+  description: Ajwain seeds
+  per_100g:
+    calories_kcal: 238
+    carbohydrates_g: 47.62
+    fiber_g: 47.6
+    sugar_alcohols_g: 0
+    protein_g: 23.81
+    fat_g: 0
+    saturated_fat_g: 0.62
+    sodium_mg: 0
+  portions:
+    tsp: 2.1
+  source: >-
+    Package label in USDA FoodData Central, Branded Foods, fdc_id 1126916
+    (Pride of India organic ajwain seed: 1 tsp = 2.1 g), the only ajwain
+    label there.
+  note: >-
+    Ajwain (carom) seeds. One brand only; a teaspoon is about 5 calories.
+
+asafoetida:
+  description: Asafoetida
+  per_100g:
+    calories_kcal: 348
+    carbohydrates_g: 73.28
+    fiber_g: null
+    sugar_alcohols_g: 0
+    protein_g: 10.14
+    fat_g: 1.6
+    saturated_fat_g: 0
+    sodium_mg: 20
+  portions: {}
+  source: >-
+    Open Food Facts, product 0840222000149 (L.G. Hing Powder, compounded
+    asafoetida, 50 g), nutrition per 100 g as sold; fiber not given. No
+    teaspoon weight is published, so volumes don't convert yet.
+  negligible: true
+  note: >-
+    Compounded asafoetida (hing) powder, the usual kind: the resin mixed
+    with flour. Counted as adding nothing: recipes use less than 1 g
+    (decided by the recipe owner, 2026-12-11).
+
+tamarind-concentrate:
+  description: Tamarind concentrate
+  per_100g:
+    calories_kcal: 100
+    carbohydrates_g: 20
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 67
+  portions:
+    tbsp: 15
+  source: >-
+    Package label in USDA FoodData Central, Branded Foods, fdc_id 506054
+    (Swad tamarind concentrate: 1 Tbsp = 15 g, 15 calories, 3 g
+    carbohydrate, 10 mg sodium). The same label is listed under V Patel &
+    Sons, Swad's maker (fdc_id 1790504).
+  note: >-
+    Swad, the brand used in these recipes. Other brands range from 67 to 288
+    calories per 100 g.
+
+hemp-milk-unsweetened:
+  description: Hemp milk, unsweetened
+  per_100g:
+    calories_kcal: 33
+    carbohydrates_g: 0.42
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0.83
+    fat_g: 3.33
+    saturated_fat_g: 0.21
+    sodium_mg: 52
+  portions:
+    cup: 240
+  source: >-
+    Median of 3 unsweetened package labels (2 brands) in USDA FoodData
+    Central, Branded Foods, fdc_ids 438576, 498301, 498310 (1 cup = 240 ml).
+    Per 100 ml as labeled; portions in ml.
+  note: >-
+    Unsweetened only: original/sweetened hemp milk has about 20 g
+    carbohydrate per cup. Plain 'hemp milk' isn't matched to this entry.
+
+curry-leaves:
+  description: Curry leaves
+  per_100g:
+    calories_kcal: 97
+    carbohydrates_g: null
+    fiber_g: null
+    sugar_alcohols_g: 0
+    protein_g: 7.9
+    fat_g: 1.3
+    saturated_fat_g: null
+    sodium_mg: null
+  portions:
+    leaf: 0.167
+  source: >-
+    Public Health England, McCance and Widdowson's The Composition of Foods
+    Integrated Dataset 2021 (as shown at patient.info, 'Curry leaves,
+    fresh'): per 100 g 97 kcal, 7.9 g protein, 1.3 g fat, 13 g available
+    carbohydrate. UK carbohydrate excludes fiber, and fiber isn't reported,
+    so total carbohydrate is null. Leaf weight: 18 fresh leaves weighed
+    3 g (weighed by the recipe owner, 2026-12-11).
+  note: >-
+    Fresh curry leaves. Carbohydrate, fiber, saturated fat and sodium are
+    not reported, so a recipe with curry leaves shows those as not known.
+
+liquid-smoke-stubbs:
+  description: Liquid smoke
+  per_100g:
+    calories_kcal: 0
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 800
+  portions:
+    tsp: 5
+  source: >-
+    Package label in USDA FoodData Central, Branded Foods, fdc_id 411689
+    (Stubb's Liquid Smoke, Hickory: 1 tsp (5 ml) = 0 calories, 40 mg
+    sodium). Per 100 ml as labeled; portions in ml.
+  note: >-
+    Stubb's Hickory, the brand used in these recipes. Other brands range
+    from 0 to 45 mg sodium per tsp.
+
+sambar-powder-mtr:
+  description: Sambar powder
+  per_100g:
+    calories_kcal: 500
+    carbohydrates_g: 75
+    fiber_g: 25
+    sugar_alcohols_g: 0
+    protein_g: 25
+    fat_g: 12.5
+    saturated_fat_g: null
+    sodium_mg: 0
+  portions: {}
+  source: >-
+    MTR Sambar Powder (200 g, US label) as listed by Target and HEB, found
+    by web search (the pages themselves could not be read): 4 g serving = 20
+    calories, 0.5 g fat, 0 mg sodium, 3 g carbohydrate, 1 g fiber, 1 g
+    protein. Saturated fat not listed. To confirm on the package, with the
+    serving's teaspoon or tablespoon measure; until then volumes don't
+    convert.
+  note: >-
+    MTR, the brand used in these recipes. The label rounds a 4 g serving, so
+    the per-100 g values are only as exact as that rounding (20 calories
+    could be 18 to 22).
+
+puffed-amaranth:
+  description: Amaranth, puffed
+  per_100g:
+    calories_kcal: 382
+    carbohydrates_g: 71.05
+    fiber_g: 6.05
+    sugar_alcohols_g: 0
+    protein_g: 14
+    fat_g: 6
+    saturated_fat_g: 0.98
+    sodium_mg: 2
+  portions: {}
+  source: >-
+    Average of two plain puffed amaranth labels on Open Food Facts: BWFO
+    Organic Puffed Amaranth (5055476135195: per 100 g 389 kcal, 64 g
+    carbohydrate, 4.5 g fiber, 15 g protein, 7.1 g fat, 0.76 g saturated
+    fat, 0 mg sodium) and dmBio Amaranth gepufft, 100% amaranth
+    (4058172464522: 375 kcal, 66 g carbohydrate, 7.6 g fiber, 13 g protein,
+    4.9 g fat, 1.2 g saturated fat, 4 mg sodium). European labels give
+    carbohydrate without fiber, so fiber is added to give the US total.
+    No cup weight is published; until one is, only weights convert.
+  note: >-
+    Plain puffed (popped) amaranth, no added sugar.

@@ -356,6 +356,37 @@ def test_sea_salt_comes_from_the_addendum():
     assert nutrition["amounts"]["sodium_mg"] == pytest.approx(2200.02)  # 5.6 g x 39286 mg per 100 g
 
 
+def test_nutritional_yeast_is_the_bragg_label():
+    foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
+    index = index_of(*foods)
+    assert (
+        find_food("nutritional yeast", index).food["fdc_id"] == "addendum:nutritional-yeast-bragg"
+    )
+    recipe = recipe_with([ingredient("2 tbsp nutritional yeast", "nutritional yeast", 2, "tbsp")])
+    amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
+    # The label's 2 Tbsp (10 g) serving.
+    assert (amounts["calories_kcal"], amounts["protein_g"], amounts["sodium_mg"]) == (40, 5, 20)
+
+
+def test_curry_leaves_count_by_the_weighed_leaf():
+    leaves = food("50", "Curry leaves", {"calories_kcal": 97}, {"leaf": 0.167})
+    assert convert_to_grams(18, None, leaves) == pytest.approx(3.0, abs=0.01)
+
+
+def test_a_negligible_food_adds_nothing_at_any_amount():
+    hing = {**food("51", "Asafoetida", {"calories_kcal": 348}), "negligible": True}
+    for ing in (
+        ingredient("asafoetida", "asafoetida", None, None),
+        ingredient("1/8 tsp asafoetida", "asafoetida", 0.125, "tsp"),
+    ):
+        assert check_ingredient(ing, index_of(hing)).status == "zero"
+
+
+def test_a_tofu_block_is_its_weighed_package():
+    tofu = food("52", "Tofu, extra firm", {"calories_kcal": 101}, {"block": 396.9})
+    assert convert_to_grams(2, "block", tofu) == pytest.approx(793.8)
+
+
 GOOD_ADDENDUM = """\
 sea-salt:
   description: Salt, sea
@@ -372,6 +403,7 @@ sea-salt:
         ("  source: a label\n", "needs a description and a source"),
         ("sodium_mg: 39286", "has no value for sodium_mg"),
         ("{tsp: 5.6}", "isn't a positive weight"),
+        ("fat_g: 0,", "isn't a number or null"),
     ],
 )
 def test_a_malformed_addendum_entry_is_an_error(tmp_path, broken, message):
@@ -380,6 +412,7 @@ def test_a_malformed_addendum_entry_is_an_error(tmp_path, broken, message):
         "  source: a label\n": "",
         "sodium_mg: 39286": "sodium_mg_typo: 1",
         "{tsp: 5.6}": "{tsp: 0}",
+        "fat_g: 0,": "fat_g: lots,",
     }[broken]
     path.write_text(GOOD_ADDENDUM.replace(broken, replacement), encoding="utf-8")
     with pytest.raises(ValueError, match=message):
@@ -392,6 +425,12 @@ def test_addendum_is_added_to_a_loaded_index(tmp_path):
     assert load_addendum(tmp_path / "missing.yaml") == []
     (food,) = load_addendum(good)
     assert (food["fdc_id"], food["portions"]) == ("addendum:sea-salt", {"tsp": 5.6})
+
+    # A nutrient the source doesn't report is null: shown as not known.
+    unreported = tmp_path / "unreported.yaml"
+    unreported.write_text(GOOD_ADDENDUM.replace("saturated_fat_g: 0", "saturated_fat_g: null"))
+    (food,) = load_addendum(unreported)
+    assert food["per_100g"]["saturated_fat_g"] is None
 
 
 def test_net_carbs_are_carbs_minus_fiber_minus_sugar_alcohols():

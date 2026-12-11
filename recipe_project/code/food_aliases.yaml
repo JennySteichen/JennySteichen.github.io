@@ -16,6 +16,9 @@ agave nectar:
 agave syrup:
   description: Sweetener, syrup, agave
   fdc_id: 170277
+ajwain:
+  description: Ajwain seeds
+  fdc_id: addendum:ajwain
 almond:
   description: Nuts, almonds
   fdc_id: 170567
@@ -27,9 +30,27 @@ almond milk:
   description: Beverages, almond milk, unsweetened, shelf stable
   fdc_id: 174832
   note: unsweetened
+amchoor:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
+amchoor powder:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
+amchur:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
+amchur powder:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
 apple cider vinegar:
   description: Vinegar, cider
   fdc_id: 173469
+asafetida:
+  description: Asafoetida
+  fdc_id: addendum:asafoetida
+asafoetida powder:
+  description: Asafoetida
+  fdc_id: addendum:asafoetida
 avocado:
   description: Avocados, raw, all commercial varieties
   fdc_id: 171705
@@ -40,12 +61,24 @@ baking powder:
 baking soda:
   description: Leavening agents, baking soda
   fdc_id: 175040
+basmati rice:
+  description: Rice, basmati, white
+  fdc_id: addendum:basmati-rice-white
 bay leaf:
   description: Spices, bay leaf
   fdc_id: 170917
 besan:
   description: Chickpea flour (besan)
   fdc_id: 174288
+bitter gourd:
+  description: Karela (bitter melon)
+  fdc_id: addendum:karela
+bitter melon:
+  description: Karela (bitter melon)
+  fdc_id: addendum:karela
+bragg liquid amino:
+  description: Liquid aminos
+  fdc_id: addendum:liquid-aminos-bragg
 butter:
   description: Butter, salted
   fdc_id: 173410
@@ -57,6 +90,9 @@ canola oil:
   description: Oil, canola
   fdc_id: 172336
   note: two USDA entries share this name; this one has portion weights
+carom seed:
+  description: Ajwain seeds
+  fdc_id: addendum:ajwain
 cashew:
   description: Nuts, cashew nuts, raw
   fdc_id: 170162
@@ -75,6 +111,9 @@ chia seed:
 chickpea flour:
   description: Chickpea flour (besan)
   fdc_id: 174288
+chili flake:
+  description: Red pepper flakes
+  fdc_id: addendum:red-pepper-flakes
 cider vinegar:
   description: Vinegar, cider
   fdc_id: 173469
@@ -110,6 +149,9 @@ corriander powder:
   description: Spices, coriander seed
   fdc_id: 170922
   note: ground coriander is the seed
+crushed red pepper:
+  description: Red pepper flakes
+  fdc_id: addendum:red-pepper-flakes
 cucumber:
   description: Cucumber, with peel, raw
   fdc_id: 168409
@@ -126,6 +168,15 @@ cumin seed:
 dried oregano:
   description: Spices, oregano, dried
   fdc_id: 171328
+dry basmati rice:
+  description: Rice, basmati, white
+  fdc_id: addendum:basmati-rice-white
+dry mango powder:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
+dry quinoa:
+  description: Quinoa, uncooked
+  fdc_id: 168874
 egg:
   description: Egg, whole, raw, fresh
   fdc_id: 171287
@@ -163,6 +214,9 @@ full fat coconut milk:
   description: Nuts, coconut milk, canned (liquid expressed from grated meat and water)
   fdc_id: 170173
   note: canned
+garam masala powder:
+  description: Garam masala
+  fdc_id: addendum:garam-masala
 garlic:
   description: Garlic, raw
   fdc_id: 169230
@@ -201,6 +255,15 @@ green chili:
 green chilli:
   description: Peppers, hot chili, green, raw
   fdc_id: 170497
+green moong:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
+green mung bean:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
+green mung lentil:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
 green onion:
   description: Onions, spring or scallions (includes tops and bulb), raw
   fdc_id: 170005
@@ -239,15 +302,54 @@ hemp heart:
 hemp seed:
   description: Seeds, hemp seed, hulled
   fdc_id: 170148
+hing:
+  description: Asafoetida
+  fdc_id: addendum:asafoetida
+hing powder:
+  description: Asafoetida
+  fdc_id: addendum:asafoetida
 hot chili powder:
   description: Spices, chili powder
   fdc_id: 171319
 hulled hemp seed:
   description: Seeds, hemp seed, hulled
   fdc_id: 170148
+karela:
+  description: Karela (bitter melon)
+  fdc_id: addendum:karela
+lakanto:
+  description: Sweetener, monk fruit with erythritol
+  fdc_id: addendum:monk-fruit-sweetener
+lakanto monkfruit sweetener:
+  description: Sweetener, monk fruit with erythritol
+  fdc_id: addendum:monk-fruit-sweetener
+mango powder:
+  description: Amchur (dry mango powder)
+  fdc_id: addendum:amchur
+masoor lentil:
+  description: Masoor dal
+  fdc_id: addendum:masoor-dal
 mayonnaise:
   description: Salad dressing, mayonnaise, regular
   fdc_id: 171009
+monk fruit erythritol sweetener:
+  description: Sweetener, monk fruit with erythritol
+  fdc_id: addendum:monk-fruit-sweetener
+monk fruit sweetener:
+  description: Sweetener, monk fruit with erythritol
+  fdc_id: addendum:monk-fruit-sweetener
+monkfruit sweetener:
+  description: Sweetener, monk fruit with erythritol
+  fdc_id: addendum:monk-fruit-sweetener
+mtr sambar powder:
+  description: Sambar powder
+  fdc_id: addendum:sambar-powder-mtr
+mung bean:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
+mung dal:
+  description: Moong dal
+  fdc_id: addendum:moong-dal
 mustard seed:
   description: Spices, mustard seed, ground
   fdc_id: 170929
@@ -290,6 +392,12 @@ potato:
 pumpkin seed:
   description: Seeds, pumpkin and squash seed kernels, dried
   fdc_id: 170556
+pure almond extract:
+  description: Almond extract
+  fdc_id: addendum:almond-extract
+quinoa:
+  description: Quinoa, uncooked
+  fdc_id: 168874
 raisin:
   description: Raisins, dark, seedless (Includes foods for USDA's Food Distribution Program)
   fdc_id: 168165
@@ -300,6 +408,21 @@ raw almond:
 raw cashew:
   description: Nuts, cashew nuts, raw
   fdc_id: 170162
+red chili flake:
+  description: Red pepper flakes
+  fdc_id: addendum:red-pepper-flakes
+red chilli flake:
+  description: Red pepper flakes
+  fdc_id: addendum:red-pepper-flakes
+red lentil:
+  description: Masoor dal
+  fdc_id: addendum:masoor-dal
+red masoor dal:
+  description: Masoor dal
+  fdc_id: addendum:masoor-dal
+red pepper flake:
+  description: Red pepper flakes
+  fdc_id: addendum:red-pepper-flakes
 rolled oat:
   description: Cereals, oats, regular and quick, not fortified, dry
   fdc_id: 173904
@@ -313,6 +436,15 @@ salted butter:
   description: Butter, salted
   fdc_id: 173410
   note: 'unsaid: salted (reviewed choice)'
+sambar masala:
+  description: Sambar powder
+  fdc_id: addendum:sambar-powder-mtr
+sambhar masala:
+  description: Sambar powder
+  fdc_id: addendum:sambar-powder-mtr
+sambhar powder:
+  description: Sambar powder
+  fdc_id: addendum:sambar-powder-mtr
 scallion:
   description: Onions, spring or scallions (includes tops and bulb), raw
   fdc_id: 170005
@@ -336,6 +468,15 @@ smoked paprika:
   description: Spices, paprika
   fdc_id: 171329
   note: USDA has no smoked paprika; same spice
+split mung bean:
+  description: Moong dal
+  fdc_id: addendum:moong-dal
+split red lentil:
+  description: Masoor dal
+  fdc_id: addendum:masoor-dal
+split urad dal:
+  description: Urad dal
+  fdc_id: addendum:urad-dal
 sugar:
   description: Sugars, granulated
   fdc_id: 169655
@@ -389,6 +530,9 @@ unsweetened shredded coconut:
   description: Nuts, coconut meat, dried (desiccated), not sweetened
   fdc_id: 170170
   note: dried, not sweetened
+urad lentil:
+  description: Urad dal
+  fdc_id: addendum:urad-dal
 vanilla:
   description: Vanilla extract
   fdc_id: 173471
@@ -408,12 +552,39 @@ vegetable stock:
 walnut:
   description: Nuts, walnuts, english
   fdc_id: 170187
+white basmati:
+  description: Rice, basmati, white
+  fdc_id: addendum:basmati-rice-white
+white basmati rice:
+  description: Rice, basmati, white
+  fdc_id: addendum:basmati-rice-white
 white sugar:
   description: Sugars, granulated
   fdc_id: 169655
+white urad dal:
+  description: Urad dal
+  fdc_id: addendum:urad-dal
+white urad lentil:
+  description: Urad dal
+  fdc_id: addendum:urad-dal
 whole egg:
   description: Egg, whole, raw, fresh
   fdc_id: 171287
+whole moong:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
+whole mung bean:
+  description: Mung beans, whole, green
+  fdc_id: addendum:mung-beans-whole
+yellow moong dal:
+  description: Moong dal
+  fdc_id: addendum:moong-dal
+yellow mung lentil:
+  description: Moong dal
+  fdc_id: addendum:moong-dal
+yellow split moong dal:
+  description: Moong dal
+  fdc_id: addendum:moong-dal
 zucchini:
   description: Squash, summer, zucchini, includes skin, raw
   fdc_id: 169291
