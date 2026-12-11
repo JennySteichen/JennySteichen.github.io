@@ -61,7 +61,11 @@ def main(argv: list[str] | None = None) -> int:
         manifest = load_manifest(args.manifest)
         selected = load_selected_recipes(Path(recipe_dir), manifest.recipe_ids)
         scaled = [
-            scale_recipe(selected[recipe_id], manifest.target_servings)
+            scale_recipe(
+                selected[recipe_id],
+                manifest.target_servings,
+                manifest.serving_overrides.get(recipe_id),
+            )
             for recipe_id in manifest.recipe_ids
         ]
         groceries = aggregate_groceries(scaled, manifest.grocery_sections)

@@ -71,6 +71,8 @@ def test_manifest_keeps_duration_and_target_servings_independent():
         ({"target_servings": 2.5}, "target_servings"),
         ({"recipe_ids": ["oat-bake", "oat-bake"]}, "duplicates"),
         ({"menu": {"Breakfast": []}}, "menu.Breakfast"),
+        ({"serving_overrides": {"other": 8}}, "unselected recipe"),
+        ({"serving_overrides": {"oat-bake": 0}}, "positive number"),
         (
             {
                 "grocery_sections": {"Produce": ["apple"], "Pantry": ["Apple"]},
@@ -110,10 +112,18 @@ def test_scale_recipe_calculates_factor_rounds_countable_items_and_preserves_inp
 
 
 def test_scale_recipe_requires_a_valid_original_yield():
-    with pytest.raises(MealPlanError, match="no usable original serving yield"):
+    with pytest.raises(MealPlanError, match="no usable original serving yield or override"):
         scale_recipe(recipe(servings=None), 10)
-    with pytest.raises(MealPlanError, match="no usable original serving yield"):
+    with pytest.raises(MealPlanError, match="no usable original serving yield or override"):
         scale_recipe(recipe(servings=0), 10)
+
+
+def test_scale_recipe_accepts_and_labels_an_explicit_yield_override():
+    scaled = scale_recipe(recipe(servings=None), 10, original_servings_override=8)
+
+    assert scaled.original_servings == 8
+    assert scaled.yield_source == "user override"
+    assert scaled.scale_factor == 1.25
 
 
 def test_scale_recipe_keeps_unspecified_quantities_and_notes_them():

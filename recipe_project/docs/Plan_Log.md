@@ -16,10 +16,10 @@ _Last updated: 2026-12-11_
 | 1. Standardize file formats | 🟢 Done (scope narrowed) | Covers recipe *instruction* files only: `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` readers and OCR for photographed recipe-text images (`read_image()` in `recipe_ingest.py`, via `pytesseract` + the Tesseract OCR engine, now installed) are all implemented and verified against real files from the collection (see 2026-10-04 entries). "Preserve originals" turned out to mean dish photos, not source text documents (ingest is already confirmed read-only against every source type) — dish-photo recognition/extraction/storage is its own feature with its own design (resizing for display, S3 backup of the original), explicitly moved out of this phase into a later one, not something left undone here. |
 | 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
 | 3. Nutrition and validation | 🟡 Partial | Recipe pages show nutrition stated in the recipe, or a calculation only when every counted ingredient is known (per serving, or per recipe without servings), else "Nutrition information not available" (see 2026-12-11 entry). Batch view: `nutrition_review.py` writes `data/nutrition_review.md`. Not yet done: most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
-| 4. Menu creation workflow | 🔴 Not started | |
-| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
-| 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 86.72% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 4. Menu creation workflow | 🔴 Not started | Automatic menu selection, recommendations, and approval remain future work. The document exporter accepts a menu selected outside the program. |
+| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering and manifest-based ODT meal-plan export now exist. ODT includes shared-yield recipe scaling (with explicit yield overrides), supplied prep notes, and an aggregated two-column grocery list. No automatic prep scheduling, whole-plan nutrition, PDF, or ZIP export. |
+| 6. Automation, UI, integration | 🟡 Partial | `ingest` and `generate_meal_plan.py` CLI entry points work. The latter exports a supplied manifest; no `generate-menu` workflow or automatic meal selection. Web app (see below) is the GUI track. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 87.02% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -161,6 +161,25 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-11 — Manifest-based meal-plan ODT export
+
+Added a CLI workflow that exports a menu selected outside the program; automatic
+menu selection remains future work. The manifest keeps plan duration independent
+from one shared target serving count for every selected recipe. Recipe yields
+must be present or explicitly overridden. Scaled ingredients retain practical
+fractions, round non-practical countable amounts with an in-line note, and leave
+cooking times unchanged.
+
+The ODT includes first-page duration, target servings, and print date; the menu;
+scaled recipes with original and planned yields plus scale factors; user-supplied
+weekend-prep and daily-assembly notes; and an aggregated two-column grocery
+list. Grocery quantities combine only for matching normalized names and units.
+Unmapped grocery items appear under `Other`; no unit conversions or automatic
+prep scheduling are inferred.
+
+Validation: 502 tests passed with 87.02% coverage. Ruff check, Ruff format check,
+and `ty check` passed.
 
 ### 2026-12-11 — Honest nutrition information (`feat/nutrition-info`)
 

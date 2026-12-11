@@ -15,14 +15,16 @@ recipes, and browsing the resulting collection.
   consolidate approved matches while preserving source references.
 - Import recipe JSON into SQLite and browse recipe lists and details with a
   read-only local FastAPI application.
+- Export a user-selected menu manifest to ODT with a shared serving target,
+  scaled recipes, supplied prep notes, and a two-column aggregated grocery list.
 
 See [Plan_Log.md](../docs/Plan_Log.md) for implementation status and known
 limitations.
 
 ## Not included yet
 
-- HTML/RTF ingestion, menu generation, grocery lists, or a family-facing
-  release.
+- HTML/RTF ingestion, automatic menu creation or recommendations, automated
+  batch-prep scheduling, PDF export, or a family-facing release.
 - Authentication, recipe editing, uploads, or sharing in the web app.
 - Public hosting. The unauthenticated web app is local-only; keep it bound to
   `127.0.0.1`.
@@ -42,6 +44,58 @@ Run from `recipe_project/`:
   programs are installed.
 
 `code/config.yaml` and `.env` are local-only and must not be committed.
+
+## Export a selected menu as ODT
+
+Create a JSON manifest for a menu selected outside this program. `duration_days`
+and `target_servings` are independent; the target applies to every recipe ID in
+the manifest. Each menu section is display text for the first page. `recipe_ids`
+must refer to recipe IDs in the configured JSON collection.
+
+```json
+{
+  "duration_days": 7,
+  "target_servings": 10,
+  "menu": {
+    "Breakfast": ["Morning Glory Breakfast"],
+    "Lunch": ["Open-Faced Smoky Tempeh BLT", "Mediterranean Vegetable Kabobs"],
+    "Snack": ["Choose one: Granny Smith apple or Keto Coconut Macaroon"],
+    "Dinner": ["Lentil Cheelas"]
+  },
+  "recipe_ids": ["morning-glory-muffins-id", "smoky-tempeh-id"],
+  "serving_overrides": {},
+  "batch_prep": ["Bake muffins on Saturday."],
+  "daily_assembly": ["Assemble the BLT shortly before lunch."],
+  "grocery_sections": {
+    "Produce": ["apple", "spinach"],
+    "Refrigerated": ["tempeh"]
+  }
+}
+```
+
+Replace the example IDs with actual recipe JSON IDs. If a selected recipe has
+no usable yield, either add its original yield under `serving_overrides` (for
+example, `"serving_overrides": {"recipe-id": 8}`) or correct the recipe data
+before exporting. The document prints the local generation date, plan duration,
+and shared target servings on page one. Each recipe shows its source yield,
+planned yield, scale factor, and any practical rounding or quantities left as
+written. Cooking times are not scaled.
+
+Grocery quantities combine only when normalized ingredient names and units
+match; the exporter does not infer unit conversions. Assign store sections
+using normalized ingredient names in `grocery_sections`; unassigned items go
+under `Other`. The batch-prep and daily-assembly sections use the notes supplied
+in the manifest, not an automatically synthesized schedule.
+
+Run from `recipe_project/` with `code/config.yaml` configured:
+
+```powershell
+.venv\Scripts\python code\generate_meal_plan.py --manifest path\to\menu.json
+```
+
+By default the ODT is written to `data/meal_plans/YYYYMMDDMealPlan.odt`. Use
+`--output path\to\meal-plan.odt` to choose another path. Existing output files
+are never overwritten.
 
 ## Logging
 

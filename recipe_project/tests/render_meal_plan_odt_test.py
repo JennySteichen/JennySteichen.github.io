@@ -60,6 +60,8 @@ def test_render_meal_plan_includes_header_scaled_recipes_notes_and_two_column_gr
     assert "rounded from 1 1/4 to 1" in visible_text
     assert "Bake the muffins on Saturday." in visible_text
     assert "Warm one serving for breakfast." in visible_text
+    assert "1. Mix and bake." in visible_text
+    assert "1. 1. Mix and bake." not in visible_text
     assert visible_text.index("7-day menu | 10 servings") < visible_text.index("2. Recipes")
     tables = document.getElementsByType(Table)
     assert len(tables) == 1

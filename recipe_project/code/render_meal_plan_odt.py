@@ -17,6 +17,7 @@ from meal_plan import (
     ScaledRecipe,
     format_quantity,
 )
+from render_recipe_html import build_instruction_blocks
 
 
 class _Document(Protocol):
@@ -126,10 +127,11 @@ def render_meal_plan_odt(
         title = scaled.recipe.get("title", "Untitled recipe")
         doc.text.addElement(H(outlinelevel=3, stylename=recipe_style, text=str(title)))
         factor = f"{scaled.scale_factor:.2f}".rstrip("0").rstrip(".")
+        yield_note = f" ({scaled.yield_source})" if scaled.yield_source != "recipe" else ""
         doc.text.addElement(
             P(
                 text=(
-                    f"Original: {format_quantity(scaled.original_servings)} servings | "
+                    f"Original: {format_quantity(scaled.original_servings)} servings{yield_note} | "
                     f"Planned: {scaled.target_servings} servings | Scale factor: {factor}x"
                 )
             )
@@ -150,8 +152,13 @@ def render_meal_plan_odt(
         instructions = scaled.recipe.get("instructions", [])
         if not isinstance(instructions, list):
             instructions = []
-        for index, instruction in enumerate(instructions, start=1):
-            doc.text.addElement(P(text=f"{index}. {instruction}"))
+        step_number = 0
+        for block in build_instruction_blocks(instructions):
+            if block["type"] == "heading":
+                doc.text.addElement(P(stylename=grocery_heading_style, text=block["text"]))
+            else:
+                step_number += 1
+                doc.text.addElement(P(text=f"{step_number}. {block['text']}"))
 
     doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="3. Weekend Batch Prep"))
     _add_note_lines(doc, manifest.batch_prep, "No batch-prep notes supplied.")

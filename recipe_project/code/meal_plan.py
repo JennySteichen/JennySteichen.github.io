@@ -21,6 +21,7 @@ class MenuManifest:
     target_servings: int
     menu: dict[str, list[str]]
     recipe_ids: list[str]
+    serving_overrides: dict[str, float]
     batch_prep: list[str]
     daily_assembly: list[str]
     grocery_sections: dict[str, list[str]]
@@ -41,6 +42,7 @@ class ScaledIngredient:
 class ScaledRecipe:
     recipe: dict[str, Any]
     original_servings: float
+    yield_source: str
     target_servings: int
     scale_factor: float
     ingredients: list[ScaledIngredient]
@@ -116,6 +118,24 @@ def validate_manifest(raw: Any) -> MenuManifest:
     if len(set(recipe_ids)) != len(recipe_ids):
         raise MealPlanError("recipe_ids must not contain duplicates")
 
+    overrides_raw = raw.get("serving_overrides", {})
+    if not isinstance(overrides_raw, dict):
+        raise MealPlanError("serving_overrides must map selected recipe ids to positive yields")
+    serving_overrides: dict[str, float] = {}
+    for recipe_id, servings in overrides_raw.items():
+        if not isinstance(recipe_id, str) or recipe_id not in recipe_ids:
+            raise MealPlanError(
+                f"Serving-yield override references an unselected recipe: {recipe_id}"
+            )
+        if (
+            isinstance(servings, bool)
+            or not isinstance(servings, (int, float))
+            or not math.isfinite(servings)
+            or servings <= 0
+        ):
+            raise MealPlanError(f"Serving-yield override for {recipe_id} must be a positive number")
+        serving_overrides[recipe_id] = float(servings)
+
     grocery_raw = raw.get("grocery_sections", {})
     if not isinstance(grocery_raw, dict):
         raise MealPlanError(
@@ -141,6 +161,7 @@ def validate_manifest(raw: Any) -> MenuManifest:
         target_servings=target_servings,
         menu=menu,
         recipe_ids=recipe_ids,
+        serving_overrides=serving_overrides,
         batch_prep=_string_list(raw.get("batch_prep"), "batch_prep"),
         daily_assembly=_string_list(raw.get("daily_assembly"), "daily_assembly"),
         grocery_sections=grocery_sections,
@@ -202,15 +223,21 @@ def _format_decimal(value: Decimal) -> str:
     return format_quantity(value)
 
 
-def scale_recipe(recipe: dict[str, Any], target_servings: int) -> ScaledRecipe:
+def scale_recipe(
+    recipe: dict[str, Any], target_servings: int, original_servings_override: float | None = None
+) -> ScaledRecipe:
     """Scale ingredient quantities to the target yield without mutating source data."""
     target_servings = _positive_integer(target_servings, "target_servings")
     title = recipe.get("title", "Untitled recipe")
     original = recipe.get("servings")
+    yield_source = "recipe"
+    if original_servings_override is not None:
+        original = original_servings_override
+        yield_source = "user override"
     if isinstance(original, bool) or not isinstance(original, (int, float)):
-        raise MealPlanError(f"{title} has no usable original serving yield")
+        raise MealPlanError(f"{title} has no usable original serving yield or override")
     if not math.isfinite(original) or original <= 0:
-        raise MealPlanError(f"{title} has no usable original serving yield")
+        raise MealPlanError(f"{title} has no usable original serving yield or override")
 
     source_ingredients = recipe.get("ingredients")
     if not isinstance(source_ingredients, list):
@@ -274,6 +301,7 @@ def scale_recipe(recipe: dict[str, Any], target_servings: int) -> ScaledRecipe:
     return ScaledRecipe(
         recipe=recipe,
         original_servings=float(original),
+        yield_source=yield_source,
         target_servings=target_servings,
         scale_factor=float(factor),
         ingredients=scaled_ingredients,
