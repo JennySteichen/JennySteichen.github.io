@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>{{ recipe.title }}</title>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+      margin: 2rem;
+      max-width: 800px;
+    }
+
+    h1 {
+      margin-bottom: 0.25rem;
+    }
+
+    .meta {
+      color: #555;
+      font-size: 0.9rem;
+      margin-bottom: 1.5rem;
+    }
+
+    h2 {
+      border-bottom: 1px solid #ccc;
+      padding-bottom: 0.25rem;
+      margin-top: 2rem;
+    }
+
+    ul.ingredients {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    ul.ingredients li {
+      margin-bottom: 0.3rem;
+    }
+
+    ol.instructions li {
+      margin-bottom: 0.6rem;
+    }
+
+    .quantity {
+      font-weight: bold;
+    }
+
+    .notes {
+      color: #666;
+      font-style: italic;
+      margin-left: 0.25rem;
+    }
+
+    .instr-heading {
+        margin-top: 1rem;
+        margin-bottom: 0.25rem;
+        font-size: 1rem;
+        color: #333;
+    }
+  </style>
+</head>
+<body>
+
+<h1>{{ recipe.title }}</h1>
+
+<div class="meta">
+  {{ recipe.meal_type }}
+  {% if recipe.servings %} · Servings: {{ recipe.servings }}{% endif %}
+  {% if recipe.tags %} · {{ recipe.tags | join(", ") }}{% endif %}
+</div>
+
+<section>
+  <h2>Ingredients</h2>
+  <ul class="ingredients">
+    {% for ing in recipe.ingredients %}
+      <li>
+        {% if ing.quantity is not none %}
+          <span class="quantity">{{ ing.quantity|qty }}</span>
+        {% endif %}
+        {% if ing.unit %}
+          {{ ing.unit }}
+        {% endif %}
+        {{ ing.name }}
+        {% if ing.notes %}
+          <span class="notes">({{ ing.notes }})</span>
+        {% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+
+<section>
+  <h2>Directions</h2>
+  <div class="instructions">
+  <ol>
+    {% for b in recipe.instruction_blocks %}
+      {% if b.type == "heading" %}
+        </ol>
+        <h3 class="instr-heading">{{ b.text }}</h3>
+        <ol>
+      {% else %}
+        <li>{{ b.text }}</li>
+      {% endif %}
+    {% endfor %}
+  </ol>
+</div>
+</section>
+
+{% if recipe.adaptations %}
+<section>
+  <h2>Dietary adaptations</h2>
+  <ul>
+    {% for a in recipe.adaptations %}
+      <li><strong>{{ a.tag }}:</strong> {{ a.note }}</li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+{% if recipe.variations %}
+<section>
+  <h2>Variations</h2>
+  {% for v in recipe.variations %}
+    <h3 class="instr-heading">{{ v.label }}</h3>
+    <ul class="ingredients">
+      {% for line in v.ingredients %}<li>{{ line }}</li>{% endfor %}
+    </ul>
+  {% endfor %}
+</section>
+{% endif %}
+
+{% if recipe.sources and recipe.sources | length > 1 %}
+<section class="meta">
+  <h2>Source files</h2>
+  <ul>
+    {% for s in recipe.sources %}<li>{{ s.file_path }}</li>{% endfor %}
+  </ul>
+</section>
+{% endif %}
+
+</body>
+</html>

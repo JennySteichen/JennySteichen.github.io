@@ -1,0 +1,146 @@
+import json
+import logging
+import re
+from fractions import Fraction
+from pathlib import Path
+
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from logging_utils import configure_logging
+
+logger = logging.getLogger(__name__)
+
+# The template sits next to this file; HTML output goes to recipe_project/html_files
+# (gitignored). Recipe JSON comes from config paths.json_recipe_dir.
+template_dir = Path(__file__).resolve().parent
+all_recipes_html_path = template_dir.parent / "html_files"
+
+
+INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
+
+HEADING_LINE = re.compile(r"^[A-Z][A-Z\s]+:\s*$")
+
+
+def build_instruction_blocks(instructions):
+    blocks = []
+
+    for line in instructions:
+        line = line.strip()
+        if not line:
+            continue
+
+        # Detect headings like "SERVING SUGGESTION:"
+        if HEADING_LINE.match(line):
+            heading = line.rstrip(":").title()
+            blocks.append({"type": "heading", "text": heading})
+            continue
+
+        # Normal step: strip redundant numbering
+        blocks.append({"type": "step", "text": strip_leading_step_number(line)})
+
+    return blocks
+
+
+def strip_leading_step_number(text: str) -> str:
+    return INSTRUCTION_NUM_PREFIX.sub("", text).strip()
+
+
+def render_recipe_html(
+    recipe_json_path: Path,
+    template_dir: Path,
+    output_html_path: Path,
+):
+    # Load recipe JSON
+    with open(recipe_json_path, encoding="utf-8") as f:
+        recipe = json.load(f)
+
+    recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
+
+    # Set up Jinja environment
+    env = Environment(loader=FileSystemLoader(template_dir), autoescape=select_autoescape(["html"]))
+    env.filters["qty"] = format_quantity
+
+    template = env.get_template("recipe_html_template.html")
+
+    html = template.render(recipe=recipe)
+
+    output_html_path.parent.mkdir(parents=True, exist_ok=True)
+    output_html_path.write_text(html, encoding="utf-8")
+
+    logger.info("Created HTML: %s", output_html_path)
+
+
+def render_all_recipes(
+    recipe_json_path: Path,
+    template_dir: Path,
+    recipe_html_path: Path,
+):
+    """
+    Render all recipe JSON files under recipe_json_path to HTML,
+    preserving directory structure under recipe_html_path.
+    """
+
+    recipe_json_path = Path(recipe_json_path)
+    recipe_html_path = Path(recipe_html_path)
+
+    if not recipe_json_path.exists():
+        raise FileNotFoundError(f"Recipe JSON path not found: {recipe_json_path}")
+
+    for json_file in recipe_json_path.rglob("*.json"):
+        # Determine relative path (e.g., Breakfast/amaranth-granola.json)
+        relative_path = json_file.relative_to(recipe_json_path)
+
+        # Replace .json with .html
+        output_html = recipe_html_path / relative_path.with_suffix(".html")
+
+        # Skip unchanged files
+        if output_html.exists() and output_html.stat().st_mtime > json_file.stat().st_mtime:
+            continue
+
+        try:
+            render_recipe_html(
+                recipe_json_path=json_file,
+                template_dir=template_dir,
+                output_html_path=output_html,
+            )
+        except Exception:
+            logger.exception("Failed to render HTML for %s", json_file)
+
+
+def format_quantity(q):
+    """
+    Format numeric quantities nicely for cooking:
+    - 0.5 -> 1/2
+    - 1.25 -> 1 1/4
+    - 2.0 -> 2
+    """
+    if q is None:
+        return ""
+
+    # If it's already an int-like float, print as int
+    if isinstance(q, (int,)) or (isinstance(q, float) and q.is_integer()):
+        return str(int(q))
+
+    # Convert to a reasonable cooking fraction
+    frac = Fraction(q).limit_denominator(16)
+
+    whole = frac.numerator // frac.denominator
+    remainder = frac - whole
+
+    if whole and remainder:
+        return f"{whole} {remainder.numerator}/{remainder.denominator}"
+    if whole and not remainder:
+        return str(whole)
+    return f"{frac.numerator}/{frac.denominator}"
+
+
+if __name__ == "__main__":
+    from config_utils import load_config
+
+    config = load_config(template_dir / "config.yaml")
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    render_all_recipes(
+        Path(config["paths"]["json_recipe_dir"]),
+        template_dir,
+        all_recipes_html_path,
+    )

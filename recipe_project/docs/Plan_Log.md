@@ -1,0 +1,914 @@
+# Recipe Project — Plan Log
+
+A running record of progress against [`Project_Plan.md`](../code/Project_Plan.md): what's
+done, what's partial, what's not started, and every bug caught along the way
+(with the fix and how it was verified). New entries go at the top of the
+"Session Log" section; the "Progress Snapshot" table is updated in place.
+
+---
+
+## Progress Snapshot
+
+_Last updated: 2026-12-09_
+
+| Phase | Status | Notes |
+|---|---|---|
+| 1. Standardize file formats | 🟢 Done (scope narrowed) | Covers recipe *instruction* files only: `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` readers and OCR for photographed recipe-text images (`read_image()` in `recipe_ingest.py`, via `pytesseract` + the Tesseract OCR engine, now installed) are all implemented and verified against real files from the collection (see 2026-10-04 entries). "Preserve originals" turned out to mean dish photos, not source text documents (ingest is already confirmed read-only against every source type) — dish-photo recognition/extraction/storage is its own feature with its own design (resizing for display, S3 backup of the original), explicitly moved out of this phase into a later one, not something left undone here. |
+| 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
+| 3. Nutrition and validation | 🟡 Partial | Per-recipe `nutrition_summary` now computed (see 2026-08-22 entry) with unmatched ingredients flagged for manual review. Not yet done: any batch/report view of flagged ingredients across the whole collection -- today's work surfaces them per-recipe only. |
+| 4. Menu creation workflow | 🔴 Not started | |
+| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
+| 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 76.38% (floor 75%, target 80%), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+
+**Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
+step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
+`webapp.py` (read-only: recipe list + detail), `webapp_db.py` (SQLite
+layer), `import_recipes_to_db.py` (separate dev/test population script,
+distinct from the future upload feature). See 2026-08-22 (web app) entry
+below for the canonical-storage decision this is now built on. Steps
+3-16 (ownership, upload, sharing, exports, deploy) not started.
+
+**JSON schema & validation** (called out separately in the plan's "Immediate
+next steps"): ✅ Done — `recipe_schema.json` + `schema_validator.py`, wired
+into `recipe_ingest.py` (validates every recipe on save).
+
+**Immediate next steps from `Project_Plan.md`:**
+1. End-to-end ingest test on 5 sample recipes — ❌ not done (repo's `input_files/` has 1 sample recipe; see also the unplanned full run against the real collection, logged below).
+2. JSON schema files + validators — ✅ done.
+3. Menu generation CLI prototype — ❌ not started.
+
+---
+
+## Next Session Plan (2026-12-08) — clean up the real recipe data
+
+Goal: re-ingest the local source folder (`${RECIPE_DIR}`) into a **fresh,
+empty** output folder (`${JSON_RECIPE_DIR}`) and rebuild `webapp.db` with
+`--reset`, so the web app stops
+showing fake recipes. Do these first, roughly in order:
+
+1. **Skip dish photos.** Before OCR, check how much readable text an image
+   has (`pytesseract.image_to_data` word confidences); too few confident
+   words → treat it as a dish photo, skip it, and list it in a report
+   (feeds the deferred dish-photo feature). Glance at the 37 `.jpg` files
+   to choose the threshold.
+2. **Add `.htm`/`.html` and `.rtf` readers** (~450 files currently skipped).
+   - HTML: many recipe sites embed a schema.org `Recipe` block (JSON-LD)
+     with title, ingredients, steps and servings already separated — use
+     it when present (best quality), otherwise fall back to the page text.
+   - RTF: convert to text with LibreOffice, same as `.doc` today.
+   - The 133 `.links` files are not recipes — leave them out.
+3. **Cross-format duplicates.** 🟢 Done 2026-12-09 for supported formats
+   (`recipe_dedup.py`, see Session Log); re-run after step 2. Current dedup only catches exact parsed
+   matches or the same file + title. The same recipe saved as `.htm` and
+   `.docx` parses slightly differently, so it would become two recipes.
+   Add near-duplicate detection (normalized title + ingredient overlap) that
+   **flags pairs for review** rather than merging automatically.
+4. **Quality report, then fix the most common bugs.** After the run,
+   generate a report: recipes with no ingredients or instructions,
+   suspicious titles, unmatched ingredients, parsing debris in ingredient
+   names. Fix the biggest categories first (likely: leftover words in
+   `normalized_name`, missing metric/count units in `UNIT_MAP`), add a
+   regression test for each using real examples, re-run. This report is
+   also the Phase 3 batch view of unmatched ingredients.
+
+Each step gets tests per `docs/CODE_STANDARDS.md`. Steps 1–3 run against
+copies or scratch output first; the real folder is only ever read.
+
+**App follow-ups** (found in the 2026-12-09 app check, see Session Log):
+- **43 recipe-book recipes aren't listed:** they're in `Collections` with no
+  `Category:` line, or category Menu (e.g. Thanksgiving Menu). Give them a
+  section (a decision, or a guess from the title) or leave them out.
+- **Whole guides read as one recipe:** "Recapping What To Eat" (Vegan Keto,
+  800+ lines), "Food" (Raw). A size limit (say over 60 steps) could flag them.
+- **Mixed numbers split wrongly:** "1 1/2 tsp ginger" and "1 ½ tsp salt"
+  parse as quantity 1 plus text "1/2 tsp ginger".
+- **Nutrition is stored but not shown.** Only ~36% of ingredients match the
+  USDA index on average (426 low, 2 medium, 343 no result), so totals are
+  misleading. Improve matching before displaying it.
+- The page lists source files with full local paths; fine locally, hide or
+  shorten them before hosting.
+
+**Medium priority:**
+- **Add menus to the app.** Meal plans as their own kind of page (a week of
+  meals linking to recipes), not mixed into the recipe list. The `Menus`
+  folder is hidden from the recipe list until this exists.
+
+**Low priority** (after the app is up and running):
+- **Extract recipes from the menu documents** (`Menus\*.odt`, `.docx`): each
+  weekly plan holds several full recipes, but split as recipes it gives 176
+  pieces, many junk. Issues seen 2026-12-09:
+  - Plan headings read as recipes ("Weekly Meal Plan", "Batch Cooking Order",
+    "Grocery List", "Daily Assembly", "Sheet1").
+  - Recipe parts split off as recipes of their own ("Portion" ×6, "Use" ×3,
+    "Storage", "Topping", "Dressing", "Onion", "Nutrition" ×4).
+  - Numbered and emoji prefixes in titles ("2. Kadhi", "3️⃣ Tofu Vegetable
+    Coconut Curry (7 Servings)", "⭐ Masala Broth Sauce", "? 2. Carrot–Daikon
+    Masala Mix").
+  - The same recipe repeated across weeks ("Arugula–Walnut Pesto" ×3,
+    "Smoky Tempeh" ×2, "Keto Coconut Macaroons" ×2): dedup should merge them.
+  - Some files in `Menus` aren't menus or recipes: a job-related message, diet
+    discussions about a friend's health, a transition-diet checklist. Keep
+    them out of the app (they shouldn't be hosted); moving them out of
+    `Menus` would be simplest.
+  - `Ideas and Menus` (4 pieces, none recipes) needs the same treatment.
+- **Review the remaining duplicate recipes.** 76 recipes are left in
+  `review_list.md`, which `recipe_dedup.py` writes next to its report. Record
+  each decision in `data/dedup_decisions.json` (format: the "Review decisions"
+  comment in `recipe_dedup.py`); the first 13 are done. When there's no
+  deliberate choice: keep the Sulakshna Devi version, else the newest file.
+- Dedup follow-ups found while reviewing:
+  - Ignore section labels ("Notes", "Serving suggestion") when comparing
+    copies, so pairs like Amaranth Granola differ only by real content.
+  - Parse `Source:` lines into `author`, so the Sulakshna Devi rule can be
+    applied automatically.
+  - Other "Meat Free Keto" meal-plan blocks remain
+    (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
+    `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
+  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
+    Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
+    document, "Option 2: From Scratch-Cooked Chickpeas").
+  - Some recipes still read with 0 steps (Apple Cinnamon Pancakes .odt,
+    Instant Pot Millet–Chia, Keto Chocolate Eclairs): headings not recognized.
+  - Near-identical numbered pairs to merge or keep: Holiday Rice / 2,
+    Baingan Bertha / 2, Basil Walnut Pesto / 2, Chickpea Fudge / 2.
+
+---
+
+## Session Log
+
+### 2026-12-10 — Preparing the first recipe-project pull request
+
+The first PR is intended to add the local recipe-processing and read-only
+browsing foundation, not a hosted family release. Draft PR scope and release
+boundaries are in
+[`pull_requests/recipe-project-foundation.md`](pull_requests/recipe-project-foundation.md).
+The PR must not include local `code/config.yaml`; use the tracked
+`code/config.example.yaml` and ignored `.env` for machine-specific recipe
+paths. Personal paths have been scrubbed from the feature history and the
+rewritten branch has been force-pushed to origin; the backup branch remains
+local-only. Personal paths
+in this log use `${RECIPE_DIR}` and
+`${JSON_RECIPE_DIR}` placeholders. The current FastAPI interface is
+unauthenticated and local-only; the AWS plan requires authentication before
+public deployment. Nutrition output is preliminary and not ready for menu
+planning. Runtime messages now use standard-library logging to the console
+and an ignored rotating file at `data/logs/recipe_project.log`; the level
+comes from `logging.level` in the config. Added a repeatable TestClient route
+smoke test for the root redirect, recipe list/detail, and unknown-recipe
+`404`, all against a disposable SQLite database. Verified with 152 passing
+tests, 76.38% coverage, and clean Ruff and `ty` checks.
+
+### 2026-12-09 (night) — Recipe list review: sections, titles, parsing
+
+Reviewed the app's recipe list. Fixes, all general rules with tests:
+- **Section names** keep their plural and spacing ("Breads and Starches",
+  "Main Dishes", "Lunches"); top-level files go to "Other". Hidden sections
+  moved from code to `config.yaml` (`sections.hidden`).
+- **Application folders skipped** as sources (`.scriv`, `.tex`, `.html`,
+  `_files`): removed the Doc, File, Pic and "Keto Butter Spritz … _File"
+  sections.
+- **Parser:** named ingredient lists ("DOSA PANCAKE INGREDIENTS:"), Art of
+  Flavor method headings ("EARLY PREPARATION:", kept as subheadings), numbered
+  steps without a heading, recipes with no headings at all, hard-wrapped steps
+  joined, emoji headings, "Nutrition Estimate" blocks ignored, Word tables and
+  content controls read (the Raw .docx recipes were empty before), part
+  headings like "Filling"/"Spices" kept in their recipe, a file with no title
+  line named after the file (Apple Pie). Many "duplicates" the review flagged
+  were really misparses (one copy had 0 steps or 0 ingredients).
+- **Junk dropped:** blocks with no ingredients and no steps, and unstructured
+  fragments after a file's first recipe (copyright lines, tags, tips).
+- **Titles:** web addresses removed (a bare address becomes its page name),
+  trailing "Recipe" dropped, ALL CAPS recapitalized, lowercase first letter.
+- **Same-name recipes that differ are numbered within their section**
+  (Kitchiri, Kitchiri 2, Kitchiri (Lentil Stew) 3); a record whose kept copy
+  is in a hidden folder takes a listed copy's section.
+
+Per-recipe decisions (renames, merges, section moves from Other) were added to
+`data/dedup_decisions.json` (23 applied, 0 problems).
+
+**Rebuilt:** 681 recipes after dedup into
+`JSONRecipes/consolidated_2026-12-09` (now `paths.json_recipe_dir`); the app
+database (backup `data/webapp.db.bak-20261209b`) was re-imported with
+`--reset`: 419 listed in 15 sections, 262 in hidden sections skipped. The old
+output folders `JSONRecipes/consolidated` (771, built earlier today) and
+`JSONRecipes/processed_files` (5,089, from the August ingest) were deleted;
+both are regenerable from the sources.
+
+**Later: folder cleanup (by hand) and collections.** The recipe folder was
+reorganized: Dinners became Main Dishes; Breads and Starches and Vegetables
+moved to the top (Veggies merged into Vegetables); Chutneys became Chutneys
+and Sauces; Recipe Book 3, Recipe Book 4, RecipeBook, Pamphlet, Testing and
+ToTry moved under `Collections`. Code and config to match:
+- `config.yaml` `sections.collections` + `sections.categories`: a recipe in a
+  collection takes its section from its own `Category:` line (Entree → Main
+  Dishes, Soup → Main Dishes, Salad → Vegetables, Household → Other, ...);
+  recipe books are never a section. The parser now keeps that line as
+  `category`.
+- Titles with unreadable PDF text (`(cid:603)...`) or ending in ":" ("Meat
+  Free Keto:") aren't recipes.
+- `data/dedup_decisions.json` paths updated for the moved files; section
+  moves dropped where the folder now decides.
+
+Test run: 674 recipes, 428 listed in 12 sections (preview refreshed). Not yet
+rebuilt into the app.
+
+**Later: no local paths (CODE_STANDARDS section 5 done).**
+- `config.yaml` paths are relative to `code/` (`../../../../Recipes`,
+  `../data/webapp.db`, ...), so they resolve the same from any working folder.
+- Tool locations are `${LIBREOFFICE_PATH}` and `${TESSERACT_PATH}`, filled in
+  from the environment or a gitignored `recipe_project/.env`; `.env.example`
+  lists them. An unset variable gives None, and ingest says to set it.
+- `read_file_utils.convert_doc_to_docx` takes the LibreOffice path;
+  `render_recipe_html.py` takes its JSON folder from config and writes to
+  `recipe_project/html_files`.
+- New `tests/config_utils_test.py`. Coverage floor raised 68 → 70 (now 73%).
+
+### 2026-12-09 (evening) — Web app rebuilt from the consolidated recipes
+
+- `recipe_dedup.py --consolidated_dir` now also calculates nutrition on each
+  merged record (after merging and review edits), when the USDA index or its
+  cache exists. Nutrition is stored but the page doesn't show it (see App
+  follow-ups: match rate too low).
+- `import_recipes_to_db.py` gained `--json_dir`, to import from a folder other
+  than the configured one; it stops if the folder doesn't exist.
+- Recipe page: tags show as "vegetarian, dairy-free" instead of a Python
+  list; new Dietary adaptations, Variations and Source files sections.
+- Parser drops separator lines ("---") that the Recipe Book exports put
+  around ingredient and direction lists.
+- Ran it on the real folder: 771 consolidated recipes written to
+  `Recipes\JSONRecipes\consolidated`; `webapp.db` rebuilt with `--reset`
+  (backup: `data/webapp.db.bak-20261209`): 662 imported, 109 skipped
+  (75 in Backup/Testing/ToTry, 34 empty records with identical content).
+- Spot check: Almond Milk is one recipe merged from 10 files; Aloo Gobi and
+  Aloo Gobi 2 are separate as decided; Kitchiri still has 8 entries, waiting
+  in the review list.
+- New tests: `render_recipe_html_test.py`, `webapp_db_test.py`, nutrition on
+  consolidated records, separator lines. Coverage 68.8%; floor raised to 68.
+
+### 2026-12-09 (later) — Deduplication policy implemented; first counts
+
+New `recipe_dedup.py` implements the policy's safe workflow: parse source
+files read-only → candidate pairs → classify → report
+(`dedup_report.json`/`.md`) → optional consolidation into a **new, empty**
+folder (`--consolidated_dir`). Only exact duplicates and compatible richer
+copies are merged; every record keeps `sources` for all contributing files.
+- **Comparison** is on normalized words, not lines: PDF line wrapping, step
+  numbering (`1)`/`1.`), unit spellings (`TBSP`/`Tbsp`, `c`/`cups`), `½` vs
+  `1/2`, BOMs, soft hyphens, `---` separators and PDF page footers
+  (`… Page 17 of 47`) are ignored.
+- **Candidates:** same normalized title (`Title:`/`RECIPE:` prefixes
+  stripped; section labels like `Category: Soup` or `Main Preparation:`
+  don't count as titles), same filename (single-recipe files only), or —
+  for different titles — 3+ identical ingredient lines and ≥0.6 overlap.
+- **Richer copy** = has every ingredient line and every instruction word of
+  the other, in order, plus more — and instructions still ≥0.6 similar
+  (much more text usually means the next recipe ran into the block).
+  Added ingredients not marked optional go to a labeled `variations` entry
+  instead of the base list. If no single copy contains all the others,
+  the group goes to review.
+- **Materially different** needs evidence on both sides: both copies have a
+  real method (≥20 words), ingredient names overlap <0.5 of the smaller list
+  and methods differ, and fewer than 3 identical ingredient lines.
+  Otherwise → ambiguous (review).
+- **Dietary adaptation** only from explicit statements about the recipe
+  (`to make this nut-free`, `For egg-free substitute, …`,
+  `VEGETARIANS: Skip …`), never from an ingredient adjective
+  (`vegan gelatin`, `gluten-free flour`). Tags are added to `tags` and
+  explained in `adaptations`.
+- Schema: optional `sources`, `variations`, `adaptations`.
+  `recipe_ingest.py`: `parse_source_file()` / `is_source_candidate()`
+  extracted so both tools parse identically; module-level `config` default.
+- 30 new tests (`tests/recipe_dedup_test.py`), including a check that
+  source files are byte- and mtime-identical after a run. Coverage 57.6%,
+  floor raised 36 → 57.
+
+**First run on the real collection** (supported formats only: 434 files,
+15 unreadable, 1,231 recipe blocks, 266 with too little content to compare):
+196 exact-duplicate groups (540 extra copies — mostly `Recipe Book 3/4`
+`recipesExport*.txt` backups and `ArtofFlavor.pdf`/`ArtofFlavor2.pdf`),
+16 compatible richer pairs (all merged, none sent to review),
+0 dietary-adaptation pairs, 3 materially different same-name pairs (Granola),
+162 ambiguous pairs (23 almost identical) → 675 recipes after consolidation.
+
+**Title extraction fixed** (found reviewing the first report; all in
+`recipe_ingest.py`, with regression tests):
+- `read_odt()` read only paragraphs, so a title styled as a heading was
+  dropped and the description line became the title ("A frothy beverage…"
+  instead of "Almond Milk"). Now reads headings and paragraphs in order.
+- `Title:` / `RECIPE:` lines always start a new recipe and the label is
+  stripped from the stored title (`clean_title()`); byte-order marks are
+  stripped in `clean_lines()`. Before, a `Title:` line that wasn't fully
+  Title Case was swallowed by the previous recipe (a big source of
+  "next recipe bleeding in").
+- Never titles: lines with no letters (`---`, since `"---".title()` is
+  `"---"`), `Category:`/`Cuisine:` lines, lines ending in `:` ("Early
+  Preparation:"), `Page N` lines. A `---` no longer counts as an instruction.
+- Source/author lines above a labeled title join that recipe instead of
+  becoming a one-line recipe.
+- Remaining: `Raw\Sprouted Mung Salad.docx` yields only headers (text not in
+  paragraphs or tables, probably text boxes); `version.txt` (Scrivener) and
+  a web-page `.jpg` aren't recipes.
+
+**Counts after the title fixes** (1,397 blocks, 245 not comparable): 209
+exact groups (600 extra copies), 11 richer pairs (all merged), 0 dietary
+adaptation pairs, 32 materially different same-name pairs, 212 ambiguous
+(26 almost identical) → 786 recipes after consolidation. The materially
+different count rose from 3 because correctly titled recipes now get
+compared by name; those 32 have not been reviewed by hand yet.
+
+**Spelling variants and review decisions** (same day, after the first review):
+- New pair class `spelling_variant`: copies identical except for words where
+  exactly one side is a dictionary word (`pyspellchecker`, added to
+  requirements) are merged, keeping the correctly spelled copy. Real-word
+  swaps ("will"/"with") and typos on both sides stay in review. Merged
+  titles use the copy with the fewest misspelled words. On the real data:
+  2 pairs (tumeric → turmeric in Poha, lettuse → lettuce in Tacos). Policy
+  doc updated with a "Spelling variants" rule.
+- `clean_title()` also cuts an `.odt` date field glued to the name
+  ("Sprouted Mung Lentils2006-03-28T00:00:00Source: …").
+- Review decisions: `--decisions` (default `paths.dedup_decisions`,
+  `data/dedup_decisions.json`, gitignored) with keep / keep newest file /
+  ignore / keep separate / title and meal-type edits. Unmatched versions are
+  reported, never half-applied. `review_list.md` is now written by the tool
+  and leaves decided recipes out. First 13 decisions applied: 771 recipes
+  after consolidation, 76 left to review.
+- 83 tests pass; coverage 62.5%, floor raised to 62.
+
+**Known limits:** `.htm`/`.html`/`.rtf` (≈450 files) aren't read yet, so
+cross-format pairs involving them are not counted. Many ambiguous pairs come
+from parsing debris (next recipe bleeding into a block, template `.txt`
+files whose method lands in the ingredient list, two-column PDFs gluing
+ingredients together) — step 4 work. A few richer-copy `variations`
+contain that debris (`Category: Candy`, `Source: …`). 9 `.odt` files fail
+with `ExternalReferenceForbidden` (Manifest DTD), plus some PDFs.
+
+### 2026-12-09 — Local recipe file deduplication policy
+
+Added [`LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md`](LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)
+to define deduplication for local source files only; app and database
+deduplication are explicitly out of scope. The policy compares parsed recipes
+across formats, keeps exact duplicates as one local recipe with all source
+references, prefers compatible richer copies, records clear dietary
+substitutions as searchable adaptations (for example, an egg-free note makes
+the recipe searchable as egg-free), keeps materially different recipes
+separate, and sends ambiguous pairs for review. Original source files remain
+untouched.
+
+### 2026-12-07 (lint cleanup) — ruff and ty baselines burned down to zero
+
+All 34 `ruff check` errors and 3 `ty` errors fixed; `pre-commit run
+--all-files` passes all three hooks. 23 tests pass, coverage 36.86%.
+- **Star imports removed** (F403/F405): `recipe_ingest.py` now imports its
+  six names explicitly. `read_file_utils.py`'s `from ingredient_parsing
+  import *` was unused there — `recipe_ingest.py` had been getting
+  `parse_ingredient_line` through it indirectly; it now imports it from
+  `ingredient_parsing` directly.
+- **`webapp.py`** (B008): `conn=Depends(get_db)` replaced with FastAPI's
+  `Annotated` dependency form (`DbConn`). Both routes still resolve
+  `get_db` (checked via the app's route table; no live request — `httpx`
+  isn't installed).
+- **`render_recipe_html.py`**: module-level paths built as `Path` objects
+  (fixes the 3 ty errors; `render_all_recipes` already converted them, so
+  no runtime bug), unused `clean_text` removed, mid-file `Fraction` import
+  moved to the top. Its hard-coded local path is now marked with a TODO for
+  the env-var migration.
+- Smaller: `raise ... from e` in `config_utils.py`, `l` → `line`, three
+  long lines wrapped, plus ruff's 14 auto-fixes (import sorting, redundant
+  `open()` modes, unused `yaml` import, duplicate `Path` import,
+  `datetime.UTC`).
+
+**Web app checked in the browser:** loads and groups by meal type, but the
+list shows fake recipes such as "Directions", "Instructions", "Notes",
+"1½ cups cashews" and a bare URL. These are bad splits from the
+`split_into_recipes()` bug fixed earlier today; `data/webapp.db` was
+populated in August, before the fix. **To fix later:** re-run
+`recipe_ingest.py` on the real collection, then refresh the database with
+`import_recipes_to_db.py` (the old bad rows may need `--reset`, since a
+merge import never deletes rows).
+
+---
+
+### 2026-12-07 (standards) — Code standards, test layout, lint/format/type tooling
+
+**Standards written:** `docs/CODE_STANDARDS.md` (kept in this project for
+now, written to be copyable later) plus a short `CLAUDE.md` pointing to it.
+Covers: project-root venv, pytest + coverage ratchet toward 80%, tests in
+project-root `tests/` named `<module>_test.py`, ruff check / ruff format /
+ty, pre-commit trial, and no local paths (env vars + `.env.example`).
+
+**Applied:**
+- Tests moved `code/tests/test_recipe_parsing.py` → `tests/recipe_ingest_test.py`;
+  `conftest.py` `sys.path` workaround replaced by pytest's `pythonpath`.
+- `pyproject.toml` (new) holds pytest, coverage, ruff and ty settings.
+  `requirements-dev.txt` (new) holds dev tools; `pytest` moved out of
+  `code/requirements.txt`.
+- New project venv at `recipe_project/.venv` (the old `code/.venv` was
+  empty and unused). Needed so ty can resolve third-party imports — the
+  system Python's packages are in the per-user site-packages, which ty
+  doesn't search.
+- One-time `ruff format` of `code/` and `tests/` (12 files, formatting
+  only; all 23 tests pass after).
+- `.pre-commit-config.yaml` at the git repo root (ruff check, ruff format
+  --check, ty; Python files under `recipe_project/` only). **Not yet
+  activated** — the user runs `pre-commit install` when ready.
+
+**Baselines** (to burn down, not fixed in this change):
+- Coverage 36.98% → `fail_under = 36`.
+- `ruff check`: 34 errors, 19 of them in `recipe_ingest.py` (mostly
+  `from x import *` usage, F403/F405) — 13 auto-fixable.
+- `ty check`: 3 errors, all in `render_recipe_html.py` (string passed
+  where `Path` expected, next to its hard-coded local path).
+
+**Still to do:** env-var migration of the local paths; burn down the
+ruff/ty baselines; move `input_files/FormatTests` into `tests/fixtures/`;
+CI; decide whether to keep the pre-commit hook.
+
+---
+
+### 2026-12-07 — Recipe-splitting bug fixed, servings parsed, first test suite
+
+**Bug fixed — section header mistaken for a recipe title** (open since
+2026-08-22). `split_into_recipes()` in `recipe_ingest.py` treated
+"Instructions" (short, Title Case) as the start of a new recipe once the
+block mentioned "ingredients", so the real recipe lost its instructions and
+a spurious `instructions-<hash>.json` was created. Fix:
+- `looks_like_title()` now rejects section headers (via the existing
+  `detect_section_headers()`), servings lines, lines ending in `.`, and
+  labels starting with `notes`/`yield`/`makes`.
+- A split now requires the current block to have reached its
+  instructions section (header **plus** at least one instruction line),
+  not merely to mention "ingredients". Stops a Title-Case ingredient line
+  ("Salt And Pepper") or a one-word instruction ("Roast") from cutting a
+  recipe in half.
+- Known remaining limitation: a Title-Case instruction line placed right
+  before the next recipe's title (e.g. "Serve Hot") is still
+  indistinguishable from a title by text alone.
+
+**Servings now parsed** (was hardcoded `None`). New `parse_servings()`:
+`Serves 4`, `Servings: 6`, `Makes 8 servings`, `Yield: 4 servings`,
+`4 servings`; ranges (`Serves 4-6`) take the lower number (conservative
+for per-serving nutrition). `Makes 12 cookies` deliberately stays `None`
+(ambiguous). `parse_recipe_block()` uses the first servings line and keeps
+it out of ingredients/instructions; `calculate_nutrition.py` already reads
+`recipe["servings"]`, so per-serving numbers and `"high"` confidence
+become reachable. Note: `servings` is part of `content_hash`, so the next
+re-ingest will report affected recipes as `Updated` — expected.
+
+**First test suite** — `code/tests/test_recipe_parsing.py` (+
+`conftest.py` for imports), `pytest` added to `requirements.txt`. 23 tests:
+servings cases, split regressions (including the original bug), servings
+in `parse_recipe_block()`, and an end-to-end ingest of
+`input_files/FormatTests/` into a temp dir (asserts exactly 2 recipes, both
+with ingredients + instructions, both schema-valid). All pass.
+
+**Verified also** by running the CLI ingest on `FormatTests` into a scratch
+dir: Test Lentil Soup now keeps its instructions, no `instructions-*.json`
+produced. Fixtures contain no "Serves" line, so their `servings` stays
+`None`.
+
+**Not done:** re-ingest of the real collection in `${RECIPE_DIR}` (rewrites
+JSON collection-wide; left for the user to run deliberately — it also
+resolves the historical-duplicates gap from the 2026-08-22 web app entry).
+
+---
+
+### 2026-10-04 — Phase 1 (standardize file formats) closed out: verified existing readers, added and verified OCR
+
+**Scope correction.** `Project_Plan.md`'s Phase 1 "preserve originals in
+`input_files/originals/`" was re-examined against what it would actually
+require. Ingest is already confirmed read-only against every source file
+type (no `os.remove`/`shutil.move`/`rename` anywhere in the codebase —
+established in the 2026-08-22 Bug #2 entry), so a source text document is
+never at risk just by being ingested; duplicating it into an `originals/`
+folder would add nothing. The real need turned out to be different: saving
+a **dish photo** (a picture of the finished food) when one accompanies a
+recipe, since OCR/text-extraction is inherently lossy for that kind of
+content. That's a distinct feature (recognizing a photo vs. a text source,
+extracting embedded images from documents, resizing for display, S3 backup
+of the original) with its own design — **explicitly deferred to a later
+phase**, not attempted here. This session's scope stayed on recipe
+*instructions*: verifying the untested text readers, and adding OCR only
+for the case where the recipe text itself arrives as a photographed/
+scanned image.
+
+**Verified `.docx`, `.odt`, `.pdf` against real files** (read-only, direct
+calls to `read_docx`/`read_odt`/`read_pdf` — no JSON written, nothing in
+the configured local recipe folder modified):
+- `read_pdf` against `Downloads\Chickpea Pancakes with Mushroom Sauce.pdf`
+  — title, ingredients, and numbered instructions all extracted cleanly.
+- `read_odt` against `Chickpea Crepes with Vegetables.odt` — extracted
+  correctly including bullet points and unicode (`¾`, `½`, `↑`, `↓`).
+- `read_docx` against `Chutneys\Basil Walnut Pesto.docx` — extracted
+  correctly.
+
+All three were already implemented and dispatched from `read_file()`
+before this session (not new code) — they just had zero test coverage
+before now.
+
+**Added OCR for photographed recipe-text images** (new):
+- New `read_image()` in `recipe_ingest.py`, using `pytesseract` (listed in
+  `requirements.txt` but previously never imported/used anywhere) +
+  Pillow (now an explicit `requirements.txt` dependency; was already
+  installed transitively). Wired into `read_file()` for `.png`/`.jpg`/
+  `.jpeg`, same role as the other readers — the image IS the text source
+  (e.g. a photographed recipe card), not a dish photo.
+- Optional `paths.tesseract` config key (mirrors the existing
+  `paths.libreoffice` pattern) to point at the Tesseract binary if it
+  isn't on `PATH`.
+- `SUPPORTED_EXTENSIONS` was hardcoded in `recipe_ingest.py` and silently
+  ignored `config.yaml`'s `processing.supported_extensions` key (dead
+  config since the file was first written). Fixed: `config.yaml` now
+  includes the image extensions, and `process_recipe_dir()` takes a
+  `supported_extensions` param that `__main__` populates from config
+  (falling back to a `DEFAULT_SUPPORTED_EXTENSIONS` constant if the key is
+  missing), so the config key is live going forward.
+- **Live-verified** after the user installed the Tesseract OCR engine
+  (UB-Mannheim Windows build) at the default
+  `C:\Program Files\Tesseract-OCR\tesseract.exe` (not added to `PATH`, so
+  `config.yaml`'s new `paths.tesseract` key now points at it directly —
+  same pattern as `paths.libreoffice`). Ran `read_image()` read-only
+  against a real photographed recipe page from the collection,
+  `Nutrarian Recipes\DaalRecipePage1.jpg`: OCR correctly extracted the
+  bulk of the recipe text (ingredient/instruction content all
+  recognizable). As expected for a real photographed page, output has
+  some character-level noise (e.g. "jemon" for "lemon") and a little
+  column-order mixing from the source's two-column layout — a quality
+  characteristic of OCR on real photos, not a bug in `read_image()` or
+  its dispatch.
+
+**Added committed test fixtures** under new `input_files/FormatTests/`:
+`Test Lentil Soup.docx` and `.pdf` (the `.pdf` generated by converting the
+`.docx` via the same LibreOffice headless `--convert-to pdf` call the
+project already uses for `.doc`→text, rather than adding a new
+PDF-writing dependency just for a test file), and `Test Roasted
+Carrots.odt`. Ran the full `recipe_ingest.py` pipeline against this
+folder (scratch output dir, not the real `json_recipe_dir`, deleted
+after) end to end: both real recipes parsed correctly (ingredients,
+tags, nutrition all populated) and passed `schema_validator`.
+
+**Pre-existing bug reconfirmed, not fixed (out of scope here):** the
+2026-08-22 "Instructions" mis-detected-as-title bug (see that entry)
+reproduced identically on every fixture run here — e.g. "Test Lentil
+Soup" lost its own `instructions` (cut short at the "Instructions"
+header) and spawned a spurious `instructions-<hash>.json` pseudo-recipe.
+Confirms the bug lives purely in `split_into_recipes()`'s text heuristic,
+downstream of `read_file()` — it reproduces identically regardless of
+which reader produced the text, so it's unrelated to file-format
+handling and doesn't block Phase 1.
+
+**Open gaps:**
+- Dish-photo recognition/extraction/storage — deferred to a later phase,
+  not scheduled yet.
+- The pre-existing `split_into_recipes()` title-detection bug (still
+  unfixed, still tracked from 2026-08-22).
+
+---
+
+### 2026-08-22
+
+**Reviewed:** ingredient normalization step, ahead of building real nutrition
+calculation on top of it.
+
+**Bug #1 — synonym lookup unreachable for identity-changing prep words**
+- **File:** `ingredient_parsing.py`, `normalize_ingredient_name()`
+- **Problem:** All preparation words (`chopped`, `minced`, `diced`, `sliced`,
+  `dehydrated`, `dried`, `fresh`, `ground`) were stripped into `notes`
+  *before* the ingredient-name synonym table was checked. But synonym keys
+  like `"dehydrated apples"` / `"dried apples"` → `"dried apple"` include
+  those exact words, so they could never match. `"chopped dehydrated
+  apples"` silently normalized to plain `"apple"`, losing the
+  dried/dehydrated distinction — which matters for nutrition lookup, since
+  dried fruit has very different nutrition per cup than fresh.
+- **Fix:** Split `PREPARATION_WORDS` into `COSMETIC_PREP_WORDS` (never part
+  of a food's identity — always safe to strip first) and
+  `IDENTITY_PREP_WORDS` (can change which food it is — stay eligible for a
+  synonym match before stripping). Synonym lookup now tries progressively
+  more-stripped candidate forms before falling back to plain
+  singularization.
+- **Verified:** Ran `normalize_ingredient_name()` directly against 8 cases —
+  the original bug case, the same case without the cosmetic word, plain
+  synonym cases, plain singularization, and a no-synonym prep-word case.
+  All matched expected output, including previously-working cases (no
+  regressions). See commit for the exact cases.
+
+**Bug #2 — `--recipe_dir`/`--json_recipe_dir` CLI flags silently ignored**
+- **File:** `recipe_ingest.py`, `__main__` block
+- **Problem:** The argparse setup for `--recipe_dir`/`--json_recipe_dir`
+  overrides was entirely commented out. The script always read paths from
+  `config.yaml` regardless of CLI flags passed — but the README documents
+  those flags as the way to point ingest at a given directory.
+- **Impact:** While re-verifying Bug #1's fix, running the documented
+  command (`recipe_ingest.py --recipe_dir ../input_files --json_recipe_dir
+  ../json_files`) actually ran against `config.yaml`'s paths instead —
+  which pointed at the local recipe collection (`${RECIPE_DIR}`). This
+  produced a real (unintended) ingest run over that entire collection,
+  writing new JSON files to `${JSON_RECIPE_DIR}/processed_files/`, outside
+  the repo. Confirmed no data loss: there is no `os.remove`/`shutil.move`/
+  `rename` anywhere in the codebase, so the run was read-only against
+  source `.doc` files and only added new output files. User reviewed and
+  chose to keep that output rather than delete it.
+- **Fix:** Restored the argparse block (`--config`, `--recipe_dir`,
+  `--json_recipe_dir`), applying overrides on top of the loaded config, so
+  the documented CLI usage now works as described in `README.md`.
+- **Verified:** Re-ran the same command; printed `Recipe Dir` / `JSON
+  Recipe Dir` now correctly show the repo's `input_files`/`json_files`
+  paths, and output landed there.
+
+**Also regenerated:** the repo's one sample recipe JSON
+(`amaranth-granola`), which had gone stale (predated both the dietary-tag
+wiring and today's normalization fix — its old copy had `tags: []` and the
+un-fixed `"dried apple"` normalization). Deleted the stale duplicate;
+confirmed the fresh copy has `"normalized_name": "dried apple"`, `"notes":
+"chopped"`, and populated tags (`vegetarian`, `dairy-free`, `gluten-free`).
+Note: `json_files/` is gitignored, so none of this touched tracked files.
+
+**Open gaps noted, not yet fixed:**
+- `calculate_nutrition.py` is a non-functional stub (undefined variables,
+  no function wrapper, 3-entry hardcoded unit table) — real nutrition
+  calculation against `nutritional_dbs/FoodData_Central_csv_*/` is the next
+  planned piece of work. **Resolved 2026-08-22, see below.**
+- `UNIT_MAP` in `ingredient_parsing.py` covers only ~12 unit spellings
+  (cup/tbsp/tsp/lb/oz families). No metric units (`g`, `ml`, `kg`, `l`) or
+  count-ish units (`clove`, `pinch`, `can`, `package`). Anything outside
+  that set parses with `unit: None`, which will block gram-conversion in
+  nutrition calc.
+- Duplicate/versioning handling (plan Phase 2: "if a recipe already exists,
+  increment a `version` field...") is not implemented — re-ingesting the
+  same source file mints a fresh ID rather than recognizing it as the same
+  recipe, so repeated runs accumulate duplicates instead of updating in
+  place. Observed directly when regenerating the amaranth-granola sample.
+  **Resolved 2026-08-22, see below.**
+
+---
+
+### 2026-08-22 (later) — Duplicate/versioning design + implementation
+
+**Design discussion.** Before building anything, worked out what "duplicate"
+should actually mean, using three cases the user described:
+
+1. Two recipes that are exactly the same → should collapse to **one** JSON.
+2. The original recipe gets edited/updated → only the **updated** version
+   should be kept (not both).
+3. The original is deliberately forked (e.g. a dairy-free copy made
+   alongside the original) → **both** should be kept as separate recipes.
+
+This maps onto two independent identity signals, checked in order:
+- **Same source file path + same title, content differs** → an edit of the
+  original. Update the existing JSON in place (same id), don't keep the old
+  version (case 2).
+- **Different source file path, but identical parsed content** (a
+  `content_hash` over title/servings/time/ingredients/instructions, not raw
+  file bytes or file hash — so OCR/whitespace noise doesn't count as a
+  change) → the same recipe under a different path: either an exact
+  duplicate or a moved/reorganized file. Collapse to one JSON either way
+  (case 1).
+- **Neither matches** → a genuinely new/different recipe (case 3, e.g. the
+  dairy-free fork — different ingredients means a different content_hash,
+  different source path means no path match either). Gets its own id, both
+  kept.
+
+Two open questions were resolved with the user before implementing:
+- **Should an in-place update keep any trace of the old version?** →
+  **No — full overwrite**, matching what the user described ("I only want
+  to keep the JSON for the updated version"). No `_v2.json` files, no
+  embedded version history.
+- **If a file's content is unchanged but it moved to a new folder, should
+  that update the existing recipe's path (still one JSON) or count as a new
+  recipe?** → **Update the existing recipe's path**, so reorganizing
+  `input_files/` doesn't spawn duplicate JSONs that need manual cleanup.
+
+**Implementation** (`recipe_ingest.py`, `recipe_schema.json`):
+- `compute_content_hash(recipe)` — sha256 over a canonical JSON blob of the
+  parsed fields (title, servings, time, ingredients'
+  normalized_name/quantity/unit/notes, instructions). Stored as a new
+  required `content_hash` field on every recipe (schema updated to match).
+- `load_existing_index(json_recipe_dir)` — scans previously-ingested JSONs
+  once per run into two lookup dicts: `by_source` keyed on
+  `(resolved_source_path, title)`, `by_hash` keyed on `content_hash`.
+  Recipes ingested before this change (no stored `content_hash`) are hashed
+  on the fly so they still participate in dedup without needing to be
+  touched first.
+- `resolve_recipe_identity(...)` — checks `by_source` first (edit-in-place),
+  then `by_hash` (duplicate/move — relocates the JSON's meal-category folder
+  too if that changed), then falls back to a fresh id (new recipe). Returns
+  one of `unchanged` (skip, no write), `updated`, `moved`, or `new`.
+- `source.file_path` is now stored as a **resolved absolute path** (was
+  whatever relative/absolute form was passed on the CLI) so path-based
+  identity is stable regardless of the working directory ingest is run
+  from. This also means the first re-ingest after this change will treat
+  every existing recipe's old relative path as "moved" to its new absolute
+  form (harmless — content_hash still matches, so it updates in place
+  rather than duplicating).
+
+**Verified** with a throwaway scratch recipe (outside the repo, `.txt`
+fixtures — no real recipe files touched) across all four scenarios:
+
+| Scenario | Result |
+|---|---|
+| Re-run, nothing changed | `Unchanged, skipping` — no write |
+| Same file, content edited | `Updated` — same id, overwritten in place |
+| File moved to a different meal-category folder | `Deduplicated` — same id, JSON relocated, old copy removed |
+| New file, different title/content (fork) | `Created` — new id, both recipes kept |
+
+Also ran the two produced JSONs through `schema_validator.validate_recipe`
+— no errors.
+
+**New bug noticed, not yet fixed:** `split_into_recipes()`'s title-detection
+heuristic mistakes a section-header line (e.g. `"Instructions"`) for the
+start of a new recipe once the current block already contains an
+"ingredients" keyword, producing a spurious extra pseudo-recipe (e.g. an
+`instructions-<hash>.json` with just the leftover instruction lines as its
+"title" block). Seen consistently in every test run above. Pre-existing,
+unrelated to today's work — flagging for a future session.
+
+---
+
+### 2026-08-22 (even later) — Nutrition calculation implemented
+
+**Data source.** The FDC dump (`nutritional_dbs/FoodData_Central_csv_2025-12-18/`)
+has several food datasets; used **SR Legacy + Foundation Foods** only
+(~8,160 items total) — the generic, unbranded USDA reference foods, as
+opposed to Branded Food Products (thousands of specific commercial SKUs,
+wrong granularity for matching a recipe ingredient like "peanut butter").
+`food.csv` (218MB) and `food_nutrient.csv` (1.7GB, ~27M rows covering every
+FDC food) are streamed once and filtered down to just those ~8,160 items'
+descriptions, categories, and the 7 nutrients this project's schema tracks
+(calories, carbs, fiber, sugar alcohols, protein, fat, saturated fat --
+mapped via their FDC nutrient ids). Portion data (`food_portion.csv`) is
+kept per-food for converting cup/tbsp/tsp to grams using that specific
+food's recorded density, not a generic guess. Result is cached to
+`nutritional_dbs/nutrition_index.json` (~46s to build, instant to reload)
+so normal ingest runs don't re-stream gigabytes of CSV every time.
+
+**Matching: fuzzy scoring was tried first and rejected.** The initial
+version used `rapidfuzz.process.extractOne` (a pre-existing project
+dependency) to rank all ~8,160 descriptions by similarity to an
+ingredient's `normalized_name`. Tested against the one real sample recipe
+and it was **confidently wrong**: "peanut butter" best-matched "Candies,
+honey-combed, with peanut butter" over the plain "Peanut butter, smooth
+style, without salt"; "vanilla" matched "Ice creams, vanilla, light";
+"raisin" matched a granola bar. A similarity score doesn't know "candy"
+disqualifies a food as a match for "peanut butter" -- it just sees shared
+characters/words. Rather than tune a threshold on a scoring method that
+had already demonstrated it can rank the wrong food first, replaced it
+entirely with **exact token containment**: a candidate only qualifies if
+*every* word of the ingredient name is literally present in its
+description (e.g. `{"peanut","butter"} ⊆` the candidate's words) -- no
+partial credit. Among qualifying candidates: a plain-ingredient
+`food_category` (Spices and Herbs, Fruits, Nut and Seed Products, ...)
+beats a composite/prepared-dish category (Baked Products, Sweets, Snacks,
+Fast Foods, ...) regardless of word count -- added after "cinnamon" first
+matched "Bread, cinnamon" (2 words, Baked Products) over "Spices, cinnamon,
+ground" (3 words, Spices and Herbs) on a pure fewest-words tiebreak. Within
+the same category tier, fewest words wins (USDA names are "Food,
+qualifier, qualifier, ..." so fewer words usually means a plainer/less
+processed match, e.g. "Peanut butter, creamy" over "..., chunk style,
+without salt"). `rapidfuzz` is no longer used by this file.
+
+**Unit conversion:** weight units (`oz`, `lb`) convert directly (no
+ambiguity). Volume units (`cup`, `tbsp`, `tsp`) use the matched food's own
+FDC portion weight when available; when it isn't, fall back to a generic
+water-density volume estimate (explicitly wrong for e.g. flour or honey)
+and that always caps the recipe's `confidence` at `"low"`.
+
+**Honesty over completeness:** an ingredient with no confident match, or
+no parsable quantity/unit, contributes nothing and is listed in a new
+`unmatched_ingredients` field (schema updated to require it on every
+non-null `nutrition` object) rather than being guessed at -- directly
+implements Project_Plan.md Phase 3's "Flag any missing ingredient matches
+for manual review." `servings` is also usually `null` right now (nothing
+in the pipeline parses a "Serves 4" line yet -- separate, not-yet-tracked
+gap), so `per_serving` currently often means "per whole recipe" when that's
+the case; `confidence` reflects this (`"high"` requires known servings,
+every ingredient matched, and no generic-density fallback used;
+`"medium"`/`"low"` otherwise).
+
+**Wired into `recipe_ingest.py`:** `config.yaml` gets two new keys,
+`paths.nutritional_db_dir` and `paths.nutrition_index_cache`. The index
+loads once per ingest run (or builds+caches it if missing); if the FDC dir
+isn't configured or doesn't exist, ingest still runs with
+`nutrition: null` on every recipe rather than failing, same as before this
+feature existed.
+
+**Verified:**
+- Rebuilt the index from the real FDC CSVs (46s, 8,157 foods) and ran the
+  full pipeline against the repo's one real sample recipe
+  (`amaranth-granola`) end to end: 6 of 7 ingredients matched sensibly
+  (peanut butter, agave syrup, raisin, dried apple, cinnamon, vanilla);
+  "puffed amaranth" correctly stayed unmatched (SR Legacy/Foundation has
+  amaranth grain and amaranth flour, but no puffed variant -- not guessing
+  a stand-in for something whose bulk density would be very different).
+  Passed `schema_validator.validate_recipe`.
+- Spot-checked matching against the configured local recipe collection
+  (`${JSON_RECIPE_DIR}/processed_files/`, read-only, nothing written) across
+  a random sample of 50 clean-looking
+  ingredient names out of 1,532 distinct ones: 20 matched, all sensible
+  (mustard seed, butternut squash, oregano, baking powder, tahini,
+  vegetable oil, chili powder, garlic, tofu, ...). Most of the 30 misses
+  had leftover parsing debris in `normalized_name` (stray prep words,
+  fragments like `"c raisins,"` or `"of pure maple syrup"`, one literal
+  `"optional"`) rather than being real matching failures -- a pre-existing
+  ingredient-parsing gap, not something today's work should paper over by
+  guessing.
+- Confirmed dedup interaction: re-running ingest against the repo's sample
+  correctly reported `Deduplicated` once (the stored `source.file_path`
+  was still in its pre-migration relative form from before the duplicate-
+  handling work) and `Unchanged, skipping` on the run after that, with
+  `nutrition` populated both times.
+
+**Open gaps noted, not yet fixed:**
+- Single-word, genuinely ambiguous ingredient names can still land on a
+  debatable match (`"pepper"` → "Pepper, banana, raw"; `"cranberry"` →
+  "Cranberry juice, unsweetened") since nothing in a bare word disambiguates
+  fresh/whole vs. juiced vs. variety. Not wrong data, just not necessarily
+  what the recipe meant.
+- `servings` is essentially never populated (nothing parses a "Serves N" /
+  "Makes N servings" line from the source document yet), which is why most
+  recipes will show `confidence: "low"` even with clean matches -- worth a
+  small parser addition before leaning on `per_serving` numbers.
+- No batch report exists yet for reviewing `unmatched_ingredients` across
+  a whole collection at once -- currently only visible recipe-by-recipe.
+
+---
+
+### 2026-08-22 (web app) — Local FastAPI + SQLite MVP, canonical storage decided
+
+**Built** Implementation Order step 2 from `docs/recipe_app_aws_hosting_plan.md`:
+`webapp.py` (FastAPI, two read-only routes -- recipe list grouped by meal
+type, recipe detail -- reusing the existing `recipe_html_template.html`
+and `render_recipe_html.py` helpers rather than duplicating them),
+`webapp_db.py` (SQLite layer), `recipe_list_template.html` (new).
+`config.yaml` gets `paths.webapp_db`; `requirements.txt` gets
+`fastapi`/`uvicorn`; `.gitignore` gets `data/` (where the local `.db`
+file lives). Note for running it: the plain `uvicorn` command may not be
+on PATH depending on install method -- use `python -m uvicorn webapp:app
+--reload`.
+
+**Bug: recipes displayed twice (or more).** Root cause: the real
+collection has literal duplicate JSON files predating this project's
+dedup work (e.g. 4 separate `amaranth-granola-*.json` files). Content-hash
+dedup at import time collapses byte-identical duplicates, but these
+weren't identical -- two were parsed with the `ingredient_parsing.py` bug
+fixed earlier this session (`normalized_name: "apple"`) and two after
+(`"dried apple"`), so they're 4 genuinely different historical parses of
+the same source recipe, not something a content hash can or should
+silently merge. The real fix is re-running `recipe_ingest.py` itself
+against the real source documents so `resolve_recipe_identity()`
+(same source path + title → update in place) collapses each source file
+back down to one current JSON -- not yet done, flagged to the user rather
+than run unilaterally (it would rewrite JSON across the whole real
+collection). What *was* fixed here: `EXCLUDED_MEAL_TYPES = {"Backup",
+"Testing", "Totry"}` (scratch/staging folders, not real meal categories)
+and hash-based dedup for the byte-identical case, cutting the real
+collection from 5,089 rows down to 612 on import.
+
+**Architecture correction: canonical storage.** Original build (this
+session, hours earlier) had `webapp.py` re-import and fully
+`DELETE`-then-rebuild the recipes table on every server startup, treating
+SQLite as a disposable cache of JSON -- matching what
+`recipe_app_aws_hosting_plan.md` said at the time ("JSON is the
+authoritative recipe record"). User caught two problems with this: (1)
+"adding recipes" and "running the web app" should be separate operations,
+not fused into one startup step, and (2) once the database is meant to be
+the real store (ownership, sharing, edits -- all upcoming features --
+would only ever live in SQLite), rebuilding it from JSON on every run
+would silently discard that state. Resolved by flipping the documented
+architecture: **SQLite is canonical once a recipe is imported; JSON is
+only the ingest pipeline's input/output format**, not something re-read
+as ground truth afterward. Updated `docs/recipe_app_aws_hosting_plan.md`'s
+"Canonical Recipe Storage" and "Backups" sections to say this explicitly
+(the old text called the periodic JSON export "canonical," which now
+directly contradicted the decision). Implementation follows:
+- `import_recipes_to_db.py` — a new **standalone** script (not called by
+  `webapp.py`), explicitly framed in its own docstring as a *dev/test
+  population tool*, not the future "add recipes" feature (Implementation
+  Order step 4's upload endpoint will have its own, separately-built merge
+  logic -- don't extend this script into that).
+- `webapp_db.import_json_recipes()` changed from delete-and-rebuild to an
+  insert-or-update merge (`ON CONFLICT(id) DO UPDATE`), matched by the
+  recipe's own id; it never deletes a row.
+- Wiping the database is now only possible via an explicit, separate
+  `--reset` flag on `import_recipes_to_db.py` (`webapp_db.reset_db()`),
+  never automatic. Per the user: documentation-as-the-record is enough
+  here, no standing assistant-memory entry needed for this rule -- it's
+  the project's own spec, not personal Claude behavior to remember
+  independently of the code.
+
+**Verified:** re-ran `import_recipes_to_db.py` (no `--reset`) against a
+database that already had 612 rows from the old destructive-rebuild
+logic -- reported `Inserted 0, updated 612, skipped 4477`, confirming the
+merge path doesn't touch already-current rows or lose data. Did not
+invoke `--reset` against real data during this session -- confirmed via
+`--help` output only, left for the user to run deliberately.
+
+**Open gaps noted, not yet fixed:**
+- The 4x historical-duplicate problem (amaranth-granola and presumably
+  others) needs a real re-run of `recipe_ingest.py` against `${RECIPE_DIR}`
+  to actually resolve -- flagged to user, not yet scheduled.
+- `import_json_recipes()`'s update path currently overwrites all
+  recipe-content columns unconditionally on every id match. That's fine
+  today (nothing else writes to a recipe row), but once editing/ownership
+  exist, a reimport must not clobber a user's in-app edits just because
+  the ingest pipeline reprocessed the same source file -- needs real
+  conflict handling before that feature lands, not before.
