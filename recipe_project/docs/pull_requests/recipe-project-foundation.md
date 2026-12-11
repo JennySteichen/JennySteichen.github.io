@@ -1,8 +1,7 @@
 # Draft pull request: Recipe project foundation
 
 **Target branch:** `master`  
-**Status:** Draft description; update the test results after the final PR
-branch is prepared.
+**Status:** Ready to open; the automated route smoke test passes.
 
 ## Summary
 
@@ -40,16 +39,18 @@ planning values until the nutrition-quality work is completed.
 
 Latest local checks on the feature branch:
 
-- `.venv\Scripts\python -m pytest` — 151 passed; 73.66% coverage (70% floor).
+- `.venv\Scripts\python -m pytest` — 152 passed; 76.38% coverage (75% floor).
 - `.venv\Scripts\python -m ruff check code tests` — passed.
 - `.venv\Scripts\python -m ruff format --check code tests` — passed.
 - `.venv\Scripts\python -m ty check` — passed.
 
 The test suite does not yet directly exercise `calculate_nutrition.py` (11%
-module coverage) or the FastAPI routes (`webapp.py`, 0% module coverage).
-These components are early-stage: the nutrition calculator has known
-accuracy limitations, and the web app is a local read-only skeleton with no
-authentication. These limitations are explicit and are not represented as
+module coverage). The FastAPI route smoke test covers 100% of `webapp.py` and
+uses TestClient with a disposable SQLite database to check the root redirect,
+recipe list, recipe detail, and unknown-recipe `404`. This exercises the app
+in-process; it does not check browser layout or a live Uvicorn listener. The
+nutrition calculator has known accuracy limitations, and the web app remains
+a local read-only skeleton with no authentication; neither is represented as
 production-ready behavior. Runtime messages use standard-library logging to
 the console and a rotating local file at `data/logs/recipe_project.log`; this
 directory is gitignored, and the configured severity comes from
@@ -63,8 +64,8 @@ Add local recipe processing and read-only browsing foundation
 
 - Test setup from a clean clone using only the tracked example configuration
   and disposable recipe/database fixtures.
-- Manually verify recipe list, recipe detail, and unknown-recipe `404`
-  behavior while bound to localhost.
+- Optionally verify the pages in a browser with Uvicorn bound to localhost;
+  automated route behavior is covered by `tests/webapp_routes_test.py`.
 - Add CI to run pytest, Ruff check/format, and `ty` on future PRs.
 
 ## Suggested GitHub PR description
@@ -80,7 +81,7 @@ is blocked until authentication and authorization are implemented.
 - [x] Ruff Check passes.
 - [x] Ruff Formatting check passes.
 - [x] `ty` check passes.
-- [x] Test coverage is above 70%.
+- [x] Test coverage is above 75%.
 - [x] Documentation represents the current code and its release boundary.
 - [x] No real recipe collection files or credentials are included in the PR.
 - [x] The unauthenticated app is explicitly local-only; public deployment is
@@ -89,13 +90,14 @@ is blocked until authentication and authorization are implemented.
   placeholders instead of personal paths.
 - [x] Personal paths are scrubbed from all commits reachable from the local
   feature branch.
-- [ ] Rewritten history is force-pushed to update
+- [x] Rewritten history is force-pushed to update
   `origin/feat/recipe_project`.
-- [ ] Keep `backup/master-before-portfolio-update` local only or scrub it
-  separately; it still reaches the original path-bearing commit.
+- [x] `backup/master-before-portfolio-update` remains local-only; it still
+  reaches the original path-bearing commit but is not published.
 - [x] Runtime messages use logging instead of `print()` and are written to
   the console and an ignored rotating log file.
-- [ ] The feature branch includes the latest `master` and checks are rerun.
-- [ ] Manually smoke-test local recipe-list and recipe-detail pages using a
-  disposable database.
+- [x] The feature branch includes the latest `master` and checks are rerun
+  (0 commits behind `origin/master`).
+- [x] Automated route smoke test checks root redirect, recipe list, recipe
+  detail, and unknown-recipe `404` using a disposable SQLite database.
 - [x] `git diff --check` passes.

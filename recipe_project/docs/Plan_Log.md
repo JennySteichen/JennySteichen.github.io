@@ -19,7 +19,7 @@ _Last updated: 2026-12-09_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 73.66% (floor 70%, target 80%), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 76.38% (floor 75%, target 80%), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -145,16 +145,19 @@ boundaries are in
 [`pull_requests/recipe-project-foundation.md`](pull_requests/recipe-project-foundation.md).
 The PR must not include local `code/config.yaml`; use the tracked
 `code/config.example.yaml` and ignored `.env` for machine-specific recipe
-paths. Personal paths have been scrubbed from the local feature branch
-history; the remote branch still needs a reviewed force-push. Personal paths
+paths. Personal paths have been scrubbed from the feature history and the
+rewritten branch has been force-pushed to origin; the backup branch remains
+local-only. Personal paths
 in this log use `${RECIPE_DIR}` and
 `${JSON_RECIPE_DIR}` placeholders. The current FastAPI interface is
 unauthenticated and local-only; the AWS plan requires authentication before
 public deployment. Nutrition output is preliminary and not ready for menu
 planning. Runtime messages now use standard-library logging to the console
 and an ignored rotating file at `data/logs/recipe_project.log`; the level
-comes from `logging.level` in the config. Verified with 151 passing tests,
-73.66% coverage, and clean Ruff and `ty` checks.
+comes from `logging.level` in the config. Added a repeatable TestClient route
+smoke test for the root redirect, recipe list/detail, and unknown-recipe
+`404`, all against a disposable SQLite database. Verified with 152 passing
+tests, 76.38% coverage, and clean Ruff and `ty` checks.
 
 ### 2026-12-09 (night) — Recipe list review: sections, titles, parsing
 

@@ -41,7 +41,7 @@ python -m venv .venv
 - **Regression tests:** every bug fix comes with a test that would have caught it. ✅
 - **Coverage:** target **80% overall**. Enforced as a ratchet: `fail_under` in `pyproject.toml`
   is set to the current baseline, raised whenever coverage goes up, and never lowered. 🟡
-  (recipe_project baseline: 70%.)
+  (recipe_project baseline: 75%.)
 
 Run: `python -m pytest` from the project root (coverage report included).
 

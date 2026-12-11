@@ -34,9 +34,9 @@ import sqlite3
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
@@ -45,33 +45,19 @@ from config_utils import load_config
 from logging_utils import configure_logging
 from render_recipe_html import build_instruction_blocks, format_quantity
 
-CONFIG_PATH = "config.yaml"
+CONFIG_PATH = Path(__file__).resolve().with_name("config.yaml")
+TEMPLATE_DIR = Path(__file__).resolve().parent
 
-config = load_config(CONFIG_PATH)
-DB_PATH = Path(config["paths"].get("webapp_db", "../data/webapp.db"))
-
-
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
-    # Only ensures the schema exists so a brand-new database file is
-    # queryable instead of erroring -- does NOT import/refresh recipe
-    # data. That's a separate, explicit step: python import_recipes_to_db.py
-    conn = webapp_db.init_db(DB_PATH)
-    conn.close()
-    yield
-
-
-app = FastAPI(title="Family Recipes", lifespan=lifespan)
-
-templates = Jinja2Templates(directory=".")
+templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity
 
+router = APIRouter()
 
-def get_db():
+
+def get_db(request: Request):
     """Per-request SQLite connection (sqlite3 connections aren't safe to
     share across the threadpool FastAPI runs sync routes in)."""
-    conn = webapp_db.connect(DB_PATH)
+    conn = webapp_db.connect(request.app.state.db_path)
     try:
         yield conn
     finally:
@@ -82,12 +68,12 @@ def get_db():
 DbConn = Annotated[sqlite3.Connection, Depends(get_db)]
 
 
-@app.get("/")
+@router.get("/")
 def home():
     return RedirectResponse(url="/recipes")
 
 
-@app.get("/recipes", response_class=HTMLResponse)
+@router.get("/recipes", response_class=HTMLResponse)
 def recipe_list(request: Request, conn: DbConn):
     grouped = defaultdict(list)
     for row in webapp_db.list_recipes(conn):
@@ -100,7 +86,7 @@ def recipe_list(request: Request, conn: DbConn):
     )
 
 
-@app.get("/recipes/{recipe_id}", response_class=HTMLResponse)
+@router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(request: Request, recipe_id: str, conn: DbConn):
     recipe = webapp_db.get_recipe(conn, recipe_id)
     if recipe is None:
@@ -113,3 +99,26 @@ def recipe_detail(request: Request, recipe_id: str, conn: DbConn):
         "recipe_html_template.html",
         {"recipe": recipe},
     )
+
+
+def create_app(
+    config: dict[str, Any] | None = None,
+    db_path: Path | None = None,
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(application: FastAPI):
+        app_config = config if config is not None else load_config(CONFIG_PATH)
+        configure_logging(app_config.get("logging", {}).get("level", "INFO"))
+        app_db_path = db_path or Path(app_config["paths"].get("webapp_db", "../data/webapp.db"))
+        application.state.db_path = app_db_path
+        # Only ensures the schema exists; recipe import is a separate, explicit step.
+        conn = webapp_db.init_db(app_db_path)
+        conn.close()
+        yield
+
+    application = FastAPI(title="Family Recipes", lifespan=lifespan)
+    application.include_router(router)
+    return application
+
+
+app = create_app()
