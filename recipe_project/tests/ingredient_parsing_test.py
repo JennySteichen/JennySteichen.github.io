@@ -22,6 +22,30 @@ def parsed(line):
     return result["quantity"], result["unit"], result["name"]
 
 
+@pytest.mark.parametrize(
+    "line, food, size",
+    [
+        ("2 lb tempeh, sliced ½-inch thick", "tempeh", "sliced ½-inch thick"),
+        ("36 oz paneer, cut into 1-inch cubes", "paneer", "cut into 1-inch cubes"),
+        ("2 cups tomatos diced in 1/2 inch pieces", "tomato", "diced in 1/2 inch pieces"),
+        ("3 bell peppers, cut into 1½-inch pieces", "bell pepper", "cut into 1½-inch pieces"),
+        (
+            "6 skinless chicken thighs -- cut into 1-inch pieces",
+            "skinless chicken thigh",
+            "cut into 1-inch pieces",
+        ),
+    ],
+)
+def test_piece_size_is_a_note_not_part_of_the_food(line, food, size):
+    result = parse_ingredient_line(line)
+    assert result["normalized_name"] == food
+    assert size in result["notes"]
+
+
+def test_pinch_is_not_a_piece_size():
+    assert parse_ingredient_line("pinch salt")["normalized_name"] == "pinch salt"
+
+
 # -------------------------
 # Amounts
 # -------------------------

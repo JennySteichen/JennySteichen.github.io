@@ -187,6 +187,14 @@ _JOINING_WORDS = {
 # Units that measure a piece, not an amount of a new ingredient ("cut into 1/2 inch cubes").
 _NOT_A_NEW_INGREDIENT_UNITS = {"inch"}
 
+# The size the pieces are cut to, which isn't part of the food's name:
+# "cut into 1-inch cubes", "sliced ½-inch thick", "diced in 1/2 inch pieces".
+_PIECE_SIZE_RE = re.compile(
+    r"[,\s-]*(?:\b(?:cut|diced|sliced|chopped)\s+)?(?:\bin(?:to)?\s+)?"
+    r"[\d½¼¾⅓⅔⅛][\d½¼¾⅓⅔⅛/.–\s-]*inch(?:es)?\b"
+    r"(?:\s+(?:thick|thin|wide|long|pieces?|cubes?|chunks?|slices?|rounds?|strips?)\b)?"
+)
+
 
 def _starts_new_ingredient(before):
     """Whether an amount after `before` (the line so far) begins a new ingredient."""
@@ -292,7 +300,12 @@ def parse_ingredient_line(line: str):
 
     name = rest.strip().lower()
     name = re.sub(r"^of\s+", "", name)  # "1/2 cup of sugar"
-    normalized_name, notes = normalize_ingredient_name(name)
+    food_name = name
+    piece_size = _PIECE_SIZE_RE.search(name)
+    if piece_size:  # "tempeh, sliced ½-inch thick" is tempeh
+        food_name = (name[: piece_size.start()] + name[piece_size.end() :]).strip(" ,-")
+        extra_notes.append(piece_size.group(0).strip(" ,-"))
+    normalized_name, notes = normalize_ingredient_name(food_name)
     if extra_notes:
         notes = ", ".join([*extra_notes, *([notes] if notes else [])])
 
