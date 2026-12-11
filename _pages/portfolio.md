@@ -10,6 +10,24 @@ redirect_from:
   - /portfolio.html
 ---
 
+Emotional Reset Assistant — Agentic AI and Retrieval
+-----
+
+Built an assistant that helps users find videos for an emotional reset. The workflow combines live YouTube search with curated sources, ranks recommendations, and adapts them based on user feedback. Evaluation criteria address relevance, sentiment, and response quality.
+
+**Tools and skills:** Python, Gemini, LangChain, retrieval-augmented generation (RAG), prompt engineering, recommendation ranking, conversational feedback, and AI evaluation.
+
+[Explore the Emotional Reset Assistant notebook on Kaggle](https://www.kaggle.com/code/jennysteichen/emotional-reset-assistant).
+
+Recipe Application — Document Processing and Data Engineering
+-----
+
+Developing a recipe application that turns recipes from PDF, Word, and OpenDocument files into structured, validated records. The pipeline preserves source text, parses ingredients, resolves recipe identities, and calculates nutrition estimates and dietary tags. A local web application browses recipes stored in SQLite, with ingestion kept separate from serving the application.
+
+**Tools and skills:** Python, pdfplumber, python-docx, odfpy, RapidFuzz, JSON Schema, YAML configuration, SQLite, FastAPI, Uvicorn, Jinja2, pytest, Ruff, and Git. Development emphasizes conservative parsing, data validation, deduplication, modular architecture, and automated testing.
+
+**Status:** In development; the current application runs locally. [Browse the recipe project and development notes on GitHub](https://github.com/JennySteichen/JennySteichen.github.io/tree/feat/recipe_project/recipe_project).
+
 Individualized Learning with Bayesian Knowledge Tracing
 -----
 
