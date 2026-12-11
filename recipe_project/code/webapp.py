@@ -7,6 +7,11 @@ auth, no upload, no cloud -- this is Implementation Order step 2 of
 docs/recipe_app_aws_hosting_plan.md. Everything after this (ownership,
 upload, sharing, deploy) builds on top of it.
 
+Authentication is intentionally out of scope for this local-only
+placeholder. Keep the server bound to 127.0.0.1; do not expose it on a
+network or deploy it publicly until authentication and authorization are
+implemented.
+
 Adding recipes and running the web app are deliberately two separate
 steps. This file only ever *reads* from data/webapp.db -- it never
 imports or rewrites it. Populate/refresh the database with:
@@ -16,7 +21,7 @@ imports or rewrites it. Populate/refresh the database with:
 Then run the app (its database persists between runs; it is not rebuilt
 on every server start):
 
-    python -m uvicorn webapp:app --reload
+    python -m uvicorn webapp:app --reload --host 127.0.0.1
 
 (the plain `uvicorn` command may not be on PATH depending on how it was
 installed -- `python -m uvicorn` always works since it just asks the

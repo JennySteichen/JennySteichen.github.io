@@ -304,11 +304,12 @@ Actual pricing should be checked before provisioning because AWS pricing and dom
 7. Add S3 photo upload and retrieval.
 8. Add JSON, HTML, PDF, and ZIP exports.
 9. Add automated SQLite and JSON backups to S3.
-10. Register the domain in Route 53.
-11. Provision the Lightsail instance and static IP.
-12. Deploy FastAPI behind Nginx with HTTPS.
-13. Configure Cognito and external identity providers.
-14. Connect Cognito identities to approved local users.
+10. Configure Cognito and external identity providers.
+11. Connect Cognito identities to approved local users.
+12. Register the domain in Route 53.
+13. Provision the Lightsail instance and static IP.
+14. Deploy FastAPI behind Nginx with HTTPS only after authentication and
+    authorization are active.
 15. Test with one relative before inviting the complete family group.
 16. Turn the site into a PWA (add a `manifest.json` and service worker) so relatives can install it to their phone home screen, including on iPhone via Safari, without needing a native app or App Store submission.
 

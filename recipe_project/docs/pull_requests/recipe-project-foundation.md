@@ -25,9 +25,11 @@ Included: local ingestion, recipe parsing and deduplication, SQLite import,
 and read-only recipe list/detail pages.
 
 Not included: authentication, family accounts, uploads, edits, sharing,
-production deployment, or AWS services. Do not expose the current web app to
-the public internet. AWS hosting and its security controls are a later
-milestone.
+production deployment, or AWS services. The lack of authentication is
+intentional for this local-only placeholder; it is not currently used by
+family members and must not be exposed to a network or public internet.
+Authentication and authorization must be implemented before public AWS
+deployment.
 
 Nutrition calculation is implemented and used during recipe processing, but
 its current results are preliminary. Ingredient matching and quantity
@@ -49,14 +51,49 @@ These components are early-stage: the nutrition calculator has known
 accuracy limitations, and the web app is a local read-only skeleton with no
 authentication. These limitations are explicit and are not represented as
 production-ready behavior.
+CLI and processing messages currently use `print()` in several modules;
+converting them to configured logging remains outstanding.
 
-## Before merge
+## Suggested GitHub PR title
 
-- Update the feature branch with the latest `master`.
-- Ensure `code/config.yaml` is not included in the PR; use the tracked
-  `code/config.example.yaml` and the local, ignored `.env`.
-- Remove personal paths from the feature branch's earlier commit history
-  before publishing the PR. This requires a deliberate history rewrite and a
-  coordinated force-push; do not rewrite shared history without first
-  confirming the remote branch is safe to replace.
-- Re-run the checks above on the final PR branch.
+Add local recipe processing and read-only browsing foundation
+
+## Additional checks recommended before merge
+
+- Test setup from a clean clone using only the tracked example configuration
+  and disposable recipe/database fixtures.
+- Manually verify recipe list, recipe detail, and unknown-recipe `404`
+  behavior while bound to localhost.
+- Add CI to run pytest, Ruff check/format, and `ty` on future PRs.
+
+## Suggested GitHub PR description
+
+This PR adds a local recipe-processing foundation and a read-only browser.
+It is not a family-facing or hosted release. Nutrition estimates are
+preliminary and are not ready for weekly menu planning. The web app has no
+authentication by design and must remain bound to localhost; public deployment
+is blocked until authentication and authorization are implemented.
+
+## Pre-PR checklist
+
+- [x] Ruff Check passes.
+- [x] Ruff Formatting check passes.
+- [x] `ty` check passes.
+- [x] Test coverage is above 70%.
+- [x] Documentation represents the current code and its release boundary.
+- [x] No real recipe collection files or credentials are included in the PR.
+- [x] The unauthenticated app is explicitly local-only; public deployment is
+  blocked until authentication and authorization exist.
+- [x] Current docs and sample configuration use generic/environment
+  placeholders instead of personal paths.
+- [x] Personal paths are scrubbed from all commits reachable from the local
+  feature branch.
+- [ ] Rewritten history is force-pushed to update
+  `origin/feat/recipe_project`.
+- [ ] Keep `backup/master-before-portfolio-update` local only or scrub it
+  separately; it still reaches the original path-bearing commit.
+- [ ] User-facing messages use logging instead of `print()`.
+- [ ] The feature branch includes the latest `master` and checks are rerun.
+- [ ] Manually smoke-test local recipe-list and recipe-detail pages using a
+  disposable database.
+- [x] `git diff --check` passes.

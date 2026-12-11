@@ -42,8 +42,9 @@ into `recipe_ingest.py` (validates every recipe on save).
 
 ## Next Session Plan (2026-12-08) — clean up the real recipe data
 
-Goal: re-ingest `${RECIPE_DIR}` into a **fresh, empty**
-output folder and rebuild `webapp.db` with `--reset`, so the web app stops
+Goal: re-ingest the local source folder (`${RECIPE_DIR}`) into a **fresh,
+empty** output folder (`${JSON_RECIPE_DIR}`) and rebuild `webapp.db` with
+`--reset`, so the web app stops
 showing fake recipes. Do these first, roughly in order:
 
 1. **Skip dish photos.** Before OCR, check how much readable text an image
@@ -144,9 +145,12 @@ boundaries are in
 [`pull_requests/recipe-project-foundation.md`](pull_requests/recipe-project-foundation.md).
 The PR must not include local `code/config.yaml`; use the tracked
 `code/config.example.yaml` and ignored `.env` for machine-specific recipe
-paths. Earlier branch commits contain personal paths, so history cleanup must
-be reviewed before publishing. The current FastAPI interface is unauthenticated
-and local-only; nutrition output is preliminary and not ready for menu
+paths. Personal paths have been scrubbed from the local feature branch
+history; the remote branch still needs a reviewed force-push. Personal paths
+in this log use `${RECIPE_DIR}` and
+`${JSON_RECIPE_DIR}` placeholders. The current FastAPI interface is
+unauthenticated and local-only; the AWS plan requires authentication before
+public deployment. Nutrition output is preliminary and not ready for menu
 planning.
 
 ### 2026-12-09 (night) — Recipe list review: sections, titles, parsing
@@ -457,10 +461,9 @@ dir: Test Lentil Soup now keeps its instructions, no `instructions-*.json`
 produced. Fixtures contain no "Serves" line, so their `servings` stays
 `None`.
 
-**Not done:** re-ingest of the real collection at
-`${RECIPE_DIR}` (rewrites JSON collection-wide; left for
-the user to run deliberately — it also resolves the historical-duplicates
-gap from the 2026-08-22 web app entry).
+**Not done:** re-ingest of the real collection in `${RECIPE_DIR}` (rewrites
+JSON collection-wide; left for the user to run deliberately — it also
+resolves the historical-duplicates gap from the 2026-08-22 web app entry).
 
 ---
 
@@ -485,7 +488,7 @@ scanned image.
 
 **Verified `.docx`, `.odt`, `.pdf` against real files** (read-only, direct
 calls to `read_docx`/`read_odt`/`read_pdf` — no JSON written, nothing in
-`${RECIPE_DIR}` modified):
+the configured local recipe folder modified):
 - `read_pdf` against `Downloads\Chickpea Pancakes with Mushroom Sauce.pdf`
   — title, ingredients, and numbered instructions all extracted cleanly.
 - `read_odt` against `Chickpea Crepes with Vegetables.odt` — extracted
@@ -592,10 +595,9 @@ calculation on top of it.
 - **Impact:** While re-verifying Bug #1's fix, running the documented
   command (`recipe_ingest.py --recipe_dir ../input_files --json_recipe_dir
   ../json_files`) actually ran against `config.yaml`'s paths instead —
-  which point at the real personal recipe collection at
-  `${RECIPE_DIR}`. This produced a real (unintended)
-  ingest run over that entire collection, writing new JSON files to
-  `${RECIPE_DIR}\JSONRecipes\processed_files\`, outside
+  which pointed at the local recipe collection (`${RECIPE_DIR}`). This
+  produced a real (unintended) ingest run over that entire collection,
+  writing new JSON files to `${JSON_RECIPE_DIR}/processed_files/`, outside
   the repo. Confirmed no data loss: there is no `os.remove`/`shutil.move`/
   `rename` anywhere in the codebase, so the run was read-only against
   source `.doc` files and only added new output files. User reviewed and
@@ -792,9 +794,9 @@ feature existed.
   amaranth grain and amaranth flour, but no puffed variant -- not guessing
   a stand-in for something whose bulk density would be very different).
   Passed `schema_validator.validate_recipe`.
-- Spot-checked matching against the real personal recipe collection
-  (`${RECIPE_DIR}\JSONRecipes\processed_files\`,
-  read-only, nothing written) across a random sample of 50 clean-looking
+- Spot-checked matching against the configured local recipe collection
+  (`${JSON_RECIPE_DIR}/processed_files/`, read-only, nothing written) across
+  a random sample of 50 clean-looking
   ingredient names out of 1,532 distinct ones: 20 matched, all sensible
   (mustard seed, butternut squash, oregano, baking powder, tahini,
   vegetable oil, chili powder, garlic, tofu, ...). Most of the 30 misses
@@ -896,9 +898,8 @@ invoke `--reset` against real data during this session -- confirmed via
 
 **Open gaps noted, not yet fixed:**
 - The 4x historical-duplicate problem (amaranth-granola and presumably
-  others) needs a real re-run of `recipe_ingest.py` against
-  `${RECIPE_DIR}` to actually resolve -- flagged to
-  user, not yet scheduled.
+  others) needs a real re-run of `recipe_ingest.py` against `${RECIPE_DIR}`
+  to actually resolve -- flagged to user, not yet scheduled.
 - `import_json_recipes()`'s update path currently overwrites all
   recipe-content columns unconditionally on every id match. That's fine
   today (nothing else writes to a recipe row), but once editing/ownership
