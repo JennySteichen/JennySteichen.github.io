@@ -43,6 +43,14 @@ Run from `recipe_project/`:
 
 `code/config.yaml` and `.env` are local-only and must not be committed.
 
+## Logging
+
+Operational messages use Python's standard `logging` module. The configured
+`logging.level` controls the minimum severity; messages are written to the
+console and to a rotating local log at `data/logs/recipe_project.log` (5 MiB
+per file, with three backups). The `data/` directory is gitignored. Logs can
+include local file paths, so keep them local and do not commit them.
+
 ## Tests and checks
 
 Run from `recipe_project/`. Standards:

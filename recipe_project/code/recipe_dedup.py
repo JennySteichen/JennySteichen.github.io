@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import logging
 import re
 import unicodedata
 from collections import Counter, defaultdict
@@ -42,8 +43,11 @@ import recipe_ingest
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
 from config_utils import load_config
 from formatting_utils import SectionRules
+from logging_utils import configure_logging
 from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
 from schema_validator import validate_recipe
+
+logger = logging.getLogger(__name__)
 
 # Pair categories, in the order the policy lists them.
 EXACT = "exact_duplicate"
@@ -1373,6 +1377,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     config = load_config(args.config)
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
     recipe_ingest.config = config
     recipe_dir = Path(args.recipe_dir or config["paths"]["recipe_dir"])
     if not recipe_dir.exists():
@@ -1390,7 +1395,7 @@ if __name__ == "__main__":
         if args.decisions:
             raise FileNotFoundError(f"decisions file does not exist: {decisions_path}")
         decisions_path = None  # the configured default just hasn't been created yet
-    print(f"Review decisions: {decisions_path or 'none'}")
+    logger.info("Review decisions: %s", decisions_path or "none")
     # Nutrition for consolidated records, same source and cache as recipe_ingest.py.
     # Optional: without the FDC data, records keep nutrition: null.
     nutrition_index = None
@@ -1398,7 +1403,10 @@ if __name__ == "__main__":
     cache = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
     if args.consolidated_dir and (cache.exists() or (fdc_dir and Path(fdc_dir).exists())):
         nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
-    print(f"Nutrition: {'calculated' if nutrition_index else 'skipped (no FDC data)'}")
+    logger.info(
+        "Nutrition: %s",
+        "calculated" if nutrition_index else "skipped (no FDC data)",
+    )
     result = run(
         recipe_dir,
         Path(args.report_dir),
@@ -1410,4 +1418,4 @@ if __name__ == "__main__":
         sections=SectionRules.from_config(config),
     )
     for key, value in result["summary"].items():
-        print(f"{key}: {value}")
+        logger.info("%s: %s", key, value)

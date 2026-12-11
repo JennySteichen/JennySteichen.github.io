@@ -40,7 +40,7 @@ planning values until the nutrition-quality work is completed.
 
 Latest local checks on the feature branch:
 
-- `.venv\Scripts\python -m pytest` — 149 passed; 73.34% coverage (70% floor).
+- `.venv\Scripts\python -m pytest` — 151 passed; 73.66% coverage (70% floor).
 - `.venv\Scripts\python -m ruff check code tests` — passed.
 - `.venv\Scripts\python -m ruff format --check code tests` — passed.
 - `.venv\Scripts\python -m ty check` — passed.
@@ -50,9 +50,10 @@ module coverage) or the FastAPI routes (`webapp.py`, 0% module coverage).
 These components are early-stage: the nutrition calculator has known
 accuracy limitations, and the web app is a local read-only skeleton with no
 authentication. These limitations are explicit and are not represented as
-production-ready behavior.
-CLI and processing messages currently use `print()` in several modules;
-converting them to configured logging remains outstanding.
+production-ready behavior. Runtime messages use standard-library logging to
+the console and a rotating local file at `data/logs/recipe_project.log`; this
+directory is gitignored, and the configured severity comes from
+`logging.level`.
 
 ## Suggested GitHub PR title
 
@@ -92,7 +93,8 @@ is blocked until authentication and authorization are implemented.
   `origin/feat/recipe_project`.
 - [ ] Keep `backup/master-before-portfolio-update` local only or scrub it
   separately; it still reaches the original path-bearing commit.
-- [ ] User-facing messages use logging instead of `print()`.
+- [x] Runtime messages use logging instead of `print()` and are written to
+  the console and an ignored rotating log file.
 - [ ] The feature branch includes the latest `master` and checks are rerun.
 - [ ] Manually smoke-test local recipe-list and recipe-detail pages using a
   disposable database.

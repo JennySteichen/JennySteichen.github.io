@@ -1,6 +1,9 @@
+import logging
 import subprocess
 import tempfile
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 
 def read_text_file_safely(path: Path) -> str:
@@ -40,7 +43,7 @@ def convert_doc_to_text(doc_path: Path, soffice_path: Path) -> str:
     if not soffice_path.exists():
         raise RuntimeError(f"LibreOffice not found: {soffice_path}")
 
-    print(f"Converting .doc to text: {doc_path}")
+    logger.info("Converting .doc to text: %s", doc_path)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         subprocess.run(
@@ -86,7 +89,7 @@ def convert_doc_to_docx(doc_path: Path, soffice_path: Path) -> Path:
     if not soffice_path.exists():
         raise RuntimeError(f"LibreOffice not found: {soffice_path}")
 
-    print(f"Converting legacy Word file: {doc_path}")
+    logger.info("Converting legacy Word file: %s", doc_path)
 
     with tempfile.TemporaryDirectory() as tmpdir:
         subprocess.run(

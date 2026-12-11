@@ -1,6 +1,7 @@
 import argparse
 import hashlib
 import json
+import logging
 import re
 import uuid
 from pathlib import Path
@@ -21,8 +22,11 @@ from config_utils import load_config
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
 from ingredient_parsing import parse_ingredient_line
+from logging_utils import configure_logging
 from read_file_utils import convert_doc_to_text, read_text_file_safely
 from schema_validator import validate_recipe
+
+logger = logging.getLogger(__name__)
 
 # Used when config.yaml has no processing.supported_extensions key.
 DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png", ".jpg", ".jpeg"}
@@ -92,13 +96,13 @@ def load_existing_index(json_recipe_dir):
             with open(json_path, encoding="utf-8") as f:
                 existing = json.load(f)
         except (OSError, json.JSONDecodeError) as e:
-            print(f"WARNING: Skipping unreadable existing JSON {json_path}: {e}")
+            logger.warning("Skipping unreadable existing JSON %s: %s", json_path, e)
             continue
 
         try:
             content_hash = existing.get("content_hash") or compute_content_hash(existing)
         except (KeyError, TypeError) as e:
-            print(f"WARNING: Skipping malformed existing JSON {json_path}: {e}")
+            logger.warning("Skipping malformed existing JSON %s: %s", json_path, e)
             continue
 
         source_path = existing.get("source", {}).get("file_path")
@@ -450,10 +454,10 @@ def read_file(path):
         try:
             return read_docx(path)
         except Exception as e:
-            print(
-                f"WARNING: Failed to parse DOCX normally, "
-                f"falling back to text conversion: {path}\n"
-                f"Reason: {e}"
+            logger.warning(
+                "Failed to parse DOCX normally; falling back to text conversion: %s (%s)",
+                path,
+                e,
             )
             soffice_path = _libreoffice_path()
             return convert_doc_to_text(path, soffice_path)
@@ -707,7 +711,7 @@ def resolve_recipe_identity(
             try:
                 moved["path"].unlink()
             except OSError as e:
-                print(f"WARNING: Failed to remove stale JSON {moved['path']}: {e}")
+                logger.warning("Failed to remove stale JSON %s: %s", moved["path"], e)
             out_path = new_path
         return "moved", moved["id"], out_path
 
@@ -811,7 +815,7 @@ def process_recipe_dir(
         try:
             recipes = parse_source_file(file_path, nutrition_index)
         except Exception as e:
-            print(f"WARNING: Skipping unreadable file {file_path}: {e}")
+            logger.warning("Skipping unreadable file %s: %s", file_path, e)
             continue
 
         resolved_source_path = str(file_path.resolve())
@@ -823,7 +827,7 @@ def process_recipe_dir(
             )
 
             if action == "unchanged":
-                print(f"Unchanged, skipping: {out_path}")
+                logger.info("Unchanged, skipping: %s", out_path)
                 continue
 
             recipe["id"] = recipe_id
@@ -832,20 +836,23 @@ def process_recipe_dir(
 
             errors = validate_recipe(recipe)
             if errors:
-                print(f"WARNING: Skipping invalid recipe '{title}' from {file_path}:")
-                for err in errors:
-                    print(f"  - {err}")
+                logger.warning(
+                    "Skipping invalid recipe %r from %s: %s",
+                    title,
+                    file_path,
+                    "; ".join(errors),
+                )
                 continue
 
             try:
                 with open(out_path, "w", encoding="utf-8") as f:
                     json.dump(recipe, f, indent=2, ensure_ascii=False)
             except OSError as e:
-                print(f"WARNING: Failed to write recipe '{title}' from {file_path}: {e}")
+                logger.warning("Failed to write recipe %r from %s: %s", title, file_path, e)
                 continue
 
             verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
-            print(f"{verb} {out_path}")
+            logger.info("%s %s", verb, out_path)
 
             record = {
                 "id": recipe["id"],
@@ -890,6 +897,7 @@ if __name__ == "__main__":
 
     # Load base config
     config = load_config(args.config)
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
 
     # Apply overrides (if provided)
     if args.recipe_dir:
@@ -916,17 +924,17 @@ if __name__ == "__main__":
         nutritional_db_dir = Path(nutritional_db_dir)
         if nutritional_db_dir.exists():
             cache_path = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
-            print(f"Loading nutrition index (cached at {cache_path})...")
+            logger.info("Loading nutrition index (cached at %s)...", cache_path)
             nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)
-            print(f"Nutrition index ready: {len(nutrition_index['foods'])} foods.")
+            logger.info("Nutrition index ready: %s foods.", len(nutrition_index["foods"]))
         else:
-            print(
-                f"WARNING: nutritional_db_dir does not exist ({nutritional_db_dir}); "
-                "skipping nutrition calculation."
+            logger.warning(
+                "nutritional_db_dir does not exist (%s); skipping nutrition calculation.",
+                nutritional_db_dir,
             )
     else:
-        print(
-            "WARNING: paths.nutritional_db_dir not set in config; skipping nutrition calculation."
+        logger.warning(
+            "paths.nutritional_db_dir not set in config; skipping nutrition calculation."
         )
 
     supported_extensions = set(
@@ -934,8 +942,8 @@ if __name__ == "__main__":
     )
 
     # Run pipeline
-    print(f"Recipe Dir: {recipe_dir}")
-    print(f"JSON Recipe Dir: {json_recipe_dir}")
+    logger.info("Recipe Dir: %s", recipe_dir)
+    logger.info("JSON Recipe Dir: %s", json_recipe_dir)
     process_recipe_dir(
         recipe_dir=recipe_dir,
         json_recipe_dir=json_recipe_dir,

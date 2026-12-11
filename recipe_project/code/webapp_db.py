@@ -18,11 +18,14 @@ operations. The database persists across both web app and import runs.
 """
 
 import json
+import logging
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
 from recipe_ingest import compute_content_hash
+
+logger = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (
@@ -112,7 +115,7 @@ def import_json_recipes(conn, json_recipe_dir, hidden_sections=frozenset()):
             title = recipe["title"]
             meal_type = recipe["meal_type"]
         except (OSError, json.JSONDecodeError, KeyError) as e:
-            print(f"WARNING: Skipping unreadable recipe JSON {json_path}: {e}")
+            logger.warning("Skipping unreadable recipe JSON %s: %s", json_path, e)
             skipped += 1
             continue
 

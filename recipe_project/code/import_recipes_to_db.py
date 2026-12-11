@@ -30,13 +30,16 @@ To wipe the database during testing, pass --reset explicitly:
 """
 
 import argparse
+import logging
 from pathlib import Path
 
 import webapp_db
 from config_utils import load_config
 from formatting_utils import hidden_sections
+from logging_utils import configure_logging
 
 CONFIG_PATH = "config.yaml"
+logger = logging.getLogger(__name__)
 
 
 def main():
@@ -57,6 +60,7 @@ def main():
     args = parser.parse_args()
 
     config = load_config(CONFIG_PATH)
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
     json_recipe_dir = Path(args.json_dir or config["paths"]["json_recipe_dir"])
     if not json_recipe_dir.exists():
         raise FileNotFoundError(f"JSON folder does not exist: {json_recipe_dir}")
@@ -66,7 +70,11 @@ def main():
 
     if args.reset:
         existing = conn.execute("SELECT COUNT(*) AS n FROM recipes").fetchone()["n"]
-        print(f"--reset passed: permanently deleting {existing} existing recipe(s) from {db_path}")
+        logger.warning(
+            "--reset passed: permanently deleting %s existing recipe(s) from %s",
+            existing,
+            db_path,
+        )
         webapp_db.reset_db(conn)
 
     inserted, updated, skipped = webapp_db.import_json_recipes(
@@ -74,8 +82,14 @@ def main():
     )
     conn.close()
 
-    print(f"Inserted {inserted}, updated {updated}, skipped {skipped} from {json_recipe_dir}")
-    print(f"Database: {db_path}")
+    logger.info(
+        "Inserted %s, updated %s, skipped %s from %s",
+        inserted,
+        updated,
+        skipped,
+        json_recipe_dir,
+    )
+    logger.info("Database: %s", db_path)
 
 
 if __name__ == "__main__":

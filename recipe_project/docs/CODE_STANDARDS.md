@@ -84,6 +84,9 @@ recipe_project: `config.yaml` paths are relative to `code/` or `${NAME}` variabl
 ## 6. General
 
 - Never commit secrets (API keys, passwords, `.env`).
+- Use Python's standard `logging` module instead of `print()` for runtime
+  progress, warnings, and errors. Configure console and ignored local-file
+  output at executable entry points; use module-level loggers in libraries.
 - Generated and cache files are gitignored (`__pycache__/`, `.pytest_cache/`, `.ruff_cache/`,
   `.coverage`, `.venv/`).
 - Commit messages: a topic line, then bullets saying what changed and why. No double quotes.

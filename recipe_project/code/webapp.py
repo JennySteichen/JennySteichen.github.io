@@ -42,6 +42,7 @@ from fastapi.templating import Jinja2Templates
 
 import webapp_db
 from config_utils import load_config
+from logging_utils import configure_logging
 from render_recipe_html import build_instruction_blocks, format_quantity
 
 CONFIG_PATH = "config.yaml"
@@ -52,6 +53,7 @@ DB_PATH = Path(config["paths"].get("webapp_db", "../data/webapp.db"))
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
     # Only ensures the schema exists so a brand-new database file is
     # queryable instead of erroring -- does NOT import/refresh recipe
     # data. That's a separate, explicit step: python import_recipes_to_db.py

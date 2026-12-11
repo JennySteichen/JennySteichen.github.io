@@ -1,9 +1,14 @@
 import json
+import logging
 import re
 from fractions import Fraction
 from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
+
+from logging_utils import configure_logging
+
+logger = logging.getLogger(__name__)
 
 # The template sits next to this file; HTML output goes to recipe_project/html_files
 # (gitignored). Recipe JSON comes from config paths.json_recipe_dir.
@@ -62,7 +67,7 @@ def render_recipe_html(
     output_html_path.parent.mkdir(parents=True, exist_ok=True)
     output_html_path.write_text(html, encoding="utf-8")
 
-    print(f"Created HTML: {output_html_path}")
+    logger.info("Created HTML: %s", output_html_path)
 
 
 def render_all_recipes(
@@ -98,8 +103,8 @@ def render_all_recipes(
                 template_dir=template_dir,
                 output_html_path=output_html,
             )
-        except Exception as e:
-            print(f"Failind: {json_file}: {e}")
+        except Exception:
+            logger.exception("Failed to render HTML for %s", json_file)
 
 
 def format_quantity(q):
@@ -132,8 +137,10 @@ def format_quantity(q):
 if __name__ == "__main__":
     from config_utils import load_config
 
+    config = load_config(template_dir / "config.yaml")
+    configure_logging(config.get("logging", {}).get("level", "INFO"))
     render_all_recipes(
-        Path(load_config(template_dir / "config.yaml")["paths"]["json_recipe_dir"]),
+        Path(config["paths"]["json_recipe_dir"]),
         template_dir,
         all_recipes_html_path,
     )
