@@ -605,6 +605,29 @@ hemp-milk-unsweetened:
     Unsweetened only: original/sweetened hemp milk has about 20 g
     carbohydrate per cup. Plain 'hemp milk' isn't matched to this entry.
 
+hemp-milk-original-tempt:
+  description: Hemp milk, original
+  per_100g:
+    calories_kcal: 42
+    carbohydrates_g: 3.33
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0.83
+    fat_g: 2.92
+    saturated_fat_g: 0.21
+    sodium_mg: 46
+  portions:
+    cup: 240
+  source: >-
+    Living Harvest Tempt Hempmilk, Original: 2 identical package labels in
+    USDA FoodData Central, Branded Foods, fdc_ids 498303 and 1789161
+    ('HEMPMILK, ORIGINAL'; 1 cup = 240 ml = 100 calories, 8 g carbohydrate,
+    7 g fat, 2 g protein, 110 mg sodium). Per 100 ml as labeled; portions
+    in ml.
+  note: >-
+    Used for plain 'hemp milk' (the recipe owner's choice, 2026-12-11);
+    recipes that say unsweetened use hemp-milk-unsweetened.
+
 curry-leaves:
   description: Curry leaves
   per_100g:
@@ -661,14 +684,14 @@ sambar-powder-mtr:
     fat_g: 12.5
     saturated_fat_g: null
     sodium_mg: 0
-  portions: {}
+  portions:
+    tsp: 4
   source: >-
     MTR Sambar Powder (200 g, US label) as listed by Target and HEB, found
     by web search (the pages themselves could not be read): 4 g serving = 20
     calories, 0.5 g fat, 0 mg sodium, 3 g carbohydrate, 1 g fiber, 1 g
-    protein. Saturated fat not listed. To confirm on the package, with the
-    serving's teaspoon or tablespoon measure; until then volumes don't
-    convert.
+    protein. Saturated fat not listed. The 4 g serving is taken as 1 tsp
+    (the recipe owner's judgment, 2026-12-11).
   note: >-
     MTR, the brand used in these recipes. The label rounds a 4 g serving, so
     the per-100 g values are only as exact as that rounding (20 calories
@@ -685,7 +708,8 @@ puffed-amaranth:
     fat_g: 6
     saturated_fat_g: 0.98
     sodium_mg: 2
-  portions: {}
+  portions:
+    cup: 34
   source: >-
     Average of two plain puffed amaranth labels on Open Food Facts: BWFO
     Organic Puffed Amaranth (5055476135195: per 100 g 389 kcal, 64 g
@@ -694,6 +718,8 @@ puffed-amaranth:
     (4058172464522: 375 kcal, 66 g carbohydrate, 7.6 g fiber, 13 g protein,
     4.9 g fat, 1.2 g saturated fat, 4 mg sodium). European labels give
     carbohydrate without fiber, so fiber is added to give the US total.
-    No cup weight is published; until one is, only weights convert.
+    Cup weight from the Amaranday Popped Amaranth label (1 cup = 34 g, as
+    listed by Eat This Much and FatSecret), the only published cup weight
+    found.
   note: >-
     Plain puffed (popped) amaranth, no added sugar.

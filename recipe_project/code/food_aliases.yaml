@@ -299,9 +299,17 @@ ground turmeric:
 hemp heart:
   description: Seeds, hemp seed, hulled
   fdc_id: 170148
+hemp milk:
+  description: Hemp milk, original
+  fdc_id: addendum:hemp-milk-original-tempt
+  note: 'unsaid: original, Tempt brand (reviewed choice)'
 hemp seed:
   description: Seeds, hemp seed, hulled
   fdc_id: 170148
+hempmilk:
+  description: Hemp milk, original
+  fdc_id: addendum:hemp-milk-original-tempt
+  note: 'unsaid: original, Tempt brand (reviewed choice)'
 hing:
   description: Asafoetida
   fdc_id: addendum:asafoetida

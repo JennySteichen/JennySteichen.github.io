@@ -368,6 +368,33 @@ def test_nutritional_yeast_is_the_bragg_label():
     assert (amounts["calories_kcal"], amounts["protein_g"], amounts["sodium_mg"]) == (40, 5, 20)
 
 
+def test_sambar_powder_and_puffed_amaranth_convert_by_volume():
+    foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
+    index = index_of(*foods)
+    sambar = next(f for f in foods if f["fdc_id"] == "addendum:sambar-powder-mtr")
+    amaranth = next(f for f in foods if f["fdc_id"] == "addendum:puffed-amaranth")
+    # The 4 g label serving is 1 tsp, so 1 tbsp is 12 g; 1 cup of puffed amaranth is 34 g.
+    assert convert_to_grams(1, "tbsp", sambar) == pytest.approx(12, abs=0.01)
+    assert convert_to_grams(1, "cup", amaranth) == pytest.approx(34)
+    recipe = recipe_with([ingredient("1 tbsp sambar powder", "sambar powder", 1, "tbsp")])
+    amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
+    assert amounts["calories_kcal"] == pytest.approx(60, abs=0.1)
+
+
+def test_plain_hemp_milk_is_tempt_original_unless_unsweetened():
+    foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
+    index = index_of(*foods, aliases=load_aliases())
+    plain = find_food("hemp milk", index)
+    assert (plain.food["fdc_id"], plain.reason) == ("addendum:hemp-milk-original-tempt", "alias")
+    unsweetened = find_food("unsweetened hemp milk", index)
+    assert unsweetened.food["fdc_id"] == "addendum:hemp-milk-unsweetened"
+    recipe = recipe_with([ingredient("1 cup hemp milk", "hemp milk", 1, "cup")])
+    amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
+    # The label's 1 cup: 100 calories, 8 g carbohydrate.
+    assert amounts["calories_kcal"] == pytest.approx(100, abs=1)
+    assert amounts["carbohydrates_g"] == pytest.approx(8, abs=0.1)
+
+
 def test_curry_leaves_count_by_the_weighed_leaf():
     leaves = food("50", "Curry leaves", {"calories_kcal": 97}, {"leaf": 0.167})
     assert convert_to_grams(18, None, leaves) == pytest.approx(3.0, abs=0.01)
