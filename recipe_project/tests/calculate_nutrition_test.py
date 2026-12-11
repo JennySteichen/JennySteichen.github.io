@@ -9,14 +9,21 @@ import pytest
 
 import calculate_nutrition
 from calculate_nutrition import (
+    ADDENDUM_PREFIX,
     INDEX_VERSION,
     _portions,
     _tokenize,
+    alias_problems,
     calculate_recipe_nutrition,
+    check_ingredient,
     convert_to_grams,
+    find_food,
     is_plain_water,
+    load_addendum,
+    load_aliases,
     load_or_build_index,
     match_food,
+    match_name,
     portion_unit,
 )
 from schema_validator import validate_recipe
@@ -189,14 +196,202 @@ def test_convert_to_grams(quantity, unit, expected):
     assert grams == (pytest.approx(expected) if expected is not None else None)
 
 
-def test_match_prefers_plain_ingredient_over_prepared_dish():
+def index_of(*foods, aliases=None):
+    return {
+        "foods": list(foods),
+        "_by_id": {f["fdc_id"]: f for f in foods},
+        "_aliases": aliases or {},
+    }
+
+
+def test_exact_match_may_add_only_neutral_words():
+    honey = food("20", "Honey", {"calories_kcal": 304}, category_id=19)
+    ham = food("21", "Ham, honey, smoked, cooked", {"calories_kcal": 120}, category_id=7)
+    onion = food("22", "Onions, raw", {"calories_kcal": 40})
+    index = index_of(honey, ham, onion)
+
+    # Used to pick the ham: "Honey" is in a sweets category.
+    assert find_food("honey", index).food is honey
+    assert find_food("onions", index).food is onion
+    assert find_food("onion", index).reason == "exact"
+
+
+def test_no_exact_match_is_unknown_with_candidates_for_review():
     bread = food("4", "Bread, cinnamon", {}, category_id=18)
     spice = food("5", "Spices, cinnamon, ground", {})
-    best, count = match_food("cinnamon", {"foods": [bread, spice]})
-    assert best is spice
-    assert count == 2
-    assert match_food("dragonfruit", {"foods": [bread, spice]}) == (None, 0)
-    assert match_food("and", {"foods": [bread]}) == (None, 0)
+    match = find_food("cinnamon", index_of(bread, spice))
+    assert match.food is None
+    assert match.reason == "no exact match"
+    assert match.candidates == [spice, bread]  # fewest extra words first
+    assert find_food("dragonfruit", index_of(bread)).reason == "no match"
+    assert find_food("and", index_of(bread)).reason == "no match"
+
+
+def test_exact_matches_that_differ_are_ambiguous():
+    wheat = food("30", "Flour, wheat", {"calories_kcal": 364, "carbohydrates_g": 76})
+    almond = food("31", "Flour, almond", {"calories_kcal": 571, "carbohydrates_g": 21})
+    assert find_food("wheat flour", index_of(wheat, almond)).food is wheat
+
+    plain_a = food("32", "Flour", {"calories_kcal": 364, "carbohydrates_g": 76})
+    plain_b = food("33", "Flour, raw", {"calories_kcal": 571, "carbohydrates_g": 21})
+    match = find_food("flour", index_of(plain_a, plain_b))
+    assert (match.food, match.reason) == (None, "ambiguous")
+
+
+def test_exact_matches_that_agree_use_the_plainest():
+    a = food("34", "Garlic, raw", {"calories_kcal": 149, "carbohydrates_g": 33})
+    b = food("35", "Garlic, fresh, raw", {"calories_kcal": 150, "carbohydrates_g": 33.2})
+    assert find_food("garlic", index_of(b, a)).food is a
+
+
+def test_fresh_or_dried_must_be_said():
+    fresh = food("40", "Basil, fresh", {"calories_kcal": 23})
+    dried = food("41", "Spices, basil, dried", {"calories_kcal": 233})
+    index = index_of(fresh, dried)
+    # "basil" alone could be either, which weigh very differently: review it.
+    assert find_food("basil", index).reason == "no exact match"
+    assert find_food("fresh basil", index).food is fresh
+    assert find_food("dried basil", index).food is dried
+
+
+def test_fresh_and_ground_needn_t_be_in_the_description():
+    garlic = food("42", "Garlic, raw", {"calories_kcal": 149})
+    pepper = food("43", "Spices, pepper, black", {"calories_kcal": 251})
+    index = index_of(garlic, pepper)
+    assert find_food("fresh garlic", index).food is garlic
+    assert find_food("ground black pepper", index).food is pepper
+    assert find_food("fresh", index).reason == "no match"
+
+
+@pytest.mark.parametrize(
+    "name, normalized, expected",
+    [
+        ("dried basil", "basil", "dried basil"),
+        ("ground ginger", "ginger", "ground ginger"),
+        ("fresh garlic", "garlic", "fresh garlic"),
+        ("garlic, minced", "garlic", "garlic"),
+        ("dried apples", "dried apple", "dried apple"),  # already in the name
+    ],
+)
+def test_match_name_puts_back_identity_words(name, normalized, expected):
+    assert match_name({"name": name, "normalized_name": normalized}) == expected
+
+
+def test_dried_herb_is_not_counted_as_fresh():
+    fresh = food("40", "Basil, fresh", {"calories_kcal": 23}, {"tsp": 0.5})
+    dried = food("41", "Spices, basil, dried", {"calories_kcal": 233}, {"tsp": 0.7})
+    ing = ingredient("1 tsp dried basil", "basil", 1, "tsp")
+    ing["name"] = "dried basil"
+    check = check_ingredient(ing, index_of(fresh, dried))
+    assert (check.status, check.food) == ("ok", dried)
+
+
+@pytest.mark.parametrize(
+    "text, tokens",
+    [
+        ("potatoes", {"potato"}),
+        ("Tomatoes, red", {"tomato", "red"}),
+        ("bay leaves", {"bay", "leaf"}),
+        ("bay leave", {"bay", "leaf"}),  # what the parser makes of "leaves"
+        ("Olives, ripe", {"olive", "ripe"}),
+    ],
+)
+def test_tokenize_folds_plurals(text, tokens):
+    assert _tokenize(text) == tokens
+
+
+def test_reviewed_alias_wins():
+    spice = food("5", "Spices, cinnamon, ground", {})
+    aliases = {frozenset({"cinnamon"}): {"name": "cinnamon", "fdc_id": "5"}}
+    match = find_food("cinnamon", index_of(spice, aliases=aliases))
+    assert (match.food, match.reason) == (spice, "alias")
+    assert match_food("cinnamon", index_of(spice, aliases=aliases)) == (spice, 1)
+
+
+def test_load_aliases_and_find_stale_entries(tmp_path):
+    path = tmp_path / "aliases.yaml"
+    path.write_text(
+        "rolled oats:\n  fdc_id: 1\n  description: Oats, rolled\n"
+        "cinnamon:\n  fdc_id: 99\n  description: Spices, cinnamon, ground\n"
+        "honey:\n  fdc_id: 2\n  description: Honey, raw\n",
+        encoding="utf-8",
+    )
+    aliases = load_aliases(path)
+    assert aliases[frozenset({"rolled", "oat"})]["fdc_id"] == 1
+    assert alias_problems(aliases, INDEX) == [
+        "cinnamon: fdc_id 99 is not in the index",
+        "honey: fdc_id 2 is 'Honey', not 'Honey, raw'",
+    ]
+    assert load_aliases(tmp_path / "missing.yaml") == {}
+
+
+def test_the_reviewed_alias_file_is_well_formed():
+    aliases = load_aliases()
+    addendum = {food["fdc_id"]: food for food in load_addendum()}
+    for entry in aliases.values():
+        fdc_id = str(entry["fdc_id"])
+        assert entry["description"], entry
+        if fdc_id.startswith(ADDENDUM_PREFIX):
+            assert addendum[fdc_id]["description"] == entry["description"], entry
+        else:
+            assert fdc_id.isdigit(), entry
+
+
+def test_the_addendum_file_is_well_formed():
+    foods = load_addendum()  # raises on a malformed entry
+    assert foods
+    for food in foods:
+        assert food["fdc_id"].startswith(ADDENDUM_PREFIX)
+        assert food["source"]
+
+
+def test_sea_salt_comes_from_the_addendum():
+    foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
+    index = index_of(*foods)
+    match = find_food("sea salt", index)
+    assert match.food["fdc_id"] == "addendum:sea-salt"
+    recipe = recipe_with([ingredient("1 tsp sea salt", "sea salt", 1, "tsp")])
+    nutrition = calculate_recipe_nutrition(recipe, index)
+    assert nutrition["status"] == "calculated"
+    assert nutrition["amounts"]["sodium_mg"] == pytest.approx(2200.02)  # 5.6 g x 39286 mg per 100 g
+
+
+GOOD_ADDENDUM = """\
+sea-salt:
+  description: Salt, sea
+  per_100g: {calories_kcal: 0, carbohydrates_g: 0, fiber_g: 0, sugar_alcohols_g: 0,
+             protein_g: 0, fat_g: 0, saturated_fat_g: 0, sodium_mg: 39286}
+  portions: {tsp: 5.6}
+  source: a label
+"""
+
+
+@pytest.mark.parametrize(
+    "broken, message",
+    [
+        ("  source: a label\n", "needs a description and a source"),
+        ("sodium_mg: 39286", "has no value for sodium_mg"),
+        ("{tsp: 5.6}", "isn't a positive weight"),
+    ],
+)
+def test_a_malformed_addendum_entry_is_an_error(tmp_path, broken, message):
+    path = tmp_path / "addendum.yaml"
+    replacement = {
+        "  source: a label\n": "",
+        "sodium_mg: 39286": "sodium_mg_typo: 1",
+        "{tsp: 5.6}": "{tsp: 0}",
+    }[broken]
+    path.write_text(GOOD_ADDENDUM.replace(broken, replacement), encoding="utf-8")
+    with pytest.raises(ValueError, match=message):
+        load_addendum(path)
+
+
+def test_addendum_is_added_to_a_loaded_index(tmp_path):
+    good = tmp_path / "addendum.yaml"
+    good.write_text(GOOD_ADDENDUM, encoding="utf-8")
+    assert load_addendum(tmp_path / "missing.yaml") == []
+    (food,) = load_addendum(good)
+    assert (food["fdc_id"], food["portions"]) == ("addendum:sea-salt", {"tsp": 5.6})
 
 
 def test_net_carbs_are_carbs_minus_fiber_minus_sugar_alcohols():
@@ -339,16 +534,22 @@ def test_an_old_cache_is_rebuilt(tmp_path, monkeypatch):
     cache.write_text('{"foods": []}', encoding="utf-8")  # no version: built by older code
     built = {
         "version": INDEX_VERSION,
-        "foods": [{"description": "Honey", "per_100g": {}, "portions": {}}],
+        "foods": [{"fdc_id": "2", "description": "Honey", "per_100g": {}, "portions": {}}],
     }
     monkeypatch.setattr(calculate_nutrition, "build_nutrition_index", lambda fdc_dir: built)
 
-    index = load_or_build_index(tmp_path, cache)
+    addendum = tmp_path / "addendum.yaml"
+    addendum.write_text(GOOD_ADDENDUM, encoding="utf-8")
+
+    index = load_or_build_index(tmp_path, cache, addendum_path=tmp_path / "none.yaml")
 
     assert [f["description"] for f in index["foods"]] == ["Honey"]
     assert '"version"' in cache.read_text(encoding="utf-8")
-    again = load_or_build_index(tmp_path, cache)  # current version: loaded, not rebuilt
+    # Current version: loaded, not rebuilt; the addendum is added in memory only.
+    again = load_or_build_index(tmp_path, cache, addendum_path=addendum)
     assert again["foods"][0]["_tokens"] == {"honey"}
+    assert again["_by_id"]["addendum:sea-salt"]["_tokens"] == {"salt", "sea"}
+    assert "Salt, sea" not in cache.read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize(

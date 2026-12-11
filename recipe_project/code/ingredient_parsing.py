@@ -48,6 +48,7 @@ UNIT_MAP = {
     **dict.fromkeys(["stick", "sticks"], "stick"),
     **dict.fromkeys(["clove", "cloves"], "clove"),
     **dict.fromkeys(["inch", "inches"], "inch"),
+    **dict.fromkeys(["stalk", "stalks", "rib", "ribs"], "stalk"),  # "2 ribs celery"
     **dict.fromkeys(["small"], "small"),
     **dict.fromkeys(["medium", "med"], "medium"),
     **dict.fromkeys(["large", "lg"], "large"),
@@ -105,11 +106,32 @@ def _split_unit(rest):
     return unit, rest[one_word.end() :]
 
 
+_SIZE_UNITS = {"small", "medium", "large"}
+# "5 small cloves garlic": the clove is the unit, the size a note.
+_SIZED_CLOVE_RE = re.compile(r"^\s*cloves?\b\.?", re.IGNORECASE)
+# "2 garlic cloves, minced": the clove comes after the food. Only garlic, so
+# "5 whole cloves" (the spice) stays a name.
+_GARLIC_CLOVE_RE = re.compile(r"^(?P<food>(?:\w+\s+)?garlic)\s+cloves?\b", re.IGNORECASE)
+
+
+def _clove_unit(unit, rest):
+    """(unit, rest, size note) with garlic cloves read as the clove unit."""
+    if unit in _SIZE_UNITS:
+        clove = _SIZED_CLOVE_RE.match(rest)
+        if clove:
+            return "clove", rest[clove.end() :], unit
+    if unit is None:
+        garlic = _GARLIC_CLOVE_RE.match(rest.strip())
+        if garlic:
+            return "clove", garlic.group("food") + rest.strip()[garlic.end() :], None
+    return unit, rest, None
+
+
 # Amounts left to the cook: never counted toward nutrition, listed in its
 # footnote instead ("Not included: salt to taste").
 _TO_TASTE_RE = re.compile(
     r"\b(?:to\s+taste|as\s+needed|as\s+desired|if\s+desired|optional(?:ly)?"
-    r"|(?:for|to)\s+garnish|for\s+serving)\b",
+    r"|(?:for|to)\s+garnish|for\s+serving|pinch(?:es)?|dash(?:es)?)\b",
     re.IGNORECASE,
 )
 _TO_TASTE_UNITS = {"pinch", "dash"}
@@ -165,6 +187,9 @@ def parse_ingredient_line(line: str):
         rest = text[amount.end() :]
         # A unit glued to the amount: "1/2c water", "200g tofu".
         unit, rest = _split_unit(rest)
+        unit, rest, size = _clove_unit(unit, rest)
+        if size:
+            extra_notes.append(size)
 
     name = rest.strip().lower()
     name = re.sub(r"^of\s+", "", name)  # "1/2 cup of sugar"
@@ -288,7 +313,20 @@ INGREDIENT_SYNONYMS = {
 
 # Purely mechanical prep words: they never change which food an ingredient
 # is, so they're always safe to strip into `notes` before synonym lookup.
-COSMETIC_PREP_WORDS = {"chopped", "minced", "diced", "sliced"}
+COSMETIC_PREP_WORDS = {
+    "chopped",
+    "minced",
+    "diced",
+    "sliced",
+    "melted",
+    "softened",
+    "peeled",
+    "finely",
+    "roughly",
+    "coarsely",
+    "thinly",
+    "divided",
+}
 
 # Identity-changing prep words: "dried"/"dehydrated" apples are a
 # meaningfully different food (and different nutrition) from fresh apples,
@@ -302,6 +340,8 @@ PREPARATION_WORDS = COSMETIC_PREP_WORDS | IDENTITY_PREP_WORDS
 def singularize(word: str) -> str:
     if word.endswith("ies"):
         return word[:-3] + "y"
+    if word.endswith("oes"):  # potatoes, tomatoes
+        return word[:-2]
     if word.endswith("s") and not word.endswith("ss"):
         return word[:-1]
     return word
@@ -314,8 +354,11 @@ def normalize_ingredient_name(name: str):
     """
     tokens = name.lower().split()
 
-    cosmetic_stripped = [t for t in tokens if t not in COSMETIC_PREP_WORDS]
-    core_tokens = [t for t in cosmetic_stripped if t not in IDENTITY_PREP_WORDS]
+    def bare(token):  # "minced," is still "minced"
+        return token.rstrip(",;:.")
+
+    cosmetic_stripped = [t for t in tokens if bare(t) not in COSMETIC_PREP_WORDS]
+    core_tokens = [t for t in cosmetic_stripped if bare(t) not in IDENTITY_PREP_WORDS]
 
     # Try synonym matches from least- to most-aggressively stripped, so an
     # identity-changing word like "dried" stays available to match a key
@@ -330,7 +373,7 @@ def normalize_ingredient_name(name: str):
 
     # No synonym match at any stage: fall back to plain singularization,
     # with all prep words (cosmetic and identity) moved to notes.
-    normalized = " ".join(singularize(t) for t in core_tokens)
-    notes = [t for t in tokens if t not in core_tokens]
+    normalized = " ".join(singularize(t) for t in core_tokens).strip(" ,;:")
+    notes = [bare(t) for t in tokens if t not in core_tokens]
     notes_text = ", ".join(notes) if notes else None
     return normalized, notes_text

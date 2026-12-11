@@ -1,0 +1,37 @@
+# Foods the recipes use that the USDA SR Legacy and Foundation tables (the
+# ones calculate_nutrition.py indexes) don't have. Added to the index as
+# "addendum:<key>"; a name matches one exactly by its description, or through
+# food_aliases.yaml.
+#
+# Every entry needs:
+#   description  how it's named, USDA style ("Salt, sea" matches "sea salt")
+#   per_100g     a value for each nutrient: calories_kcal, carbohydrates_g,
+#                fiber_g, sugar_alcohols_g, protein_g, fat_g, saturated_fat_g,
+#                sodium_mg (0 only when the source says the food has none)
+#   portions     grams per unit (tsp, tbsp, cup, medium, ...), from the source
+#   source       where every number came from, so it can be checked
+#   note         (optional) anything a reader should know
+
+sea-salt:
+  description: Salt, sea
+  per_100g:
+    calories_kcal: 0
+    carbohydrates_g: 0
+    fiber_g: 0
+    sugar_alcohols_g: 0
+    protein_g: 0
+    fat_g: 0
+    saturated_fat_g: 0
+    sodium_mg: 39286
+  portions:
+    tsp: 5.6
+    tbsp: 16.8
+  source: >-
+    USDA FoodData Central, Branded Foods, fdc_id 1107757 (Morton Salt, Inc.,
+    Fine Sea Salt; label: 1/4 tsp = 1.4 g, 550 mg sodium, 0 calories, fat,
+    carbohydrate and protein). tsp and tbsp are 4 and 12 times the 1/4 tsp
+    serving.
+  note: >-
+    Fine sea salt. Coarse or flaky sea salt weighs less per teaspoon and so
+    has less sodium per teaspoon; it isn't matched to this entry. The label
+    has no fiber, saturated fat or sugar alcohols, which salt doesn't contain.

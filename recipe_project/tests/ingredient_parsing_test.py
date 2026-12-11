@@ -115,6 +115,41 @@ def test_count_unit_keeps_the_food_name():
     assert result["name"] == "garlic, minced"
 
 
+@pytest.mark.parametrize(
+    "line, unit, normalized, notes",
+    [
+        # The clove after the food, or after a size: used to be named
+        # "garlic clove" / "cloves garlic" and never match garlic.
+        ("2 garlic cloves, minced", "clove", "garlic", "minced"),
+        ("10 fresh garlic cloves", "clove", "garlic", "fresh"),
+        ("5 small cloves garlic", "clove", "garlic", "small"),
+        ("1 large clove garlic, minced", "clove", "garlic", "large, minced"),
+        # Not garlic: whole cloves are the spice, and stay its name.
+        ("5 whole cloves", None, "whole clove", None),
+        ("2 stalks celery", "stalk", "celery", None),
+        ("2 ribs celery", "stalk", "celery", None),
+    ],
+)
+def test_count_units_found_in_the_name(line, unit, normalized, notes):
+    result = parse_ingredient_line(line)
+    assert (result["unit"], result["normalized_name"], result["notes"]) == (unit, normalized, notes)
+
+
+@pytest.mark.parametrize(
+    "line, normalized, notes",
+    [
+        ("1 cup coconut oil, melted", "coconut oil", "melted"),
+        ("2 tbsp butter, softened", "butter", "softened"),
+        ("1 onion, finely chopped", "onion", "finely, chopped"),
+        ("6 medium potatoes", "potato", None),
+        ("3 tomatoes", "tomato", None),
+    ],
+)
+def test_normalized_names(line, normalized, notes):
+    result = parse_ingredient_line(line)
+    assert (result["normalized_name"], result["notes"]) == (normalized, notes)
+
+
 # -------------------------
 # Name cleanup
 # -------------------------
