@@ -19,7 +19,7 @@ _Last updated: 2026-12-11_
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 76.38% (floor 75%, target 80%), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 86.72% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -92,6 +92,12 @@ copies or scratch output first; the real folder is only ever read.
   footer.
 - The page lists source files with full local paths; fine locally, hide or
   shorten them before hosting.
+
+**Code standards follow-up:**
+- **Decide on a code organization** (folder layout, package vs. loose
+  modules in `code/`, where scripts and libraries go). Look at what standard
+  Python project layouts use, choose one, add it to `docs/CODE_STANDARDS.md`,
+  then move the code in its own PR.
 
 **Medium priority:**
 - **Add menus to the app.** Meal plans as their own kind of page (a week of
