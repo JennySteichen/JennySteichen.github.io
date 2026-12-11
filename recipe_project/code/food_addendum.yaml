@@ -723,3 +723,45 @@ puffed-amaranth:
     found.
   note: >-
     Plain puffed (popped) amaranth, no added sugar.
+
+flaxseed-whole:
+  description: Flaxseed, whole, brown
+  per_100g:
+    calories_kcal: 533.33
+    carbohydrates_g: 30
+    fiber_g: 26.67
+    sugar_alcohols_g: 0
+    protein_g: 16.67
+    fat_g: 43.33
+    saturated_fat_g: 3.33
+    sodium_mg: 33.33
+  portions:
+    tbsp: 10
+  source: >-
+    Package label of whole brown flaxseed, read by the recipe owner
+    (2026-12-11): 3 Tbsp (30 g) = 160 calories, 13 g fat, 1 g saturated
+    fat, 10 mg sodium, 9 g carbohydrate, 8 g fiber, 5 g protein. Close to
+    USDA SR Legacy 'Seeds, flaxseed' (fdc_id 169414), whose 1 Tbsp whole is
+    10.3 g.
+  note: >-
+    Whole seeds. Ground flax is lighter by volume: see flaxseed-ground.
+
+flaxseed-ground:
+  description: Flaxseed, ground
+  per_100g:
+    calories_kcal: 600
+    carbohydrates_g: 26.67
+    fiber_g: 20
+    sugar_alcohols_g: 0
+    protein_g: 20
+    fat_g: 46.67
+    saturated_fat_g: 3.33
+    sodium_mg: null
+  portions:
+    tbsp: 7.5
+  source: >-
+    Package label of ground flaxseed, read by the recipe owner (2026-12-11):
+    2 Tbsp (15 g) = 90 calories, 7 g fat, 0.5 g saturated fat, 4 g
+    carbohydrate, 3 g fiber, 3 g protein. Sodium was not given.
+  note: >-
+    Ground (milled) flaxseed and flax meal.

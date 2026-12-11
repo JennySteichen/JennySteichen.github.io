@@ -79,6 +79,12 @@ bitter melon:
 bragg liquid amino:
   description: Liquid aminos
   fdc_id: addendum:liquid-aminos-bragg
+brown flax seed:
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
+brown flaxseed:
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
 butter:
   description: Butter, salted
   fdc_id: 173410
@@ -190,14 +196,17 @@ fine sea salt:
   description: Salt, sea
   fdc_id: addendum:sea-salt
 flax meal:
-  description: Seeds, flaxseed
-  fdc_id: 169414
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
 flax seed:
-  description: Seeds, flaxseed
-  fdc_id: 169414
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
 flaxseed:
-  description: Seeds, flaxseed
-  fdc_id: 169414
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
+flaxseed meal:
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
 fresh cilantro:
   description: Coriander (cilantro) leaves, raw
   fdc_id: 169997
@@ -284,9 +293,15 @@ ground coriander:
 ground cumin:
   description: Spices, cumin seed
   fdc_id: 170923
+ground flax:
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
+ground flax seed:
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
 ground flaxseed:
-  description: Seeds, flaxseed
-  fdc_id: 169414
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
 ground ginger:
   description: Spices, ginger, ground
   fdc_id: 170926
@@ -340,6 +355,9 @@ masoor lentil:
 mayonnaise:
   description: Salad dressing, mayonnaise, regular
   fdc_id: 171009
+milled flaxseed:
+  description: Flaxseed, ground
+  fdc_id: addendum:flaxseed-ground
 monk fruit erythritol sweetener:
   description: Sweetener, monk fruit with erythritol
   fdc_id: addendum:monk-fruit-sweetener
@@ -578,6 +596,12 @@ white urad lentil:
 whole egg:
   description: Egg, whole, raw, fresh
   fdc_id: 171287
+whole flax seed:
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
+whole flaxseed:
+  description: Flaxseed, whole, brown
+  fdc_id: addendum:flaxseed-whole
 whole moong:
   description: Mung beans, whole, green
   fdc_id: addendum:mung-beans-whole

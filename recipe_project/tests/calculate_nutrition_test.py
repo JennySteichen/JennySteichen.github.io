@@ -395,6 +395,21 @@ def test_plain_hemp_milk_is_tempt_original_unless_unsweetened():
     assert amounts["carbohydrates_g"] == pytest.approx(8, abs=0.1)
 
 
+def test_whole_and_ground_flax_are_their_own_labels():
+    foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
+    index = index_of(*foods, aliases=load_aliases())
+    whole = recipe_with([ingredient("3 tbsp flax seeds", "flax seeds", 3, "tbsp")])
+    ground = recipe_with([ingredient("2 tbsp ground flax", "ground flax", 2, "tbsp")])
+    whole_amounts = calculate_recipe_nutrition(whole, index)["amounts"]
+    ground_nutrition = calculate_recipe_nutrition(ground, index)
+    # Each label's own serving: 3 Tbsp whole = 160 kcal; 2 Tbsp ground = 90 kcal.
+    assert whole_amounts["calories_kcal"] == pytest.approx(160, abs=0.1)
+    assert whole_amounts["fiber_g"] == pytest.approx(8, abs=0.01)
+    assert ground_nutrition["status"] == "calculated"
+    assert ground_nutrition["amounts"]["calories_kcal"] == pytest.approx(90, abs=0.1)
+    assert ground_nutrition["amounts"]["sodium_mg"] is None  # not on the label
+
+
 def test_curry_leaves_count_by_the_weighed_leaf():
     leaves = food("50", "Curry leaves", {"calories_kcal": 97}, {"leaf": 0.167})
     assert convert_to_grams(18, None, leaves) == pytest.approx(3.0, abs=0.01)
