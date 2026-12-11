@@ -74,10 +74,12 @@ _LABEL_START = r"(?:(?<![a-z])|(?<=\dg)|(?<=\dmg))"
 _RANGE_AFTER_RE = re.compile(r"\s*(?:[-–—]\s*\d|%|to\s+\d)", re.IGNORECASE)
 _RANGE_BEFORE_RE = re.compile(r"(?:\d\s*[-–—]|\d\s+to)\s*$", re.IGNORECASE)
 
-# "Calories: ~390", "Protein 22 g", "CALORIES: 76TOTAL FAT" -- a name, an optional
-# colon and "~"/"about", then the number.
+# "Calories: ~390", "Protein 22 g", "CALORIES: 76TOTAL FAT", "TOTAL FAT (g) 33" -- a
+# name, an optional unit in parentheses, an optional colon and "~"/"about", then
+# the number. A unit in parentheses is the field's own (g for fat, mg for sodium).
 _LABEL_FIRST_RE = re.compile(
-    rf"{_LABEL_START}({_LABEL})\s*:?\s*(?:~|about\s+|approx\.?\s+)?{_NUMBER}{_UNIT}",
+    rf"{_LABEL_START}({_LABEL})\s*(?:\((?:g|mg|kcal)\)\s*)?:?\s*(?:~|about\s+|approx\.?\s+)?"
+    rf"{_NUMBER}{_UNIT}",
     re.IGNORECASE,
 )
 # "268 Calories", "9g Total Fat", "1.2g net carbs".
@@ -213,11 +215,16 @@ def _basis(text, recipe_servings):
 
     label = None
     size = _SERVING_SIZE_RE.search(text)
-    if size:
+    # "Per serving: 355 calories, ..." names no size: the text after the colon
+    # is the nutrition itself, not a label.
+    if size and not find_amounts(size.group(1)):
         label = size.group(1).strip()
-    else:
+    elif not size:
         for paren in _PAREN_RE.findall(text):
-            if not re.search(r"%|calories", paren, re.IGNORECASE):
+            # Not a unit ("TOTAL FAT (g) 33"), a percentage or amounts.
+            if not re.search(r"%|calories", paren, re.IGNORECASE) and not re.fullmatch(
+                r"\s*(?:g|mg|kcal|grams?)\s*", paren, re.IGNORECASE
+            ):
                 label = paren.strip()
                 break
     if label is None:

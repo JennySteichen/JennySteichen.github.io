@@ -37,6 +37,7 @@ from ingredient_parsing import (
     is_ingredient_heading,
     parse_ingredient_heading,
     parse_ingredient_line,
+    split_ingredient_line,
 )
 from logging_utils import configure_logging
 
@@ -79,7 +80,7 @@ def reparse_ingredients(recipe):
         if is_ingredient_heading(line):
             ingredients.append(parse_ingredient_heading(line))
         else:
-            ingredients.append(parse_ingredient_line(line))
+            ingredients.extend(parse_ingredient_line(part) for part in split_ingredient_line(line))
     return ingredients
 
 

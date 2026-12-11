@@ -242,6 +242,28 @@ def test_servings_parsed_and_not_treated_as_content():
     assert recipe["instructions"] == ["Boil it."]
 
 
+def test_two_column_ingredient_line_becomes_two_ingredients():
+    recipe = _parse(
+        [
+            "Flax Crackers",
+            "Ingredients",
+            "1 ½ cups flax seeds 1/3 cup sunflower seeds optional",
+            "Instructions",
+            "Mix and dry.",
+        ]
+    )
+    flax, sunflower = recipe["ingredients"]
+    assert (flax["raw_text"], flax["quantity"], flax.get("kind")) == (
+        "1 ½ cups flax seeds",
+        1.5,
+        None,
+    )
+    assert (sunflower["raw_text"], sunflower.get("kind")) == (
+        "1/3 cup sunflower seeds optional",
+        "to_taste",
+    )
+
+
 def test_title_label_not_stored_in_title():
     recipe = _parse(["Title: Almond Milk", "Ingredients", "1 c almonds", "Instructions", "Blend."])
     assert recipe["title"] == "Almond Milk"

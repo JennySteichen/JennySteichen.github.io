@@ -26,6 +26,7 @@ from ingredient_parsing import (
     is_ingredient_heading,
     parse_ingredient_heading,
     parse_ingredient_line,
+    split_ingredient_line,
 )
 from logging_utils import configure_logging
 from read_file_utils import convert_doc_to_text, read_text_file_safely
@@ -719,7 +720,10 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
             elif is_ingredient_heading(line):
                 ingredients.append(parse_ingredient_heading(line))  # "Spices", "Optional:"
             else:
-                ingredients.append(parse_ingredient_line(line))
+                # Two ingredients run together on one line become two.
+                ingredients.extend(
+                    parse_ingredient_line(part) for part in split_ingredient_line(line)
+                )
 
         elif current_section == "instructions":
             if instructions and _continues_previous_line(instructions[-1], line):

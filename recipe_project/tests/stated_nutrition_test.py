@@ -244,6 +244,36 @@ def test_serving_labels(heading, label):
     assert (record["basis"], record["basis_label"]) == ("serving", label)
 
 
+def test_nutrition_after_per_serving_colon_is_not_a_label():
+    lines = [
+        "Serves 8-10. Per serving: 355 calories, 11 g protein, 61 g carbohydrate, "
+        "8 g fat (1 g saturated), 0 cholesterol, 80 mg sodium, 6 g fiber."
+    ]
+    record = parse_stated_nutrition([lines])
+    assert record is not None
+    assert (record["basis"], record["basis_label"]) == ("serving", None)
+    assert record["amounts"]["calories_kcal"] == 355
+
+
+def test_units_in_parentheses_label_format():
+    lines = [
+        "Nutritional Information",
+        "CALORIES 997",
+        "TOTAL FAT (g) 33",
+        "Saturated Fat (g) 4",
+        "SODIUM (mg) 1307",
+        "TOTAL CARBOHYDRATE (g) 106",
+        "Dietary Fiber (g) 18",
+        "PROTEIN (g) 75",
+    ]
+    record = parse_stated_nutrition([lines])
+    assert record is not None
+    assert (record["basis"], record["basis_label"]) == (None, None)
+    amounts = record["amounts"]
+    assert (amounts["fat_g"], amounts["sodium_mg"], amounts["carbohydrates_g"]) == (33, 1307, 106)
+    assert (amounts["fiber_g"], amounts["protein_g"], amounts["saturated_fat_g"]) == (18, 75, 4)
+
+
 def test_per_recipe_basis():
     record = parse_stated_nutrition([["Nutrition per recipe", "Calories: 1200, Protein: 40 g"]])
     assert record is not None

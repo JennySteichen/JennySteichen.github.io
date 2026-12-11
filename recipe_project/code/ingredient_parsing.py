@@ -152,6 +152,104 @@ _BARE_SEASONINGS = {
 }
 
 
+# A second amount with a unit after the first ("1 ½ cups flax seeds 1/3 cup
+# sunflower seeds optional"): two ingredients run together, as a two-column
+# layout copies. Amounts in parentheses ("1 can (15 oz)") don't count.
+_INNER_AMOUNT_RE = re.compile(rf"(?<![\w/.]){_NUMBER}\s*([A-Za-z]+)\.?(?![A-Za-z])")
+
+
+# Words that tie a following amount to the ingredient before it ("1/2 cup plus
+# 4 Tbsp flour", "fresh mint or 1/8 cup dried", "about 4 cups sliced"), so it
+# doesn't start a new one.
+_JOINING_WORDS = {
+    "or",
+    "plus",
+    "and",
+    "about",
+    "approximately",
+    "approx",
+    "to",
+    "make",
+    "into",
+    "in",
+    "of",
+    "than",
+    "with",
+    "per",
+    "each",
+    "a",
+    "an",
+    "the",
+    "equivalent",
+    "total",
+    "using",
+}
+# Units that measure a piece, not an amount of a new ingredient ("cut into 1/2 inch cubes").
+_NOT_A_NEW_INGREDIENT_UNITS = {"inch"}
+
+
+def _starts_new_ingredient(before):
+    """Whether an amount after `before` (the line so far) begins a new ingredient."""
+    head = before.rstrip()
+    # After a joining mark, or after a bare count ("OR 1 16oz can": a package size).
+    if not head or head[-1] in "+/~-–—=(:" or re.search(rf"(?:\d|[{_FRACTION_CHARS}])$", head):
+        return False
+    last_word = re.findall(r"[A-Za-z]+", head[-20:])
+    if last_word and head.endswith(last_word[-1]) and last_word[-1].lower() in _JOINING_WORDS:
+        return False
+    # Some of the food's name must come first: "1 pkg 14 oz paneer" and "1 15oz can"
+    # are one ingredient with its package size.
+    name = parse_ingredient_line(head)["name"]
+    return bool(re.search(r"[a-z]", name))
+
+
+def split_ingredient_line(line):
+    """
+    The ingredients on one line. A two-column layout copied as text runs two
+    ingredients together ("1 ½ cups flax seeds 1/3 cup sunflower seeds
+    optional"); each amount and unit that starts a new ingredient begins a new
+    line: ["1 ½ cups flax seeds", "1/3 cup sunflower seeds optional"]. Only
+    lines that start with an amount are split; a line of nutrition numbers is not.
+    """
+    text = _clean(line)
+    if not _AMOUNT_RE.match(text) or re.search(r"calorie|kcal", text, re.IGNORECASE):
+        return [line]
+    depth = 0
+    starts = [0]
+    for match in _INNER_AMOUNT_RE.finditer(text):
+        # Skip amounts in parentheses: "4 cup loki squash (about 1/2 lb) 1 tsp ginger".
+        depth = text[: match.start()].count("(") - text[: match.start()].count(")")
+        if depth > 0 or match.start() == 0:
+            continue
+        token = match.group(1)
+        unit = _CASE_SENSITIVE_UNITS.get(token) or UNIT_MAP.get(token.lower())
+        if unit is None or unit in _NOT_A_NEW_INGREDIENT_UNITS:
+            continue
+        if _starts_new_ingredient(text[starts[-1] : match.start()]):
+            starts.append(match.start())
+    if len(starts) == 1:
+        return [line]
+    ends = [*starts[1:], len(text)]
+    return [text[a:b].strip(" ,;") for a, b in zip(starts, ends, strict=True)]
+
+
+def has_second_amount(rest, leading_amount=True):
+    """True when the text after the first amount holds another amount and unit.
+    Without a leading amount ("Optional: 1 tsp vanilla") the first one found
+    inside is the line's own, so it takes two."""
+    outside = re.sub(r"\([^)]*\)", " ", rest)
+    needed = 1 if leading_amount else 2
+    for match in _INNER_AMOUNT_RE.finditer(outside):
+        token = match.group(1)
+        # "1/4 cup fresh mint or 1/8 cup dried mint": one ingredient, two choices.
+        alternative = re.search(r"\bor\s*$", outside[: match.start()], re.IGNORECASE)
+        if not alternative and (token in _CASE_SENSITIVE_UNITS or token.lower() in UNIT_MAP):
+            needed -= 1
+            if needed == 0:
+                return True
+    return False
+
+
 def _is_to_taste(text, quantity, unit, name):
     if unit in _TO_TASTE_UNITS or _TO_TASTE_RE.search(text):
         return True
@@ -160,7 +258,7 @@ def _is_to_taste(text, quantity, unit, name):
 
 def _clean(line):
     """Undo HTML escapes ("&amp;") and invisible characters a copied line can start with."""
-    line = html.unescape(line).replace("⠀", " ").replace(" ", " ")
+    line = html.unescape(line).replace("⠀", " ").replace(" ", " ").replace("⁄", "/")
     return " ".join(line.split())
 
 
@@ -206,7 +304,11 @@ def parse_ingredient_line(line: str):
         "unit": unit,
         "notes": notes,
     }
-    if _is_to_taste(text, quantity, unit, name):
+    if has_second_amount(rest, leading_amount=amount is not None):
+        # Two ingredients on one line: neither may be dropped as "optional", so
+        # the line counts and, being no single food, stays unknown.
+        result["notes"] = ", ".join(filter(None, ["two ingredients on one line", notes]))
+    elif _is_to_taste(text, quantity, unit, name):
         result["kind"] = "to_taste"
     return result
 

@@ -13,6 +13,7 @@ from ingredient_parsing import (
     parse_ingredient_heading,
     parse_ingredient_line,
     parse_quantity,
+    split_ingredient_line,
 )
 
 
@@ -285,3 +286,80 @@ def test_to_taste(line):
 )
 def test_not_to_taste(line):
     assert "kind" not in parse_ingredient_line(line)
+
+
+@pytest.mark.parametrize(
+    "line, parts",
+    [
+        (
+            "1 ½ cups flax seeds 1/3 cup sunflower seeds optional",
+            ["1 ½ cups flax seeds", "1/3 cup sunflower seeds optional"],
+        ),
+        (
+            "½ cup olive oil 1 1/4 cup basmati rice 2 Tbsp tomato paste",
+            ["½ cup olive oil", "1 1/4 cup basmati rice", "2 Tbsp tomato paste"],
+        ),
+        ("2 cloves garlic 1 tsp salt", ["2 cloves garlic", "1 tsp salt"]),
+        (
+            "4 cup loki squash (about 1/2 lb) 1 tsp ginger",
+            ["4 cup loki squash (about 1/2 lb)", "1 tsp ginger"],
+        ),
+        (
+            "⠀ 1⁄4 cup hemp seeds ⠀ ½ cup hemp seeds, ~80g",
+            ["1/4 cup hemp seeds", "½ cup hemp seeds, ~80g"],
+        ),
+    ],
+)
+def test_two_ingredients_on_one_line_are_split(line, parts):
+    assert split_ingredient_line(line) == parts
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1/2 cup plus 4 Tablespoons all-purpose flour",
+        "1/4 cup fresh mint or 1/8 cup dried mint (optional)",
+        "1 cup dried chickpeas OR 1 16oz can chickpeas, drained",
+        "1 pkg 14 oz paneer",
+        "1 15oz can refried beans",
+        "1 c potatoes, cut into 1/2 inch cubes",
+        "2 large leeks, white and light-green parts, about 4 cups thinly sliced",
+        "2 cups / 75g firmly packed fresh baby spinach",
+        "1.5c+2TBSP Rice Dream",
+        "1 can coconut milk, approximately 13.5 to 14 ounces",
+        "2 eggs + enough egg whites to make 1 cup",
+        "1 tbsp coconut oil, plus ½ tsp for frying",
+        "125 calories | 1.4g net carbs | .1g protein | 13.5g fat 422 calories | 4.9g net carbs",
+        "Optional: 1 tsp vanilla or stevia for flavor",
+    ],
+)
+def test_one_ingredient_is_not_split(line):
+    assert split_ingredient_line(line) == [line]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1 ½ cups flax seeds 1/3 cup sunflower seeds optional",
+        "1 bunch cilantro, washed well and chopped ½ cup celery optional",
+        "Optional: 1 cup chana daal 1 oz tomato paste",
+    ],
+)
+def test_two_ingredients_on_one_line_are_not_dropped_as_optional(line):
+    parsed = parse_ingredient_line(line)
+    assert "kind" not in parsed
+    assert "two ingredients on one line" in parsed["notes"]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1 can (15 oz) chickpeas, optional",
+        "2 tbsp chopped cilantro, for garnish",
+        "1/4 cup fresh mint or 1/8 cup dried mint (optional)",
+        "Optional: 1 tsp vanilla or stevia for flavor",
+        "hot water--1/8 cup or more, as needed",
+    ],
+)
+def test_an_amount_in_parentheses_is_not_a_second_ingredient(line):
+    assert parse_ingredient_line(line).get("kind") == "to_taste"
