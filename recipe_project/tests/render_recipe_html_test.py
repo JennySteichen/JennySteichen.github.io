@@ -162,3 +162,26 @@ def test_worked_out_net_carbs_show_without_a_note(tmp_path):
     assert "Net carbs</th> <td>50 g</td>" in html
     assert "Net carbs =" not in html
     assert "Sugar alcohols</th> <td>0 g</td>" in html
+
+
+def test_ingredient_heading_shows_bold_without_amount(tmp_path):
+    heading = {
+        "raw_text": "Spices:",
+        "name": "Spices",
+        "normalized_name": "spices",
+        "quantity": None,
+        "unit": None,
+        "notes": None,
+        "kind": "heading",
+    }
+    oats = {
+        "raw_text": "1/2 cup oats",
+        "name": "oats",
+        "quantity": 0.5,
+        "unit": "cup",
+        "notes": None,
+    }
+    html = text_of(render(tmp_path, {**RECIPE, "ingredients": [heading, oats]}))
+
+    assert '<li class="ingredient-heading"><strong>Spices</strong></li>' in html
+    assert "oats" in html

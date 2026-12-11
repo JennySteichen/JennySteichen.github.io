@@ -21,7 +21,12 @@ from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
 from config_utils import load_config
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
-from ingredient_parsing import parse_ingredient_line
+from ingredient_parsing import (
+    is_ingredient_debris,
+    is_ingredient_heading,
+    parse_ingredient_heading,
+    parse_ingredient_line,
+)
 from logging_utils import configure_logging
 from read_file_utils import convert_doc_to_text, read_text_file_safely
 from schema_validator import validate_recipe
@@ -661,7 +666,12 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         elif current_section == "ingredients":
             if not has_headings and (_METADATA_LABEL_RE.match(line) or _URL_RE.match(line)):
                 continue  # "SOURCE: Jenny Steichen" or a web address above the list
-            ingredients.append(parse_ingredient_line(line))
+            if is_ingredient_debris(line):
+                logger.debug("Not an ingredient, dropped: %s", line)
+            elif is_ingredient_heading(line):
+                ingredients.append(parse_ingredient_heading(line))  # "Spices", "Optional:"
+            else:
+                ingredients.append(parse_ingredient_line(line))
 
         elif current_section == "instructions":
             if instructions and _continues_previous_line(instructions[-1], line):

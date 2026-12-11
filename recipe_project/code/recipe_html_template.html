@@ -79,6 +79,9 @@
   <h2>Ingredients</h2>
   <ul class="ingredients">
     {% for ing in recipe.ingredients %}
+      {% if ing.kind == "heading" %}
+      <li class="ingredient-heading"><strong>{{ ing.name }}</strong></li>
+      {% else %}
       <li>
         {% if ing.quantity is not none %}
           <span class="quantity">{{ ing.quantity|qty }}</span>
@@ -91,6 +94,7 @@
           <span class="notes">({{ ing.notes }})</span>
         {% endif %}
       </li>
+      {% endif %}
     {% endfor %}
   </ul>
 </section>

@@ -597,3 +597,29 @@ def test_ingest_format_fixtures(tmp_path):
         assert r["ingredients"], r["title"]
         assert r["instructions"], r["title"]
         assert validate_recipe(r) == []
+
+
+def test_ingredient_headings_kept_and_debris_dropped():
+    # Regression (Vegan Keto PDFs and others, 2026-12-11 nutrition survey).
+    recipe = _parse(
+        [
+            "Dosa",
+            "Ingredients",
+            "DOSA PANCAKE:",
+            "1 1/2 cups rice",
+            "Elizabeth MacDowell, N.C.| http://www.meatfreeketo.com | liz@meatfreeketo.com",
+            "M(cid:603)(cid:565)(cid:724) F(cid:704)",
+            "Spices",
+            "1 tsp cumin",
+            "Instructions",
+            "Soak the rice.",
+        ]
+    )
+    assert [(i["raw_text"], i.get("kind")) for i in recipe["ingredients"]] == [
+        ("DOSA PANCAKE:", "heading"),
+        ("1 1/2 cups rice", None),
+        ("Spices", "heading"),
+        ("1 tsp cumin", None),
+    ]
+    assert recipe["ingredients"][1]["quantity"] == 1.5
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save

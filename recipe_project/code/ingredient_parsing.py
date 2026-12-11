@@ -1,3 +1,14 @@
+"""
+Ingredient line parsing: "1 1/2 cups rolled oats, chopped" -> quantity 1.5,
+unit "cup", name "rolled oats, chopped", normalized name, notes.
+
+Also tells apart the lines in an ingredient list that aren't ingredients:
+list headings ("Spices", "DOSA PANCAKE:"), kept with kind "heading", and
+debris (attribution and copyright lines, unreadable PDF text), which the
+caller drops.
+"""
+
+import html
 import re
 
 UNICODE_FRACTIONS = {
@@ -11,96 +22,125 @@ UNICODE_FRACTIONS = {
     "⅝": 0.625,
     "⅞": 0.875,
 }
+_FRACTION_CHARS = "".join(UNICODE_FRACTIONS)
 
+# Unit spellings (lowercase, trailing "." removed) -> canonical unit. Size
+# words are units too: "1 large egg" is one large-egg portion, which USDA
+# gives a weight for.
 UNIT_MAP = {
-    "cup": "cup",
-    "cups": "cup",
-    "tbsp": "tbsp",
-    "tablespoon": "tbsp",
-    "tablespoons": "tbsp",
-    "tsp": "tsp",
-    "teaspoon": "tsp",
-    "teaspoons": "tsp",
-    "lb": "lb",
-    "lbs": "lb",
-    "pound": "lb",
-    "pounds": "lb",
-    "oz": "oz",
-    "ounce": "oz",
-    "ounces": "oz",
+    **dict.fromkeys(["c", "cup", "cups"], "cup"),
+    **dict.fromkeys(["tbsp", "tbsps", "tbs", "tbl", "tablespoon", "tablespoons"], "tbsp"),
+    **dict.fromkeys(["tsp", "tsps", "teaspoon", "teaspoons"], "tsp"),
+    **dict.fromkeys(["lb", "lbs", "pound", "pounds"], "lb"),
+    **dict.fromkeys(["oz", "ounce", "ounces"], "oz"),
+    **dict.fromkeys(["fl oz", "fl. oz", "fluid ounce", "fluid ounces"], "fl oz"),
+    **dict.fromkeys(["g", "gm", "gram", "grams"], "g"),
+    **dict.fromkeys(["kg", "kilogram", "kilograms"], "kg"),
+    **dict.fromkeys(["ml", "milliliter", "milliliters", "millilitre", "millilitres"], "ml"),
+    **dict.fromkeys(["l", "liter", "liters", "litre", "litres"], "l"),
+    **dict.fromkeys(["qt", "quart", "quarts"], "quart"),
+    **dict.fromkeys(["pt", "pint", "pints"], "pint"),
+    **dict.fromkeys(["pinch", "pinches"], "pinch"),
+    **dict.fromkeys(["dash", "dashes"], "dash"),
+    **dict.fromkeys(["can", "cans"], "can"),
+    **dict.fromkeys(["jar", "jars"], "jar"),
+    **dict.fromkeys(["package", "packages", "pkg", "pkgs"], "package"),
+    **dict.fromkeys(["stick", "sticks"], "stick"),
+    **dict.fromkeys(["clove", "cloves"], "clove"),
+    **dict.fromkeys(["inch", "inches"], "inch"),
+    **dict.fromkeys(["small"], "small"),
+    **dict.fromkeys(["medium", "med"], "medium"),
+    **dict.fromkeys(["large", "lg"], "large"),
 }
 
+# Case matters only for the one-letter cookbook abbreviations: "1 T sugar" is
+# a tablespoon, "1 t salt" a teaspoon.
+_CASE_SENSITIVE_UNITS = {"T": "tbsp", "t": "tsp"}
 
-def normalize_unit_token(token: str) -> str:
-    """
-    Normalize a unit token for lookup.
-    """
-    token = token.lower().strip()
-
-    # Handle simple plurals
-    if token.endswith("s"):
-        token = token[:-1]
-
-    return token
+# One amount: "1 1/2", "1-1/2", "1 ½", "1½", "1/2", "½", "1.5", ".5", "2".
+_NUMBER = (
+    rf"(?:\d+\s+\d+/\d+|\d+-\d+/\d+|\d+\s*[{_FRACTION_CHARS}]|\d+/\d+"
+    rf"|[{_FRACTION_CHARS}]|\d*\.\d+|\d+)"
+)
+# An amount at the start of the line, optionally a range ("1-2", "3½–4", "2 to 3").
+_AMOUNT_RE = re.compile(
+    rf"^(?P<low>{_NUMBER})(?:\s*(?:-|–|—|to\s)\s*(?P<high>{_NUMBER}))?(?![\d/])"
+)
 
 
 def parse_quantity(token: str):
+    """The number an amount stands for ("1 1/2" -> 1.5, "1-1/2" -> 1.5, "½" -> 0.5),
+    or None when it isn't one."""
     token = token.strip()
-
-    # Exact unicode fraction
-    if token in UNICODE_FRACTIONS:
-        return UNICODE_FRACTIONS[token]
-
-    # Mixed unicode fraction (e.g. 1½)
-    for frac, val in UNICODE_FRACTIONS.items():
-        if token.endswith(frac):
-            try:
-                whole = float(token[:-1])
-                return whole + val
-            except ValueError:
-                pass
-
-    # Simple integer
-    if re.fullmatch(r"\d+", token):
+    mixed = re.fullmatch(r"(\d+)(?:\s+|-)(\d+)/(\d+)", token)
+    if mixed:
+        whole, num, denom = (int(g) for g in mixed.groups())
+        return whole + num / denom if denom else None
+    unicode_mixed = re.fullmatch(rf"(\d*)\s*([{_FRACTION_CHARS}])", token)
+    if unicode_mixed:
+        whole = float(unicode_mixed.group(1) or 0)
+        return whole + UNICODE_FRACTIONS[unicode_mixed.group(2)]
+    fraction = re.fullmatch(r"(\d+)/(\d+)", token)
+    if fraction:
+        num, denom = (int(g) for g in fraction.groups())
+        return num / denom if denom else None
+    if re.fullmatch(r"\d*\.\d+|\d+", token):
         return float(token)
-
-    # Simple fraction 1/2
-    if re.fullmatch(r"\d+/\d+", token):
-        num, denom = token.split("/")
-        return float(num) / float(denom)
-
     return None
+
+
+def _split_unit(rest):
+    """(unit, text after it) from the text after the amount, or (None, rest)."""
+    rest = rest.lstrip(" -")  # "1-inch ginger"
+    two_words = re.match(r"(\S+\s+\S+?)\.?(?=\s|$)", rest)
+    if two_words and two_words.group(1).lower() in UNIT_MAP:  # "fl oz"
+        return UNIT_MAP[two_words.group(1).lower()], rest[two_words.end() :]
+    one_word = re.match(r"([A-Za-z]+)\.?(?=[\s,(]|$)", rest)
+    if not one_word:
+        return None, rest
+    token = one_word.group(1)
+    unit = _CASE_SENSITIVE_UNITS.get(token) or UNIT_MAP.get(token.lower())
+    if unit is None:
+        return None, rest
+    return unit, rest[one_word.end() :]
+
+
+def _clean(line):
+    """Undo HTML escapes ("&amp;") and invisible characters a copied line can start with."""
+    line = html.unescape(line).replace("⠀", " ").replace(" ", " ")
+    return " ".join(line.split())
 
 
 def parse_ingredient_line(line: str):
     """
-    Parse an ingredient line into quantity, unit, name, notes.
+    Parse an ingredient line into quantity, unit, name, notes. A range
+    ("1-2 hot green chillies") takes its lower number -- the same
+    conservative choice as for servings -- and keeps the range in notes.
     """
     original = line
-    tokens = line.lower().split()
+    text = _clean(line)
     quantity = None
     unit = None
-    remaining = tokens[:]
+    extra_notes = []
 
-    if "\ufffd" in line:
-        notes = "encoding error in quantity"
+    if "�" in text:
+        extra_notes.append("encoding error in quantity")
 
-    # Try quantity in first token
-    if remaining:
-        q = parse_quantity(remaining[0])
-        if q is not None:
-            quantity = q
-            remaining = remaining[1:]
+    amount = _AMOUNT_RE.match(text)
+    rest = text
+    if amount:
+        quantity = parse_quantity(amount.group("low"))
+        if amount.group("high") is not None:
+            extra_notes.append(f"range: {amount.group(0).strip()}")
+        rest = text[amount.end() :]
+        # A unit glued to the amount: "1/2c water", "200g tofu".
+        unit, rest = _split_unit(rest)
 
-    # Try unit in next token
-    if remaining:
-        unit_token = normalize_unit_token(remaining[0])
-        if unit_token in UNIT_MAP:
-            unit = UNIT_MAP[unit_token]
-            remaining = remaining[1:]
-
-    name = " ".join(remaining).strip()
+    name = rest.strip().lower()
+    name = re.sub(r"^of\s+", "", name)  # "1/2 cup of sugar"
     normalized_name, notes = normalize_ingredient_name(name)
+    if extra_notes:
+        notes = ", ".join([*extra_notes, *([notes] if notes else [])])
 
     return {
         "raw_text": original,
@@ -110,6 +150,83 @@ def parse_ingredient_line(line: str):
         "unit": unit,
         "notes": notes,
     }
+
+
+# -------------------------
+# Lines in an ingredient list that aren't ingredients
+# -------------------------
+
+# One-word or short labels that head part of an ingredient list.
+_HEADING_WORDS = {
+    "batter",
+    "crust",
+    "dough",
+    "dressing",
+    "filling",
+    "for serving",
+    "for the dressing",
+    "for the sauce",
+    "frosting",
+    "garnish",
+    "glaze",
+    "marinade",
+    "optional",
+    "sauce",
+    "spices",
+    "to serve",
+    "topping",
+    "toppings",
+    "vegetables",
+}
+
+# "Adapted from Cooking Light", "Based on recipe at http://...", "* You found
+# this recipe on ...", "Recipe by ...", "Copyright 2006", "Elizabeth MacDowell,
+# N.C.| http://www.meatfreeketo.com | liz@meatfreeketo.com".
+_ATTRIBUTION_RE = re.compile(
+    r"^[\W_]*(?:adapted\s+from|based\s+on\s+(?:a\s+)?recipe|you\s+found\s+this\s+recipe"
+    r"|recipe\s+(?:by|from|courtesy)|courtesy\s+of|copyright|©)",
+    re.IGNORECASE,
+)
+_WEB_OR_EMAIL_RE = re.compile(r"https?://|www\.|\b[\w.+-]+@[\w-]+\.[a-z]{2,}\b", re.IGNORECASE)
+
+
+def is_ingredient_heading(line: str) -> bool:
+    """'Spices', 'Optional:', 'DOSA PANCAKE:' -- a label within the list, not an ingredient."""
+    text = _clean(line)
+    if not text or _AMOUNT_RE.match(text):
+        return False
+    label = text.rstrip(":").strip().casefold()
+    if label in _HEADING_WORDS:
+        return True
+    return text.endswith(":") and len(text.split()) <= 6
+
+
+def parse_ingredient_heading(line: str):
+    """An ingredient-list heading as an ingredient entry of kind "heading"."""
+    label = _clean(line).rstrip(":").strip()
+    return {
+        "raw_text": line,
+        "name": label,
+        "normalized_name": label.lower(),
+        "quantity": None,
+        "unit": None,
+        "notes": None,
+        "kind": "heading",
+    }
+
+
+def is_ingredient_debris(line: str) -> bool:
+    """
+    A line that is neither an ingredient nor a heading: an attribution or
+    copyright line, a web or email credit, unreadable PDF text
+    ("M(cid:603)(cid:565)..."), or a line with no letters at all.
+    """
+    text = _clean(line)
+    if "(cid:" in text or not re.search(r"[A-Za-z]", text):
+        return True
+    if _ATTRIBUTION_RE.match(text):
+        return True
+    return bool(_WEB_OR_EMAIL_RE.search(text)) and not _AMOUNT_RE.match(text)
 
 
 """
