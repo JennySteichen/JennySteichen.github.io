@@ -7,11 +7,17 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
+import calculate_nutrition
 from calculate_nutrition import (
+    INDEX_VERSION,
+    _portions,
     _tokenize,
     calculate_recipe_nutrition,
     convert_to_grams,
+    is_plain_water,
+    load_or_build_index,
     match_food,
+    portion_unit,
 )
 from schema_validator import validate_recipe
 
@@ -230,3 +236,143 @@ def test_missing_fiber_is_zero_only_when_the_food_has_no_carbohydrate():
     assert amounts["fiber_g"] is None
     assert amounts["net_carbs_g"] is None
     assert amounts["carbohydrates_g"] == 2
+
+
+# -------------------------
+# Units (Phase 4)
+# -------------------------
+
+ONION = food(
+    "9",
+    "Onions, raw",
+    {"calories_kcal": 40},
+    {"cup": 160, "large": 150, "medium": 110, "small": 70},
+)
+GARLIC = food("10", "Garlic, raw", {"calories_kcal": 149}, {"clove": 3, "tsp": 2.8})
+EGG = food("11", "Egg, whole, raw, fresh", {"calories_kcal": 143}, {"large": 50, "medium": 44})
+BAY = food("12", "Spices, bay leaf", {}, {"tsp": 0.6})
+
+
+@pytest.mark.parametrize(
+    "quantity, unit, entry, expected",
+    [
+        (200, "g", OATS, 200),
+        (1, "kg", OATS, 1000),
+        (2, "tbsp", OATS, 10),  # the food's cup weight, 16 tbsp to the cup
+        (236.588, "ml", OATS, 80),
+        (1, "quart", OATS, 320),
+        (2, "clove", GARLIC, 6),
+        (1, "large", ONION, 150),
+        (1, "small", ONION, 70),
+        (2, None, ONION, 220),  # no size: USDA medium
+        (2, None, EGG, 100),  # eggs: large by recipe convention
+        (3, None, BAY, None),  # no medium portion: unknown
+        (1, "clove", ONION, None),  # no clove portion for onion
+        (1, "can", OATS, None),  # can sizes vary
+        # Any volume portion gives the food's density: 2.8 g per tsp, 48 tsp per cup.
+        (1, "cup", GARLIC, 2.8 * 48),
+    ],
+)
+def test_convert_units(quantity, unit, entry, expected):
+    grams = convert_to_grams(quantity, unit, entry)
+    if expected is None:
+        assert grams is None
+    else:
+        assert grams == pytest.approx(expected, rel=1e-3)
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        ("cup", ("cup", True)),
+        ("cup, chopped", ("cup", False)),
+        ("cups", ("cup", True)),
+        ('medium (2-1/2" dia)', ("medium", False)),
+        ("cloves", ("clove", True)),
+        ("tbsp chopped", ("tbsp", False)),
+        ("fl oz", ("fl oz", True)),
+        ("tablespoon", ("tbsp", True)),
+        ("lemon yields", (None, False)),
+        ("", (None, False)),
+        ('1" piece', (None, False)),
+    ],
+)
+def test_portion_unit(text, expected):
+    assert portion_unit(text) == expected
+
+
+def write_csv(path, header, rows):
+    lines = [",".join(header)] + [",".join(f'"{v}"' for v in row) for row in rows]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_portions_read_sr_legacy_modifiers_and_prefer_the_plain_one(tmp_path):
+    write_csv(
+        tmp_path / "measure_unit.csv", ["id", "name"], [["1000", "cup"], ["9999", "undetermined"]]
+    )
+    header = ["id", "fdc_id", "amount", "measure_unit_id", "modifier", "gram_weight"]
+    write_csv(
+        tmp_path / "food_portion.csv",
+        header,
+        [
+            ["1", "onion", "1.0", "9999", "cup, chopped", "160.0"],
+            ["2", "onion", "1.0", "9999", "cup", "150.0"],  # plain wins
+            ["3", "onion", "1.0", "9999", "cup, sliced", "115.0"],
+            ["4", "onion", "1.0", "9999", 'medium (2-1/2"" dia)', "110.0"],
+            ["5", "garlic", "3.0", "9999", "cloves", "9.0"],
+            ["6", "garlic", "1.0", "9999", "lemon yields", "48.0"],  # not a unit
+            ["7", "kale", "1.0", "1000", "", "67.0"],  # Foundation: unit in the id
+            ["8", "kale", "0.0", "9999", "tbsp", "4.0"],  # bad amount
+            ["9", "other", "1.0", "9999", "cup", "99.0"],  # not a wanted food
+        ],
+    )
+    portions = _portions(tmp_path, {"onion", "garlic", "kale"})
+    assert portions == {
+        "onion": {"cup": 150.0, "medium": 110.0},
+        "garlic": {"clove": 3.0},
+        "kale": {"cup": 67.0},
+    }
+
+
+def test_an_old_cache_is_rebuilt(tmp_path, monkeypatch):
+    cache = tmp_path / "index.json"
+    cache.write_text('{"foods": []}', encoding="utf-8")  # no version: built by older code
+    built = {
+        "version": INDEX_VERSION,
+        "foods": [{"description": "Honey", "per_100g": {}, "portions": {}}],
+    }
+    monkeypatch.setattr(calculate_nutrition, "build_nutrition_index", lambda fdc_dir: built)
+
+    index = load_or_build_index(tmp_path, cache)
+
+    assert [f["description"] for f in index["foods"]] == ["Honey"]
+    assert '"version"' in cache.read_text(encoding="utf-8")
+    again = load_or_build_index(tmp_path, cache)  # current version: loaded, not rebuilt
+    assert again["foods"][0]["_tokens"] == {"honey"}
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("water", True),
+        ("warm water", True),
+        ("water (approximately)", True),
+        ("coconut water", False),
+        ("water chestnuts", False),
+        ("", False),
+    ],
+)
+def test_is_plain_water(name, expected):
+    assert is_plain_water(name) is expected
+
+
+def test_water_adds_nothing_whatever_the_amount():
+    nutrition = calculate(
+        [
+            ingredient("1 cup rolled oats", "rolled oats", 1, "cup"),
+            ingredient("Water", "water", None, None),
+            ingredient("2 c warm water", "warm water", 2, "cup"),
+        ]
+    )
+    assert nutrition["status"] == "calculated"
+    assert nutrition["amounts"]["calories_kcal"] == 304

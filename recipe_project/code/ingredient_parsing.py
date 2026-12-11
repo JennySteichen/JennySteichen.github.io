@@ -105,6 +105,36 @@ def _split_unit(rest):
     return unit, rest[one_word.end() :]
 
 
+# Amounts left to the cook: never counted toward nutrition, listed in its
+# footnote instead ("Not included: salt to taste").
+_TO_TASTE_RE = re.compile(
+    r"\b(?:to\s+taste|as\s+needed|as\s+desired|if\s+desired|optional(?:ly)?"
+    r"|(?:for|to)\s+garnish|for\s+serving)\b",
+    re.IGNORECASE,
+)
+_TO_TASTE_UNITS = {"pinch", "dash"}
+# Seasonings named with no amount ("Salt", "Black pepper") are added to taste.
+_BARE_SEASONINGS = {
+    "salt",
+    "sea salt",
+    "kosher salt",
+    "pepper",
+    "black pepper",
+    "ground black pepper",
+    "freshly ground black pepper",
+    "salt and pepper",
+    "salt & pepper",
+    "salt and black pepper",
+    "salt & black pepper",
+}
+
+
+def _is_to_taste(text, quantity, unit, name):
+    if unit in _TO_TASTE_UNITS or _TO_TASTE_RE.search(text):
+        return True
+    return quantity is None and name.strip(" .,;") in _BARE_SEASONINGS
+
+
 def _clean(line):
     """Undo HTML escapes ("&amp;") and invisible characters a copied line can start with."""
     line = html.unescape(line).replace("⠀", " ").replace(" ", " ")
@@ -142,7 +172,7 @@ def parse_ingredient_line(line: str):
     if extra_notes:
         notes = ", ".join([*extra_notes, *([notes] if notes else [])])
 
-    return {
+    result = {
         "raw_text": original,
         "name": name,
         "normalized_name": normalized_name,
@@ -150,6 +180,9 @@ def parse_ingredient_line(line: str):
         "unit": unit,
         "notes": notes,
     }
+    if _is_to_taste(text, quantity, unit, name):
+        result["kind"] = "to_taste"
+    return result
 
 
 # -------------------------

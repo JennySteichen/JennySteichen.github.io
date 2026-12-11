@@ -216,3 +216,36 @@ def test_not_debris(line):
 )
 def test_single_letter_units(line, expected):
     assert parsed(line) == expected
+
+
+# -------------------------
+# To taste
+# -------------------------
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Salt to taste",
+        "salt (to taste)",
+        "salt &amp; pepper to taste",
+        "Salt",
+        "Black pepper",
+        "1 pinch saffron",
+        "Small pinch hing (asafoetida), optional",
+        "1 dash cayenne",
+        "1 Tbsp olive oil (optional)",
+        "Water as needed",
+        "Fresh cilantro, for garnish",
+        "Cooked rice, for serving",
+    ],
+)
+def test_to_taste(line):
+    assert parse_ingredient_line(line).get("kind") == "to_taste"
+
+
+@pytest.mark.parametrize(
+    "line", ["1 tsp salt", "1/2 tsp black pepper", "1 red bell pepper", "2 cups water", "Garlic"]
+)
+def test_not_to_taste(line):
+    assert "kind" not in parse_ingredient_line(line)
