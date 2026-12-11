@@ -13,6 +13,7 @@ from docx.oxml import OxmlElement
 from odf.opendocument import OpenDocumentText
 from odf.text import H, P
 
+import recipe_ingest
 from recipe_ingest import (
     clean_lines,
     clean_title,
@@ -355,6 +356,109 @@ def test_emoji_headings_and_nutrition_estimate():
     )
     assert [i["raw_text"] for i in recipe["ingredients"]] == ["½ cup rolled oats"]
     assert recipe["instructions"] == ["Bake for 25 minutes."]
+    assert recipe["nutrition"]["status"] == "stated"
+    assert recipe["nutrition"]["basis_label"] == "1 muffin"
+    assert recipe["nutrition"]["amounts"] == {"calories_kcal": 110}
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+def test_nutrition_section_in_ingredients_is_stated_not_ingredients():
+    # Regression (Apple Cinnamon Pancakes (Low-Fat, Whole Grain)): the heading
+    # wasn't recognized, so the nutrition lines were parsed as ingredients.
+    recipe = _parse(
+        [
+            "Apple Cinnamon Pancakes",
+            "Ingredients",
+            "1 cup oat flour",
+            "Instructions",
+            "Cook on a hot griddle.",
+            "✅ Nutrition per Serving (2 pancakes = ½ recipe)",
+            "Calories: 330g",
+            "Fat: 3 g",
+            "Net Carbs: 54 g",
+            "Protein: 17 g",
+        ]
+    )
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["1 cup oat flour"]
+    assert recipe["instructions"] == ["Cook on a hot griddle."]
+    nutrition = recipe["nutrition"]
+    assert (nutrition["status"], nutrition["basis_label"]) == ("stated", "2 pancakes = ½ recipe")
+    assert nutrition["amounts"]["calories_kcal"] == 330
+    assert validate_recipe({**recipe, "id": "test"}) == []  # id is set on save
+
+
+def test_stand_alone_nutrition_line_with_wrapped_sodium():
+    # Regression (To Try/Vegetable Soup): a "Per serving" line in the steps,
+    # wrapped so the sodium is on its own line.
+    recipe = _parse(
+        [
+            "Vegetable Soup",
+            "Serves 12",
+            "Ingredients",
+            "2 cups broth",
+            "Instructions",
+            "Cook on low 7-9 hours.",
+            "Per serving: 88 Calories (kcal); 4g Total Fat; 5g Protein; 9g Carbohydrate;",
+            "658mg Sodium",
+            "Food Exchanges: 0 Grain (Starch); 1 Vegetable",
+        ]
+    )
+    assert recipe["instructions"] == [
+        "Cook on low 7-9 hours.",
+        "Food Exchanges: 0 Grain (Starch); 1 Vegetable",
+    ]
+    nutrition = recipe["nutrition"]
+    assert (nutrition["basis"], nutrition["servings"]) == ("serving", 12)
+    assert nutrition["amounts"]["sodium_mg"] == 658
+
+
+def test_yield_in_nutrition_block_fills_missing_servings():
+    recipe = _parse(
+        [
+            "Keto Christmas Crinkle Cookies",
+            "Ingredients",
+            "1 cup almond flour",
+            "Instructions",
+            "Bake for 10 minutes.",
+            "NUTRITION INFORMATION: YIELD: 24 SERVING SIZE: 1 cookie",
+            "Amount Per Serving: CALORIES: 76TOTAL FAT: 6gCARBOHYDRATES: 2g",
+        ]
+    )
+    assert recipe["servings"] == 24
+    assert recipe["nutrition"]["basis_label"] == "1 cookie"
+
+
+def test_stated_nutrition_wins_over_calculation(monkeypatch):
+    def fail(recipe, index):
+        raise AssertionError("stated nutrition must not be recalculated")
+
+    monkeypatch.setattr(recipe_ingest, "calculate_recipe_nutrition", fail)
+    recipe = parse_recipe_block(
+        ["Pancakes", "Ingredients", "1 egg", "Instructions", "Cook.", "344 calories, 29g fat"],
+        "Breakfasts",
+        Path("p.txt"),
+        "/abs/p.txt",
+        nutrition_index={"foods": []},
+    )
+    assert recipe["nutrition"]["status"] == "stated"
+
+
+def test_several_recipes_nutrition_in_one_block_gives_none():
+    # Regression (Vegan Keto PDFs): recipes run together, each with its own line.
+    recipe = _parse(
+        [
+            "Avocado Protein Pudding",
+            "Ingredients",
+            "1 avocado",
+            "Instructions",
+            "Blend.",
+            "481 calories | 5.9g net carbs | 16.6g protein | 40.1g fat",
+            "Creamy Spinach w/ Pepitas",
+            "466 calories | 5g net carbs | 13.8g protein | 38.9g fat",
+        ]
+    )
+    assert recipe["nutrition"] is None
+    assert recipe["instructions"] == ["Blend.", "Creamy Spinach w/ Pepitas"]
 
 
 @pytest.mark.parametrize(

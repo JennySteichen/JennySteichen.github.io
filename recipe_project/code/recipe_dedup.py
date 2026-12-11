@@ -943,8 +943,20 @@ def consolidate(
                 if a["tag"] not in recipe["tags"]:
                     recipe["tags"].append(a["tag"])
 
-        if nutrition_index is not None:
-            # After merging and edits, so it reflects the final ingredient list.
+        # Nutrition the recipe states itself is trusted as given (the kept copy's,
+        # else another copy's); otherwise it is calculated after merging and
+        # edits, so it reflects the final ingredient list.
+        stated = next(
+            (
+                recipes[i]["nutrition"]
+                for i in [canonical, *indexes]
+                if (recipes[i].get("nutrition") or {}).get("status") == "stated"
+            ),
+            None,
+        )
+        if stated is not None:
+            recipe["nutrition"] = copy.deepcopy(stated)
+        elif nutrition_index is not None:
             recipe["nutrition"] = calculate_recipe_nutrition(recipe, nutrition_index)
         out.append(recipe)
 

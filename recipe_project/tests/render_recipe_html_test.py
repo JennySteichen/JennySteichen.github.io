@@ -63,3 +63,88 @@ def test_page_without_optional_sections(tmp_path):
     assert "Dietary adaptations" not in html
     assert "Variations" not in html
     assert "Source files" not in html
+
+
+# -------------------------
+# Nutrition section
+# -------------------------
+
+
+def nutrition(status, basis, amounts, **extra):
+    return {
+        "status": status,
+        "basis": basis,
+        "basis_label": None,
+        "servings": None,
+        "amounts": amounts,
+        "method": "test",
+        "excluded_ingredients": [],
+        "unmatched_ingredients": [],
+        **extra,
+    }
+
+
+def text_of(html):
+    """The page's words with whitespace collapsed, for phrase checks."""
+    return " ".join(html.split())
+
+
+def test_stated_nutrition_shows_its_serving_and_values(tmp_path):
+    stated = nutrition(
+        "stated",
+        "serving",
+        {"calories_kcal": 330.0, "fat_g": 3.0, "net_carbs_g": None},
+        basis_label="2 pancakes = ½ recipe",
+        stated_text=["Calories: 330g", "Net carbs: ~50–54 g"],
+    )
+    html = text_of(render(tmp_path, {**RECIPE, "nutrition": stated}))
+
+    assert "Per serving (2 pancakes = ½ recipe) · serves 4" not in html  # servings: None
+    assert "Per serving (2 pancakes = ½ recipe)" in html
+    assert "Calories</th> <td>330</td>" in html
+    assert "Fat</th> <td>3 g</td>" in html
+    assert "Net carbs</th> <td>not known</td>" in html
+    assert "Protein" not in html  # not stated, not shown
+    assert "As given in the recipe." in html
+    assert "Net carbs: ~50–54 g" in html
+
+
+def test_calculated_per_serving_with_excluded_footnote(tmp_path):
+    calculated = nutrition(
+        "calculated",
+        "serving",
+        {"calories_kcal": 237.054, "sodium_mg": 4.6},
+        servings=4,
+        excluded_ingredients=["salt to taste"],
+    )
+    html = text_of(render(tmp_path, {**RECIPE, "nutrition": calculated}))
+
+    assert "Per serving · serves 4" in html
+    assert "Calories</th> <td>237.1</td>" in html
+    assert "Sodium</th> <td>4.6 mg</td>" in html
+    assert "Calculated from USDA FoodData Central." in html
+    assert "Not included: salt to taste" in html
+
+
+def test_calculated_without_servings_says_per_recipe(tmp_path):
+    calculated = nutrition("calculated", "recipe", {"calories_kcal": 1200.0})
+    html = text_of(render(tmp_path, {**RECIPE, "servings": None, "nutrition": calculated}))
+
+    assert "Per recipe (the whole recipe; the number of servings isn't given)" in html
+
+
+def test_stated_without_a_serving_size_says_so(tmp_path):
+    stated = nutrition("stated", None, {"calories_kcal": 344.0})
+    html = text_of(render(tmp_path, {**RECIPE, "nutrition": stated}))
+
+    assert "As stated in the recipe (serving size not given)" in html
+
+
+def test_unavailable_or_missing_nutrition_says_not_available(tmp_path):
+    unavailable = nutrition(
+        "unavailable", None, None, unmatched_ingredients=["7 cups puffed amaranth"]
+    )
+    for value in (unavailable, None):
+        html = render(tmp_path, {**RECIPE, "nutrition": value})
+        assert "Nutrition information not available." in html
+        assert "Calories" not in html

@@ -7,15 +7,18 @@ products -- from the full FDC CSV export, then for each recipe:
 
   match each ingredient's normalized_name against that index (conservative
   exact-token-containment match, not similarity scoring -- see match_food())
-  -> convert its parsed quantity/unit to grams (FDC per-food portion data
-     where available, a rough volume fallback otherwise)
+  -> convert its parsed quantity/unit to grams (weight units exactly, volume
+     units only through that food's own FDC portion weight)
   -> scale that food's per-100g nutrients to the ingredient's grams
-  -> sum across ingredients, divide by servings
+  -> sum across ingredients; per serving when servings are known, otherwise
+     for the whole recipe
 
-Conservative by design, matching the rest of this pipeline: an ingredient
-that can't be confidently matched, or has no parsed quantity/unit,
-contributes nothing to the total and is reported in `unmatched_ingredients`
-rather than silently guessed at.
+All or nothing: an ingredient that can't be confidently matched or converted
+is listed in `unmatched_ingredients` and the recipe's status is
+"unavailable" with no amounts -- a total missing an ingredient would be
+wrong, and showing nothing is better than showing a wrong number. Amounts
+the cook decides ("salt to taste") are left out on purpose and listed in
+`excluded_ingredients` instead.
 """
 
 import csv
@@ -31,11 +34,25 @@ FDC_NUTRIENT_IDS = {
     1008: "calories_kcal",
     1005: "carbohydrates_g",
     1079: "fiber_g",
+    2000: "sugar_g",  # "Sugars, total including NLEA" (SR Legacy)
+    1063: "sugar_g",  # "Sugars, Total" (Foundation Foods)
     1086: "sugar_alcohols_g",
     1003: "protein_g",
     1004: "fat_g",
     1258: "saturated_fat_g",
+    1093: "sodium_mg",
+    1253: "cholesterol_mg",
 }
+
+# The nutrients a calculated record reports, in display order.
+CALCULATED_FIELDS = tuple(dict.fromkeys(FDC_NUTRIENT_IDS.values()))
+
+METHOD = "USDA FoodData Central (SR Legacy + Foundation) per-ingredient lookup"
+
+# Ingredient kinds that are never counted: list headings, and amounts left to
+# the cook (salt to taste, optional garnish), which go in the footnote.
+NOT_COUNTED_KINDS = {"heading"}
+EXCLUDED_KINDS = {"to_taste"}
 
 # FDC measure_unit.csv ids for the volume units our ingredient parser
 # produces (see ingredient_parsing.py's UNIT_MAP).
@@ -51,15 +68,11 @@ WEIGHT_UNIT_GRAMS = {
     "lb": 453.592,
 }
 
-# Last-resort volume -> gram fallback when a matched food has no FDC
-# portion data for the needed unit. Assumes water-like density (1 g/mL),
-# which is wrong for most ingredients (flour, honey, oil, ...) -- using
-# this always drops the recipe's confidence to "low".
-FALLBACK_ML_PER_UNIT = {
-    "cup": 236.588,
-    "tbsp": 14.7868,
-    "tsp": 4.92892,
-}
+# Volume units: converted only through the matched food's own FDC portion
+# weight ("1 cup, packed" = N g for that food). There is deliberately no
+# generic density fallback -- 1 cup of flour, honey and oil weigh very
+# different amounts, so without the food's own weight the amount is unknown.
+VOLUME_UNITS = set(FDC_VOLUME_UNIT_IDS.values())
 
 # food_category.csv ids for categories that are composite/prepared dishes
 # rather than a plain ingredient (a "food_category_id" a recipe ingredient
@@ -301,83 +314,88 @@ def match_food(normalized_name, index):
 
 def convert_to_grams(quantity, unit, food_entry):
     """
-    Convert a parsed ingredient quantity/unit to grams for the matched
-    food. Returns (grams, used_fallback) or (None, False) if it can't be
-    converted at all (missing quantity/unit, or an unhandled unit).
+    Grams of the matched food for a parsed quantity/unit, or None when it
+    can't be converted reliably: no quantity or unit, an unhandled unit, or a
+    volume unit this food has no FDC portion weight for.
     """
     if quantity is None or unit is None:
-        return None, False
+        return None
 
     if unit in WEIGHT_UNIT_GRAMS:
-        return quantity * WEIGHT_UNIT_GRAMS[unit], False
+        return quantity * WEIGHT_UNIT_GRAMS[unit]
 
-    if unit in FALLBACK_ML_PER_UNIT:
+    if unit in VOLUME_UNITS:
         per_unit_grams = food_entry["portions"].get(unit)
         if per_unit_grams is not None:
-            return quantity * per_unit_grams, False
-        # No per-food portion data for this food/unit pair -- fall back to
-        # a generic water-density volume estimate. Marked as low
-        # confidence by the caller.
-        return quantity * FALLBACK_ML_PER_UNIT[unit], True
+            return quantity * per_unit_grams
 
-    return None, False
+    return None
+
+
+def _record(status, servings, amounts, excluded, unmatched):
+    basis = None if status == "unavailable" else "serving" if servings else "recipe"
+    return {
+        "status": status,
+        "basis": basis,
+        "basis_label": None,
+        "servings": servings,
+        "amounts": amounts,
+        "method": METHOD,
+        "excluded_ingredients": excluded,
+        "unmatched_ingredients": unmatched,
+    }
 
 
 def calculate_recipe_nutrition(recipe, index):
     """
-    Compute a recipe's per-serving nutrition_summary, or None if nothing
-    in the recipe could be matched/converted at all.
+    The recipe's calculated nutrition record (see the module docstring):
+    status "calculated" with amounts per serving -- or per whole recipe when
+    servings aren't known -- only if every counted ingredient was matched
+    and converted; otherwise status "unavailable" with no amounts.
     """
-    ingredients = recipe.get("ingredients", [])
-    if not ingredients:
-        return None
-
-    totals = {field: 0.0 for field in FDC_NUTRIENT_IDS.values()}
-    matched_count = 0
-    used_fallback = False
+    servings = recipe.get("servings") or None
+    excluded = []
     unmatched = []
+    totals = {field: 0.0 for field in CALCULATED_FIELDS}
+    # A nutrient a matched food has no value for can't be totaled: unknown,
+    # not zero.
+    missing_fields = set()
+    counted = 0
 
-    for ingredient in ingredients:
+    for ingredient in recipe.get("ingredients", []):
+        kind = ingredient.get("kind")
+        if kind in NOT_COUNTED_KINDS:
+            continue
+        label = ingredient.get("raw_text") or ingredient.get("name") or "<unknown ingredient>"
+        if kind in EXCLUDED_KINDS:
+            excluded.append(label)
+            continue
+
+        counted += 1
         name = ingredient.get("normalized_name") or ingredient.get("name")
-        if not name:
-            unmatched.append(ingredient.get("raw_text", "<unknown ingredient>"))
-            continue
-
-        food_entry, _num_candidates = match_food(name, index)
+        food_entry = match_food(name, index)[0] if name else None
         if food_entry is None:
-            unmatched.append(ingredient.get("raw_text", name))
+            unmatched.append(label)
             continue
-
-        grams, used_generic_fallback = convert_to_grams(
-            ingredient.get("quantity"), ingredient.get("unit"), food_entry
-        )
+        grams = convert_to_grams(ingredient.get("quantity"), ingredient.get("unit"), food_entry)
         if grams is None:
-            unmatched.append(ingredient.get("raw_text", name))
+            unmatched.append(label)
             continue
 
-        used_fallback = used_fallback or used_generic_fallback
-        matched_count += 1
         scale = grams / 100.0
-        for field, per_100g in food_entry["per_100g"].items():
-            totals[field] += per_100g * scale
+        for field in CALCULATED_FIELDS:
+            per_100g = food_entry["per_100g"].get(field)
+            if per_100g is None:
+                missing_fields.add(field)
+            else:
+                totals[field] += per_100g * scale
 
-    if matched_count == 0:
-        return None
+    if unmatched or counted == 0:
+        return _record("unavailable", servings, None, excluded, unmatched)
 
-    servings = recipe.get("servings") or 1
-    servings_known = bool(recipe.get("servings"))
-    per_serving = {field: round(total / servings, 2) for field, total in totals.items()}
-
-    if servings_known and not used_fallback and not unmatched:
-        confidence = "high"
-    elif matched_count >= max(1, len(ingredients) - 1) and (servings_known or not unmatched):
-        confidence = "medium"
-    else:
-        confidence = "low"
-
-    return {
-        "per_serving": per_serving,
-        "method": "USDA FoodData Central (SR Legacy + Foundation) per-ingredient lookup",
-        "confidence": confidence,
-        "unmatched_ingredients": unmatched,
+    divisor = servings or 1  # no servings: the amounts are for the whole recipe
+    amounts = {
+        field: None if field in missing_fields else round(total / divisor, 2)
+        for field, total in totals.items()
     }
+    return _record("calculated", servings, amounts, excluded, unmatched)
