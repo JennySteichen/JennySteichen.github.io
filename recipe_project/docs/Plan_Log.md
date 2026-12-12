@@ -186,6 +186,24 @@ cilantro).
 Validation: 507 tests passed with 86.72% coverage. Ruff check, Ruff format check,
 and `ty check` passed.
 
+### 2026-12-11 — Meal-plan ODT layout and recipe boundary follow-up
+
+Improved the ODT hierarchy with indented menu and recipe lists, spacing after
+section headings, 12 pt minimum text, and page breaks before weekend prep and
+the grocery list. Cooking notes, serving suggestions, notes, sources, and
+dietary options render as unnumbered content parallel to the recipe steps.
+
+The tortilla-soup contamination came from a following recipe title,
+`Cream of Vegetable Soup`, not being recognized as a title because `of` was
+lowercase. The parser now accepts common lowercase title particles and has a
+regression test proving that subsequent recipe text is not appended to soup
+instructions. The existing consolidated recipe JSON is generated data and
+still needs to be rebuilt from the source collection before it reflects this
+parser correction. The current ODT and its manual-edits copy were left alone.
+
+Validation: 509 tests passed with 86.99% coverage. Ruff check, Ruff format
+check, `ty check`, and `git diff --check` passed.
+
 ### 2026-12-11 — Honest nutrition information (`feat/nutrition-info`)
 
 Recipe pages now show nutrition stated in the recipe (kept as given, with

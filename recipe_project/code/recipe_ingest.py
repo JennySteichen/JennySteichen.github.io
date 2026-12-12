@@ -557,14 +557,36 @@ _SUBSECTION_WORDS = {
     "topping",
     "toppings",
 }
+_LOWERCASE_TITLE_PARTICLES = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "for",
+    "from",
+    "in",
+    "into",
+    "nor",
+    "of",
+    "on",
+    "or",
+    "over",
+    "the",
+    "to",
+    "with",
+}
 
 
 def split_into_recipes(lines):
     """
     Heuristic:
     - New recipe starts at a title-like line
-    - Title = short line, title case, and not a section header / servings /
-      metadata label (e.g. "Instructions" is never a title)
+    - Title = short line with title capitalization (allowing common lowercase
+      particles), not a section header, servings line, or metadata label
+      ("Instructions" is never a title)
     - A split only happens once the current block has reached its
       instructions section, so a Title-Case line inside an ingredient list
       can't cut a recipe in half.
@@ -575,11 +597,23 @@ def split_into_recipes(lines):
     recipes = []
     current = []
 
+    def is_title_case(line: str) -> bool:
+        if line == line.title():
+            return True
+        words = line.split()
+        return bool(words) and all(
+            word == word.title()
+            or (
+                index > 0 and word.casefold() in _LOWERCASE_TITLE_PARTICLES and word == word.lower()
+            )
+            for index, word in enumerate(words)
+        )
+
     def looks_like_title(line):
         return (
             len(line) < 80
             and any(c.isalpha() for c in line)  # not a "---" separator
-            and line == line.title()
+            and is_title_case(line)
             and line.casefold() not in _SUBSECTION_WORDS
             and not line.endswith((".", ":"))  # "Main Preparation:" is a label
             and not _PAGE_LINE_RE.match(line)

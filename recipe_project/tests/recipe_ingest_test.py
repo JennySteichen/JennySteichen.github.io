@@ -110,6 +110,33 @@ def test_two_recipes_in_one_file_are_split():
     assert split_into_recipes(first + second) == [first, second]
 
 
+def test_recipe_title_with_lowercase_particle_starts_a_new_recipe(tmp_path):
+    instructions = [
+        "Tortilla Soup",
+        "Ingredients",
+        "1 onion",
+        "Instructions",
+        "Simmer the soup.",
+        "Low Carb Option: Replace corn with chopped vegetables.",
+    ]
+    next_recipe = [
+        "Cream of Vegetable Soup",
+        "1 1/2 cups vegetable broth",
+        "1/2 cup chopped onions",
+    ]
+    source = tmp_path / "Low Carb Recipes.txt"
+    source.write_text("\n".join(instructions + next_recipe), encoding="utf-8")
+
+    recipes = parse_source_file(source)
+
+    soup = next(recipe for recipe in recipes if recipe["title"] == "Tortilla Soup")
+    assert soup["instructions"] == [
+        "Simmer the soup.",
+        "Low Carb Option: Replace corn with chopped vegetables.",
+    ]
+    assert all("Cream of Vegetable Soup" not in line for line in soup["instructions"])
+
+
 def test_labeled_title_always_starts_a_recipe():
     # Regression: recipe-program exports ("Title: X / Category: Y / ---") lost
     # titles that weren't fully Title Case -- the "Title:" line was swallowed
