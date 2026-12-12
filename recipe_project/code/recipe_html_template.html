@@ -63,6 +63,13 @@
         font-size: 1rem;
         color: #333;
     }
+
+    .instruction-note {
+        list-style: none;
+        counter-increment: none;
+        margin-left: -1.25rem;
+        color: #555;
+    }
   </style>
 </head>
 <body>
@@ -108,6 +115,8 @@
         </ol>
         <h3 class="instr-heading">{{ b.text }}</h3>
         <ol>
+      {% elif b.type == "note" %}
+        <li class="instruction-note">{{ b.text }}</li>
       {% else %}
         <li>{{ b.text }}</li>
       {% endif %}

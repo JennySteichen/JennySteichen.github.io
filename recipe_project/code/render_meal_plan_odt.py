@@ -9,7 +9,7 @@ from typing import Any, Protocol
 from odf.opendocument import OpenDocumentText
 from odf.style import ParagraphProperties, Style, TextProperties
 from odf.table import Table, TableCell, TableColumn, TableRow
-from odf.text import A, Bookmark, H, P, Span
+from odf.text import A, Bookmark, H, P
 
 from meal_plan import (
     GroceryItem,
@@ -26,9 +26,36 @@ class _Document(Protocol):
     text: Any
 
 
-def _styled_paragraph(doc: _Document, name: str, *, size: str, bold: bool = False) -> str:
+def _styled_paragraph(
+    doc: _Document,
+    name: str,
+    *,
+    size: str,
+    bold: bool = False,
+    margin_left: str | None = None,
+    text_indent: str | None = None,
+    margin_top: str | None = None,
+    margin_bottom: str | None = None,
+    break_before: str | None = None,
+    keep_with_next: bool = False,
+) -> str:
     style = Style(name=name, family="paragraph")
     style.addElement(TextProperties(fontsize=size, fontweight="bold" if bold else "normal"))
+    paragraph_properties = {}
+    if margin_left:
+        paragraph_properties["marginleft"] = margin_left
+    if text_indent:
+        paragraph_properties["textindent"] = text_indent
+    if margin_top:
+        paragraph_properties["margintop"] = margin_top
+    if margin_bottom:
+        paragraph_properties["marginbottom"] = margin_bottom
+    if break_before:
+        paragraph_properties["breakbefore"] = break_before
+    if keep_with_next:
+        paragraph_properties["keepwithnext"] = "always"
+    if paragraph_properties:
+        style.addElement(ParagraphProperties(**paragraph_properties))
     doc.styles.addElement(style)
     return name
 
@@ -102,9 +129,11 @@ def _plural_name(name: str, quantity: float, unit: str | None) -> str:
     return f"{name}s"
 
 
-def _add_note_lines(doc: _Document, lines: list[str], empty_text: str) -> None:
+def _add_note_lines(
+    doc: _Document, lines: list[str], empty_text: str, paragraph_style: str
+) -> None:
     for line in lines or [empty_text]:
-        doc.text.addElement(P(text=f"• {line}"))
+        doc.text.addElement(P(stylename=paragraph_style, text=f"• {line}"))
 
 
 def _grocery_columns(items: list[GroceryItem]) -> tuple[list[tuple[str, list[GroceryItem]]], ...]:
@@ -134,33 +163,131 @@ def render_meal_plan_odt(
     """Create the ODT output, including a two-column aggregated grocery list."""
     doc = OpenDocumentText()
     title_style = _styled_paragraph(doc, "MealPlanTitle", size="20pt", bold=True)
-    section_style = _styled_paragraph(doc, "MealPlanSection", size="15pt", bold=True)
-    recipe_style = _styled_paragraph(doc, "MealPlanRecipe", size="13pt", bold=True)
-    grocery_heading_style = _styled_paragraph(doc, "GrocerySection", size="11pt", bold=True)
-    page_break_style = Style(name="MealPlanPageBreak", family="paragraph")
-    page_break_style.addElement(ParagraphProperties(breakbefore="page"))
-    page_break_style.addElement(TextProperties(fontsize="15pt", fontweight="bold"))
-    doc.styles.addElement(page_break_style)
+    body_style = _styled_paragraph(doc, "MealPlanBody", size="12pt", margin_bottom="0.04in")
+    section_style = _styled_paragraph(
+        doc,
+        "MealPlanSection",
+        size="14pt",
+        bold=True,
+        margin_top="0.18in",
+        margin_bottom="0.12in",
+        keep_with_next=True,
+    )
+    page_break_style = _styled_paragraph(
+        doc,
+        "MealPlanPageBreakSection",
+        size="14pt",
+        bold=True,
+        margin_top="0.18in",
+        margin_bottom="0.12in",
+        break_before="page",
+        keep_with_next=True,
+    )
+    recipe_style = _styled_paragraph(
+        doc,
+        "MealPlanRecipe",
+        size="13pt",
+        bold=True,
+        margin_top="0.2in",
+        margin_bottom="0.08in",
+        keep_with_next=True,
+    )
+    subsection_style = _styled_paragraph(
+        doc,
+        "MealPlanSubsection",
+        size="12pt",
+        bold=True,
+        margin_top="0.12in",
+        margin_bottom="0.05in",
+        keep_with_next=True,
+    )
+    meal_heading_style = _styled_paragraph(
+        doc,
+        "MealPlanMealHeading",
+        size="12pt",
+        bold=True,
+        margin_left="0.25in",
+        margin_top="0.1in",
+        margin_bottom="0.04in",
+        keep_with_next=True,
+    )
+    menu_bullet_style = _styled_paragraph(
+        doc,
+        "MealPlanMenuBullet",
+        size="12pt",
+        margin_left="0.55in",
+        text_indent="-0.2in",
+        margin_bottom="0.03in",
+    )
+    ingredient_bullet_style = _styled_paragraph(
+        doc,
+        "MealPlanIngredientBullet",
+        size="12pt",
+        margin_left="0.5in",
+        text_indent="-0.2in",
+        margin_bottom="0.03in",
+    )
+    direction_style = _styled_paragraph(
+        doc,
+        "MealPlanDirection",
+        size="12pt",
+        margin_left="0.5in",
+        text_indent="-0.24in",
+        margin_bottom="0.06in",
+    )
+    instruction_note_style = _styled_paragraph(
+        doc,
+        "MealPlanInstructionNote",
+        size="12pt",
+        margin_left="0.5in",
+        margin_bottom="0.07in",
+    )
+    note_bullet_style = _styled_paragraph(
+        doc,
+        "MealPlanNoteBullet",
+        size="12pt",
+        margin_left="0.32in",
+        text_indent="-0.16in",
+        margin_bottom="0.04in",
+    )
+    grocery_heading_style = _styled_paragraph(
+        doc,
+        "GrocerySection",
+        size="12pt",
+        bold=True,
+        margin_top="0.08in",
+        margin_bottom="0.03in",
+        keep_with_next=True,
+    )
+    grocery_bullet_style = _styled_paragraph(
+        doc,
+        "GroceryBullet",
+        size="12pt",
+        margin_left="0.22in",
+        text_indent="-0.15in",
+        margin_bottom="0.02in",
+    )
 
     title = "Weekly Meal Plan" if manifest.duration_days == 7 else "Meal Plan"
     doc.text.addElement(H(outlinelevel=1, stylename=title_style, text=title))
     printed_label = printed_date.strftime("%B %d, %Y").replace(" 0", " ")
     doc.text.addElement(
         P(
+            stylename=body_style,
             text=(
                 f"{manifest.duration_days}-day menu · {manifest.target_servings} servings"
                 f" · Printed: {printed_label}"
-            )
+            ),
         )
     )
 
     doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="1. Menu"))
     for meal, entries in manifest.menu.items():
-        doc.text.addElement(P(stylename=grocery_heading_style, text=meal))
+        doc.text.addElement(P(stylename=meal_heading_style, text=meal))
         if not entries:
-            doc.text.addElement(P(text="• No menu items supplied."))
+            doc.text.addElement(P(stylename=menu_bullet_style, text="• No menu items supplied."))
         for entry in entries:
-            paragraph = P()
+            paragraph = P(stylename=menu_bullet_style)
             paragraph.addText("• ")
             recipe_id = manifest.recipe_links.get(entry)
             if recipe_id:
@@ -187,43 +314,48 @@ def render_meal_plan_odt(
             yield_note += ")"
         doc.text.addElement(
             P(
+                stylename=body_style,
                 text=(
                     f"Original: {format_quantity(scaled.original_servings)} servings{yield_note} | "
                     f"Planned: {scaled.target_servings} servings | Scale factor: {factor}x"
-                )
+                ),
             )
         )
-        doc.text.addElement(P(stylename=grocery_heading_style, text="Ingredients"))
+        doc.text.addElement(P(stylename=subsection_style, text="Ingredients"))
         for ingredient in scaled.ingredients:
             text = _ingredient_text(ingredient)
             if ingredient.kind == "heading":
-                paragraph = P()
-                paragraph.addElement(Span(text=text, stylename=grocery_heading_style))
-                doc.text.addElement(paragraph)
+                doc.text.addElement(P(stylename=subsection_style, text=text))
             else:
-                doc.text.addElement(P(text=f"• {text}"))
+                doc.text.addElement(P(stylename=ingredient_bullet_style, text=f"• {text}"))
         if scaled.scale_notes:
-            doc.text.addElement(P(text="Scale notes:"))
-            _add_note_lines(doc, scaled.scale_notes, "")
-        doc.text.addElement(P(stylename=grocery_heading_style, text="Directions"))
+            doc.text.addElement(P(stylename=subsection_style, text="Scale notes"))
+            _add_note_lines(doc, scaled.scale_notes, "", note_bullet_style)
+        doc.text.addElement(P(stylename=subsection_style, text="Directions"))
         instructions = scaled.recipe.get("instructions", [])
         if not isinstance(instructions, list):
             instructions = []
         step_number = 0
         for block in build_instruction_blocks(instructions):
             if block["type"] == "heading":
-                doc.text.addElement(P(stylename=grocery_heading_style, text=block["text"]))
+                doc.text.addElement(P(stylename=subsection_style, text=block["text"]))
+            elif block["type"] == "note":
+                doc.text.addElement(P(stylename=instruction_note_style, text=block["text"]))
             else:
                 step_number += 1
-                doc.text.addElement(P(text=f"{step_number}. {block['text']}"))
+                doc.text.addElement(
+                    P(stylename=direction_style, text=f"{step_number}. {block['text']}")
+                )
 
-    doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="3. Weekend Batch Prep"))
-    _add_note_lines(doc, manifest.batch_prep, "No batch-prep notes supplied.")
+    doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="3. Weekend Batch Prep"))
+    _add_note_lines(doc, manifest.batch_prep, "No batch-prep notes supplied.", note_bullet_style)
 
     doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="Daily Assembly"))
-    _add_note_lines(doc, manifest.daily_assembly, "No daily-assembly notes supplied.")
+    _add_note_lines(
+        doc, manifest.daily_assembly, "No daily-assembly notes supplied.", note_bullet_style
+    )
 
-    doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="4. Grocery List"))
+    doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="4. Grocery List"))
     table = Table(name="GroceryList")
     table.addElement(TableColumn())
     table.addElement(TableColumn())
@@ -235,7 +367,7 @@ def render_meal_plan_odt(
         for category, category_items in categories:
             cell.addElement(P(stylename=grocery_heading_style, text=category))
             for item in category_items:
-                cell.addElement(P(text=f"• {_grocery_text(item)}"))
+                cell.addElement(P(stylename=grocery_bullet_style, text=f"• {_grocery_text(item)}"))
         row.addElement(cell)
     table.addElement(row)
     doc.text.addElement(table)

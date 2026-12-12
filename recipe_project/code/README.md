@@ -121,6 +121,11 @@ By default the ODT is written to `data/meal_plans/YYYYMMDDMealPlan.odt`. Use
 `--output path\to\meal-plan.odt` to choose another path. Existing output files
 are never overwritten.
 
+The export uses indented menu and recipe lists with 12 pt or larger text.
+Weekend batch prep and the grocery list each begin on a new page. Recipe
+sections such as cooking notes, serving suggestions, and dietary options are
+shown as unnumbered notes rather than direction steps.
+
 ## Logging
 
 Operational messages use Python's standard `logging` module. The configured

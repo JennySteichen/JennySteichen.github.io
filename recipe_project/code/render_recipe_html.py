@@ -19,24 +19,53 @@ all_recipes_html_path = template_dir.parent / "html_files"
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
 
 HEADING_LINE = re.compile(r"^[A-Z][A-Z\s]+:\s*$")
+INSTRUCTION_NOTE_RE = re.compile(
+    r"^\s*(?P<label>cooking notes?|serving suggestion|notes?|source|low[- ]carb option)"
+    r"(?:\s*:\s*|\s*$)(?P<content>.*?)\s*$",
+    re.IGNORECASE,
+)
+_NOTE_SECTION_NAMES = {
+    "cooking note",
+    "cooking notes",
+    "low carb option",
+    "low-carb option",
+    "notes",
+    "note",
+    "serving suggestion",
+    "source",
+}
 
 
-def build_instruction_blocks(instructions):
+def build_instruction_blocks(instructions: list[str]) -> list[dict[str, str]]:
     blocks = []
+    in_note_section = False
 
     for line in instructions:
         line = line.strip()
         if not line:
             continue
 
-        # Detect headings like "SERVING SUGGESTION:"
+        note_match = INSTRUCTION_NOTE_RE.match(line)
+        if note_match:
+            label = note_match.group("label").title()
+            blocks.append({"type": "heading", "text": label})
+            content = note_match.group("content").strip()
+            if content:
+                blocks.append({"type": "note", "text": strip_leading_step_number(content)})
+            in_note_section = label.casefold() in _NOTE_SECTION_NAMES
+            continue
+
         if HEADING_LINE.match(line):
             heading = line.rstrip(":").title()
             blocks.append({"type": "heading", "text": heading})
+            in_note_section = heading.casefold() in _NOTE_SECTION_NAMES
             continue
 
-        # Normal step: strip redundant numbering
-        blocks.append({"type": "step", "text": strip_leading_step_number(line)})
+        text = strip_leading_step_number(line)
+        if in_note_section:
+            blocks.append({"type": "note", "text": text})
+        else:
+            blocks.append({"type": "step", "text": text})
 
     return blocks
 
