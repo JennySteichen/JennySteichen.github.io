@@ -71,6 +71,9 @@ def test_manifest_keeps_duration_and_target_servings_independent():
         ({"target_servings": 2.5}, "target_servings"),
         ({"recipe_ids": ["oat-bake", "oat-bake"]}, "duplicates"),
         ({"menu": {"Breakfast": []}}, "menu.Breakfast"),
+        ({"recipe_links": {"missing": "oat-bake"}}, "not present in the menu"),
+        ({"recipe_links": {"Oat Bake": "other"}}, "unselected recipe"),
+        ({"additional_groceries": [{"name": "berries", "quantity_per_serving": 0}]}, "positive"),
         ({"serving_overrides": {"other": 8}}, "unselected recipe"),
         ({"serving_overrides": {"oat-bake": 0}}, "positive number"),
         (
@@ -119,10 +122,16 @@ def test_scale_recipe_requires_a_valid_original_yield():
 
 
 def test_scale_recipe_accepts_and_labels_an_explicit_yield_override():
-    scaled = scale_recipe(recipe(servings=None), 10, original_servings_override=8)
+    scaled = scale_recipe(
+        recipe(servings=None),
+        10,
+        original_servings_override=8,
+        yield_note="estimated from the recipe's nutrition notes",
+    )
 
     assert scaled.original_servings == 8
-    assert scaled.yield_source == "user override"
+    assert scaled.yield_source == "manifest override"
+    assert scaled.yield_note == "estimated from the recipe's nutrition notes"
     assert scaled.scale_factor == 1.25
 
 
@@ -239,6 +248,65 @@ def test_grocery_aggregation_combines_matching_units_and_preserves_optional_stat
     assert not groceries[1].optional
     assert groceries[2].optional
     assert groceries[0].category == "Other"
+
+
+def test_grocery_aggregation_scales_manifest_additions_and_fills_an_unspecified_recipe_amount():
+    source = recipe(
+        ingredients=[
+            {
+                "name": "avocado (optional)",
+                "normalized_name": "avocado",
+                "quantity": None,
+                "unit": None,
+                "notes": "optional",
+            },
+            {
+                "name": "water",
+                "normalized_name": "water",
+                "quantity": 1,
+                "unit": "cup",
+                "notes": None,
+            },
+        ]
+    )
+    scaled = scale_recipe(source, 10)
+    parsed = validate_manifest(
+        manifest(
+            additional_groceries=[
+                {
+                    "name": "avocado",
+                    "quantity_per_serving": 0.25,
+                    "unit": None,
+                    "category": "Produce",
+                },
+                {
+                    "name": "raspberries",
+                    "quantity_per_serving": 1 / 3,
+                    "unit": "cup",
+                    "category": "Produce",
+                },
+                {
+                    "name": "almond milk",
+                    "quantity_per_serving": 1,
+                    "unit": "cup",
+                    "category": "Pantry",
+                },
+            ]
+        )
+    )
+
+    groceries = aggregate_groceries(
+        [scaled],
+        parsed.grocery_sections,
+        parsed.additional_groceries,
+        parsed.target_servings,
+    )
+
+    assert [item.name for item in groceries] == ["avocado", "raspberries", "almond milk"]
+    assert [item.unit for item in groceries] == [None, "cup", "cup"]
+    assert [item.quantity for item in groceries] == pytest.approx([2.5, 10 / 3, 10])
+    assert groceries[0].category == "Produce"
+    assert not groceries[0].optional
 
 
 def test_load_selected_recipes_finds_ids_and_reports_missing_or_ambiguous(tmp_path):

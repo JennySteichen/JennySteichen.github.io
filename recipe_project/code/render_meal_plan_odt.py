@@ -1,5 +1,6 @@
 """Render a selected, scaled meal plan as an OpenDocument Text file."""
 
+import re
 from collections import OrderedDict
 from datetime import date
 from pathlib import Path
@@ -8,7 +9,7 @@ from typing import Any, Protocol
 from odf.opendocument import OpenDocumentText
 from odf.style import ParagraphProperties, Style, TextProperties
 from odf.table import Table, TableCell, TableColumn, TableRow
-from odf.text import H, P, Span
+from odf.text import A, Bookmark, H, P, Span
 
 from meal_plan import (
     GroceryItem,
@@ -63,11 +64,42 @@ def _grocery_text(item: GroceryItem) -> str:
     else:
         text = format_quantity(item.quantity)
         if item.unit:
-            text += f" {item.unit}"
-        text += f" {item.name}"
+            text += f" {_plural_unit(item.quantity, item.unit)}"
+        text += f" {_plural_name(item.name, item.quantity, item.unit)}"
     if item.optional:
         text += " (optional)"
     return text
+
+
+def _plural_unit(quantity: float, unit: str) -> str:
+    if quantity <= 1:
+        return unit
+    return {
+        "bunch": "bunches",
+        "can": "cans",
+        "clove": "cloves",
+        "cup": "cups",
+        "jar": "jars",
+        "package": "packages",
+        "pint": "pints",
+        "quart": "quarts",
+        "stalk": "stalks",
+        "stick": "sticks",
+    }.get(unit, unit)
+
+
+def _plural_name(name: str, quantity: float, unit: str | None) -> str:
+    if quantity <= 1 or unit or "(" in name or "," in name:
+        if quantity > 1 and unit is None:
+            return re.sub(r"\)\s+can\b", ") cans", name, count=1, flags=re.IGNORECASE)
+        return name
+    if name.endswith("s"):
+        return name
+    if name.endswith(("x", "z", "ch", "sh")):
+        return f"{name}es"
+    if name.endswith("y") and len(name) > 1 and name[-2] not in "aeiou":
+        return f"{name[:-1]}ies"
+    return f"{name}s"
 
 
 def _add_note_lines(doc: _Document, lines: list[str], empty_text: str) -> None:
@@ -112,22 +144,47 @@ def render_meal_plan_odt(
 
     title = "Weekly Meal Plan" if manifest.duration_days == 7 else "Meal Plan"
     doc.text.addElement(H(outlinelevel=1, stylename=title_style, text=title))
+    printed_label = printed_date.strftime("%B %d, %Y").replace(" 0", " ")
     doc.text.addElement(
-        P(text=f"{manifest.duration_days}-day menu | {manifest.target_servings} servings")
+        P(
+            text=(
+                f"{manifest.duration_days}-day menu · {manifest.target_servings} servings"
+                f" · Printed: {printed_label}"
+            )
+        )
     )
-    doc.text.addElement(P(text=f"Printed: {printed_date.isoformat()}"))
 
     doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="1. Menu"))
     for meal, entries in manifest.menu.items():
         doc.text.addElement(P(stylename=grocery_heading_style, text=meal))
-        _add_note_lines(doc, entries, "No menu items supplied.")
+        if not entries:
+            doc.text.addElement(P(text="• No menu items supplied."))
+        for entry in entries:
+            paragraph = P()
+            paragraph.addText("• ")
+            recipe_id = manifest.recipe_links.get(entry)
+            if recipe_id:
+                link = A(href=f"#{recipe_id}")
+                link.addText(entry)
+                paragraph.addElement(link)
+            else:
+                paragraph.addText(entry)
+            doc.text.addElement(paragraph)
 
     doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="2. Recipes"))
     for scaled in recipes:
         title = scaled.recipe.get("title", "Untitled recipe")
-        doc.text.addElement(H(outlinelevel=3, stylename=recipe_style, text=str(title)))
+        recipe_heading = H(outlinelevel=3, stylename=recipe_style)
+        recipe_heading.addElement(Bookmark(name=str(scaled.recipe["id"])))
+        recipe_heading.addText(str(title))
+        doc.text.addElement(recipe_heading)
         factor = f"{scaled.scale_factor:.2f}".rstrip("0").rstrip(".")
-        yield_note = f" ({scaled.yield_source})" if scaled.yield_source != "recipe" else ""
+        yield_note = ""
+        if scaled.yield_source != "recipe":
+            yield_note = f" ({scaled.yield_source}"
+            if scaled.yield_note:
+                yield_note += f": {scaled.yield_note}"
+            yield_note += ")"
         doc.text.addElement(
             P(
                 text=(

@@ -74,7 +74,7 @@ def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
     with ZipFile(output) as archive:
         content = ElementTree.fromstring(archive.read("content.xml"))
     visible_text = " ".join(content.itertext())
-    assert "4-day menu | 16 servings" in visible_text
+    assert "4-day menu · 16 servings · Printed: December 11, 2026" in visible_text
     assert "Scale factor: 2x" in visible_text
     assert "Bake ahead." in visible_text
 
@@ -110,6 +110,7 @@ def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
     recipe_path.write_text(json.dumps(recipe_data), encoding="utf-8")
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest_data["serving_overrides"] = {"oat-bake": 8}
+    manifest_data["yield_override_notes"] = {"oat-bake": "verified package recipe yield"}
     manifest_path.write_text(json.dumps(manifest_data), encoding="utf-8")
     output = tmp_path / "override.odt"
 
@@ -127,7 +128,9 @@ def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
     assert result == 0
     with ZipFile(output) as archive:
         content = ElementTree.fromstring(archive.read("content.xml"))
-    assert "Original: 8 servings (user override)" in " ".join(content.itertext())
+    assert "Original: 8 servings (manifest override: verified package recipe yield)" in " ".join(
+        content.itertext()
+    )
 
 
 def test_cli_does_not_overwrite_existing_output(tmp_path, monkeypatch):

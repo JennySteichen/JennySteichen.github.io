@@ -17,9 +17,9 @@ _Last updated: 2026-12-11_
 | 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
 | 3. Nutrition and validation | 🟡 Partial | Recipe pages show nutrition stated in the recipe, or a calculation only when every counted ingredient is known (per serving, or per recipe without servings), else "Nutrition information not available" (see 2026-12-11 entry). Batch view: `nutrition_review.py` writes `data/nutrition_review.md`. Not yet done: most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
 | 4. Menu creation workflow | 🔴 Not started | Automatic menu selection, recommendations, and approval remain future work. The document exporter accepts a menu selected outside the program. |
-| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering and manifest-based ODT meal-plan export now exist. ODT includes shared-yield recipe scaling (with explicit yield overrides), supplied prep notes, and an aggregated two-column grocery list. No automatic prep scheduling, whole-plan nutrition, PDF, or ZIP export. |
+| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering and manifest-based ODT meal-plan export now exist. ODT includes shared-yield recipe scaling (with explicit yield overrides), internal menu-to-recipe links, supplied prep notes, per-serving grocery additions, and an aggregated two-column grocery list. No automatic prep scheduling, whole-plan nutrition, PDF, or ZIP export. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` and `generate_meal_plan.py` CLI entry points work. The latter exports a supplied manifest; no `generate-menu` workflow or automatic meal selection. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 87.02% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 86.72% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -169,16 +169,21 @@ menu selection remains future work. The manifest keeps plan duration independent
 from one shared target serving count for every selected recipe. Recipe yields
 must be present or explicitly overridden. Scaled ingredients retain practical
 fractions, round non-practical countable amounts with an in-line note, and leave
-cooking times unchanged.
+cooking times unchanged. Menu bullets can link to their matching recipe
+sections, while per-serving grocery additions are multiplied by the target
+servings and aggregated with recipe ingredients when names and units match.
 
-The ODT includes first-page duration, target servings, and print date; the menu;
-scaled recipes with original and planned yields plus scale factors; user-supplied
-weekend-prep and daily-assembly notes; and an aggregated two-column grocery
-list. Grocery quantities combine only for matching normalized names and units.
-Unmapped grocery items appear under `Other`; no unit conversions or automatic
-prep scheduling are inferred.
+The ODT includes first-page duration, target servings, and print date; the menu
+with internal links to selected recipes; scaled recipes with original and
+planned yields plus scale factors; prep and daily-assembly notes; and an
+aggregated two-column grocery list. Per-serving extras such as fruit and milk
+are multiplied by the target servings and combined with recipe ingredients
+when names and units match. Unmapped grocery items appear under `Other`; water
+is omitted and no unit conversions are inferred. Existing JSON with a missing
+unit is reparsed from its raw ingredient line when possible (e.g. bunches of
+cilantro).
 
-Validation: 502 tests passed with 87.02% coverage. Ruff check, Ruff format check,
+Validation: 507 tests passed with 86.72% coverage. Ruff check, Ruff format check,
 and `ty check` passed.
 
 ### 2026-12-11 — Honest nutrition information (`feat/nutrition-info`)

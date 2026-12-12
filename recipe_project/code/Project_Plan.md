@@ -41,8 +41,10 @@ Phases and Steps
 - **Implemented initial workflow:** export a manually selected menu manifest to
   ODT, with plan duration, shared target servings, and print date on the first
   page; scaled recipes with original/planned yields and scale factors; supplied
-  weekend batch-prep and daily-assembly notes; and an aggregated two-column
-  grocery list. See `code/generate_meal_plan.py` and `code/README.md`.
+  weekend batch-prep and daily-assembly notes; linked menu items to their recipe
+  sections; and an aggregated two-column grocery list that also scales
+  per-serving menu additions. See `code/generate_meal_plan.py` and
+  `code/README.md`.
 - Recipe scaling requires a source yield or explicit manifest override. Practical
   fractional count quantities are rounded with an in-line note; cooking times
   are unchanged. Grocery amounts aggregate only for matching normalized names

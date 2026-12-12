@@ -65,10 +65,16 @@ def main(argv: list[str] | None = None) -> int:
                 selected[recipe_id],
                 manifest.target_servings,
                 manifest.serving_overrides.get(recipe_id),
+                manifest.yield_override_notes.get(recipe_id),
             )
             for recipe_id in manifest.recipe_ids
         ]
-        groceries = aggregate_groceries(scaled, manifest.grocery_sections)
+        groceries = aggregate_groceries(
+            scaled,
+            manifest.grocery_sections,
+            manifest.additional_groceries,
+            manifest.target_servings,
+        )
         printed_date = date.today()
         output_path = args.output or (
             PROJECT_ROOT / "data" / "meal_plans" / f"{printed_date.strftime('%Y%m%d')}MealPlan.odt"

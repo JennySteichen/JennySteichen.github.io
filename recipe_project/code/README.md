@@ -63,7 +63,24 @@ must refer to recipe IDs in the configured JSON collection.
     "Dinner": ["Lentil Cheelas"]
   },
   "recipe_ids": ["morning-glory-muffins-id", "smoky-tempeh-id"],
+  "recipe_links": {
+    "Morning Glory Breakfast": "morning-glory-muffins-id"
+  },
   "serving_overrides": {},
+  "additional_groceries": [
+    {
+      "name": "raspberries",
+      "quantity_per_serving": 0.3333333333,
+      "unit": "cup",
+      "category": "Produce"
+    },
+    {
+      "name": "unsweetened almond milk",
+      "quantity_per_serving": 1,
+      "unit": "cup",
+      "category": "Refrigerated"
+    }
+  ],
   "batch_prep": ["Bake muffins on Saturday."],
   "daily_assembly": ["Assemble the BLT shortly before lunch."],
   "grocery_sections": {
@@ -76,8 +93,15 @@ must refer to recipe IDs in the configured JSON collection.
 Replace the example IDs with actual recipe JSON IDs. If a selected recipe has
 no usable yield, either add its original yield under `serving_overrides` (for
 example, `"serving_overrides": {"recipe-id": 8}`) or correct the recipe data
-before exporting. The document prints the local generation date, plan duration,
-and shared target servings on page one. Each recipe shows its source yield,
+before exporting. Explain any inferred yield in `yield_override_notes` so its
+assumption is printed beside the recipe scale factor. `recipe_links` maps
+visible menu bullets to selected recipes;
+the generated ODT links those bullets to their recipe sections. Items marked
+already on hand should not be added as recipes or `additional_groceries`.
+`additional_groceries` quantities are per serving and are multiplied by the
+target serving count before they are combined with recipe ingredients. The
+document prints the local generation date, plan duration, and shared target
+servings on page one. Each recipe shows its source yield,
 planned yield, scale factor, and any practical rounding or quantities left as
 written. Cooking times are not scaled.
 
