@@ -150,6 +150,11 @@ _TITLE_LABEL_RE = re.compile(r"^(?:title|recipe)\s*:\s*(?=\S)", re.IGNORECASE)
 
 # "Page 6", "Page 3 of 47" -- page numbers from PDFs, never titles.
 _PAGE_LINE_RE = re.compile(r"^page\s+\d+\b", re.IGNORECASE)
+# A PDF page header or footer: "The Art of Flavor July 10, 2007 Page 38 of 47".
+_PAGE_OF_RE = re.compile(r"\bpage\s+\d+\s+of\s+\d+\b", re.IGNORECASE)
+# Two sentences run together: "... in San Francisco and Sacramento. She".
+# Not "2. Kadhi", "B. Carrot Sabzi" or "(Approx. 2000 kcal/day)".
+_SENTENCE_BREAK_RE = re.compile(r"[a-z]{3,}\.\s+[A-Z]")
 
 
 # "---", "***", "====" -- section separators in the Recipe Book exports.
@@ -617,6 +622,8 @@ def split_into_recipes(lines):
             and line.casefold() not in _SUBSECTION_WORDS
             and not line.endswith((".", ":"))  # "Main Preparation:" is a label
             and not _PAGE_LINE_RE.match(line)
+            and not _PAGE_OF_RE.search(line)
+            and not _SENTENCE_BREAK_RE.search(line)
             and not line.lower().startswith(
                 (
                     "author:",

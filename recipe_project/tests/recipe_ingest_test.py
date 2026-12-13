@@ -177,7 +177,18 @@ def test_preamble_before_labeled_title_joins_that_recipe():
 
 
 @pytest.mark.parametrize(
-    "line", ["---", "Category: Entree", "Cuisine: Raw, Gluten-Free", "Page 6", "Before Dinner:"]
+    "line",
+    [
+        "---",
+        "Category: Entree",
+        "Cuisine: Raw, Gluten-Free",
+        "Page 6",
+        "Before Dinner:",
+        # A PDF page header, title case once lowercase "of" is allowed.
+        "The Art of Flavor July 10, 2007 Page 38 of 47",
+        # Two sentences run together.
+        "Ginger Elizabeth Chocolates in San Francisco and Sacramento. She",
+    ],
 )
 def test_separator_and_metadata_lines_are_not_titles(line):
     # Regression: "---".title() == "---", so separators started fake recipes.
