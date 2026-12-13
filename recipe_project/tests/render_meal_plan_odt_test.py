@@ -6,8 +6,14 @@ from odf.opendocument import load
 from odf.table import Table, TableColumn
 from odf.text import H, P
 
-from meal_plan import ScaledIngredient, aggregate_groceries, scale_recipe, validate_manifest
-from render_meal_plan_odt import _ingredient_text, render_meal_plan_odt
+from meal_plan import (
+    GroceryItem,
+    ScaledIngredient,
+    aggregate_groceries,
+    scale_recipe,
+    validate_manifest,
+)
+from render_meal_plan_odt import _grocery_columns, _ingredient_text, render_meal_plan_odt
 from render_recipe_html import build_instruction_blocks
 
 
@@ -203,3 +209,12 @@ def test_a_note_already_in_the_name_is_not_repeated():
     assert text("tempeh, sliced thick", "sliced, thick") == "1/2 cup tempeh, sliced thick"
     assert text("chopped pecans", "chopped, toasted") == "1/2 cup chopped pecans (toasted)"
     assert text("butter", "softened") == "1/2 cup butter (softened)"
+
+
+def test_one_grocery_group_is_split_across_both_columns():
+    items = [GroceryItem("Other", name, 1.0, None, False, False) for name in "abc"]
+
+    first, second = _grocery_columns(items)
+
+    assert first == [("Other", items[:2])]
+    assert second == [("", items[2:])]  # no repeated heading

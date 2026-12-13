@@ -51,7 +51,7 @@ def create_inputs(tmp_path, *, servings=8):
             {
                 "duration_days": 4,
                 "target_servings": 16,
-                "menu": {"Breakfast": ["Oat Bake"]},
+                "menu": {"Breakfast": ["Oat Bake", "1 cup almond milk per serving"]},
                 "recipes": ["Oat Bake"],
                 "recipe_links": {"Oat Bake": "oat bake"},
                 "grocery_sections": {"Pantry": ["rolled oat"]},
@@ -190,3 +190,68 @@ def test_cli_does_not_overwrite_existing_output(tmp_path, monkeypatch):
 
     assert error.value.code == 2
     assert output.read_text(encoding="utf-8") == "keep this file"
+
+
+def run_single(tmp_path, monkeypatch, *args, servings=8):
+    """Run --recipe Oat Bake; the default output goes under tmp_path."""
+    tmp_path.mkdir(exist_ok=True)
+    _, config_path, _ = create_inputs(tmp_path, servings=servings)
+    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr("generate_meal_plan.date", FixedDate)
+    monkeypatch.setattr("generate_meal_plan.PROJECT_ROOT", tmp_path)
+    return main(["--recipe", "oat bake", "--config", str(config_path), *args])
+
+
+def single_text(tmp_path):
+    output = tmp_path / "data" / "meal_plans" / "20261211OatBake.odt"
+    with ZipFile(output) as archive:
+        return " ".join(ElementTree.fromstring(archive.read("content.xml")).itertext())
+
+
+def test_one_recipe_prints_the_recipe_then_its_grocery_list(tmp_path, monkeypatch):
+    assert run_single(tmp_path, monkeypatch, "--servings", "4") == 0
+
+    text = single_text(tmp_path)
+    assert text.startswith("Oat Bake Printed: December 11, 2026")
+    assert "1. Menu" not in text
+    assert "Planned: 4 servings | Scale factor: 0.5x" in text
+    assert "Grocery List" in text
+    assert "3/4 cup rolled oat" in text
+
+
+def test_one_recipe_uses_its_own_servings_by_default(tmp_path, monkeypatch):
+    assert run_single(tmp_path, monkeypatch) == 0
+
+    assert "Planned: 8 servings | Scale factor: 1x" in single_text(tmp_path)
+
+
+def test_a_recipe_without_servings_is_printed_as_written(tmp_path, monkeypatch):
+    assert run_single(tmp_path, monkeypatch, servings=None) == 0
+
+    text = single_text(tmp_path)
+    assert "Amounts as written (the recipe gives no servings)" in text
+    assert "1 1/2 cup rolled oat" in text
+
+
+def test_a_recipe_without_servings_needs_its_yield_to_scale(tmp_path, monkeypatch):
+    with pytest.raises(SystemExit):
+        run_single(tmp_path / "a", monkeypatch, "--servings", "4", servings=None)
+
+    scaled = tmp_path / "b"
+    result = run_single(
+        scaled, monkeypatch, "--servings", "4", "--recipe-yield", "2", servings=None
+    )
+    assert result == 0
+    assert (
+        "Original: 2 servings (manifest override: given with --recipe-yield) | "
+        "Planned: 4 servings | Scale factor: 2x"
+    ) in single_text(scaled)
+
+
+def test_servings_options_are_only_for_one_recipe(tmp_path, monkeypatch):
+    manifest_path, config_path, _ = create_inputs(tmp_path)
+
+    with pytest.raises(SystemExit) as error:
+        main(["--manifest", str(manifest_path), "--config", str(config_path), "--servings", "4"])
+
+    assert error.value.code == 2

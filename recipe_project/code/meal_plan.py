@@ -4,13 +4,16 @@ import json
 import math
 import re
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 from ingredient_parsing import parse_ingredient_line
+
+# ScaledRecipe.yield_source for a recipe printed unscaled because it gives no servings.
+AS_WRITTEN = "as written"
 
 
 class MealPlanError(ValueError):
@@ -19,7 +22,7 @@ class MealPlanError(ValueError):
 
 @dataclass(frozen=True)
 class MenuManifest:
-    duration_days: int
+    duration_days: int | None
     target_servings: int
     menu: dict[str, list[str]]
     # Recipes by title, as written in the manifest ("Chickpea Crepes" or
@@ -41,6 +44,16 @@ class MenuManifest:
     def printed_recipes(self) -> list[str]:
         """The recipes entries that get a recipe page and grocery items."""
         return [entry for entry in self.recipes if entry not in self.already_have_recipes]
+
+    @property
+    def is_single_recipe(self) -> bool:
+        """One menu line, and it is a recipe to make: no menu page is needed."""
+        lines = {line for lines in self.menu.values() for line in lines}
+        return (
+            len(lines) == 1
+            and len(self.printed_recipes) == 1
+            and self.recipe_links.get(next(iter(lines))) == self.printed_recipes[0]
+        )
 
 
 @dataclass(frozen=True)
@@ -156,7 +169,11 @@ def validate_manifest(raw: Any) -> MenuManifest:
     if not isinstance(raw, dict):
         raise MealPlanError("Menu manifest must be a JSON object")
 
-    duration_days = _positive_integer(raw.get("duration_days"), "duration_days")
+    duration_days = (
+        _positive_integer(raw["duration_days"], "duration_days")
+        if raw.get("duration_days") is not None
+        else None
+    )
     target_servings = _positive_integer(raw.get("target_servings"), "target_servings")
 
     menu_raw = raw.get("menu")
@@ -536,6 +553,11 @@ def scale_recipe(
         ingredients=scaled_ingredients,
         scale_notes=scale_notes,
     )
+
+
+def recipe_as_written(recipe: dict[str, Any]) -> ScaledRecipe:
+    """The recipe unscaled, for one that gives no servings: amounts as written."""
+    return replace(scale_recipe(recipe, 1, 1.0), yield_source=AS_WRITTEN)
 
 
 def aggregate_groceries(

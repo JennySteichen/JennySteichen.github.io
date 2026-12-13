@@ -2,18 +2,23 @@
 
 import argparse
 import logging
+import re
 from datetime import date
 from pathlib import Path
+from typing import Any
 
 from config_utils import ConfigError, load_config
 from formatting_utils import hidden_sections
 from logging_utils import configure_logging
 from meal_plan import (
     MealPlanError,
+    MenuManifest,
     aggregate_groceries,
     load_manifest,
     load_recipes_by_title,
+    recipe_as_written,
     scale_recipe,
+    validate_manifest,
 )
 from render_meal_plan_odt import render_meal_plan_odt
 
@@ -24,13 +29,31 @@ PROJECT_ROOT = CODE_DIR.parent
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Export a selected menu manifest to a scaled ODT meal-plan document."
+        description=(
+            "Export a selected menu manifest, or one recipe, to a scaled ODT document "
+            "with its grocery list."
+        )
     )
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument(
         "--manifest",
-        required=True,
         type=Path,
         help="JSON file describing the already selected menu, recipes, and prep notes",
+    )
+    source.add_argument(
+        "--recipe",
+        help='One recipe by title ("Title" or "Title [Section]"): the recipe, then its '
+        "grocery list, with no menu page",
+    )
+    parser.add_argument(
+        "--servings",
+        type=int,
+        help="With --recipe: servings to scale to (default: the recipe's own servings)",
+    )
+    parser.add_argument(
+        "--recipe-yield",
+        type=float,
+        help="With --recipe: servings the recipe makes, when it doesn't say",
     )
     parser.add_argument(
         "--config",
@@ -49,6 +72,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Output ODT path (default: data/meal_plans/YYYYMMDDMealPlan.odt)",
     )
     args = parser.parse_args(argv)
+    if args.manifest and (args.servings is not None or args.recipe_yield is not None):
+        parser.error("--servings and --recipe-yield go with --recipe; a manifest sets its own")
 
     try:
         config = load_config(args.config)
@@ -59,15 +84,23 @@ def main(argv: list[str] | None = None) -> int:
                 "Recipe JSON directory is not configured; set paths.json_recipe_dir "
                 "or pass --recipe-json-dir"
             )
-        manifest = load_manifest(args.manifest)
-        # Recipes you already have get no page and add nothing to the grocery list.
-        selected, warnings = load_recipes_by_title(
-            Path(recipe_dir), manifest.printed_recipes, hidden_sections(config)
-        )
+        if args.recipe:
+            manifest, selected, warnings, as_written = _single_recipe(
+                args.recipe, args.servings, args.recipe_yield, Path(recipe_dir), config
+            )
+        else:
+            manifest = load_manifest(args.manifest)
+            # Recipes you already have get no page and add nothing to the grocery list.
+            selected, warnings = load_recipes_by_title(
+                Path(recipe_dir), manifest.printed_recipes, hidden_sections(config)
+            )
+            as_written = False
         for warning in [*manifest.warnings, *warnings]:
             logger.warning(warning)
         scaled = [
-            scale_recipe(
+            recipe_as_written(selected[entry])
+            if as_written
+            else scale_recipe(
                 selected[entry],
                 manifest.target_servings,
                 manifest.serving_overrides.get(entry),
@@ -88,8 +121,13 @@ def main(argv: list[str] | None = None) -> int:
             manifest.target_servings,
         )
         printed_date = date.today()
+        if args.recipe:
+            title = str(selected[manifest.recipes[0]].get("title", "Recipe"))
+            name = re.sub(r"[^0-9A-Za-z]+", "", title.title()) or "Recipe"
+        else:
+            name = "MealPlan"
         output_path = args.output or (
-            PROJECT_ROOT / "data" / "meal_plans" / f"{printed_date.strftime('%Y%m%d')}MealPlan.odt"
+            PROJECT_ROOT / "data" / "meal_plans" / f"{printed_date.strftime('%Y%m%d')}{name}.odt"
         )
         if output_path.exists():
             raise MealPlanError(
@@ -103,6 +141,44 @@ def main(argv: list[str] | None = None) -> int:
 
     logger.info("Created meal plan: %s", output_path)
     return 0
+
+
+def _single_recipe(
+    entry: str,
+    servings: int | None,
+    recipe_yield: float | None,
+    recipe_dir: Path,
+    config: dict[str, Any],
+) -> tuple[MenuManifest, dict[str, dict[str, Any]], list[str], bool]:
+    """
+    A one-line menu for one recipe, the recipe found by title, warnings, and
+    whether to print it as written (it gives no servings and none were asked for).
+    """
+    selected, warnings = load_recipes_by_title(recipe_dir, [entry], hidden_sections(config))
+    recipe = selected[entry]
+    own = recipe.get("servings")
+    own_servings = (
+        own if isinstance(own, (int, float)) and not isinstance(own, bool) and own > 0 else None
+    )
+    as_written = servings is None and recipe_yield is None and own_servings is None
+    if servings is None:
+        servings = round(recipe_yield or own_servings or 1)
+    if servings <= 0:
+        raise MealPlanError("--servings must be a positive whole number")
+    if own_servings is None and recipe_yield is None and not as_written:
+        raise MealPlanError(
+            f"{recipe.get('title', entry)} doesn't say how many servings it makes; "
+            "add --recipe-yield N to scale it"
+        )
+    raw: dict[str, Any] = {
+        "target_servings": servings,
+        "menu": {"Recipe": [entry]},
+        "recipes": [entry],
+    }
+    if recipe_yield is not None:
+        raw["serving_overrides"] = {entry: recipe_yield}
+        raw["yield_override_notes"] = {entry: "given with --recipe-yield"}
+    return validate_manifest(raw), selected, warnings, as_written
 
 
 if __name__ == "__main__":

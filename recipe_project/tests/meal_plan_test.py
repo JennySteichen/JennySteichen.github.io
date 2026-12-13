@@ -442,3 +442,13 @@ def test_links_and_overrides_name_recipes_by_title():
     assert parsed.recipe_links == {"Oat Bake": "Oat Bake"}
     assert parsed.serving_overrides == {"Oat Bake": 8.0}
     assert parsed.yield_override_notes == {"Oat Bake": "one pan"}
+
+
+def test_duration_is_optional_and_one_recipe_line_is_a_single_recipe():
+    parsed = validate_manifest(
+        {"target_servings": 4, "menu": {"Dinner": ["oat bake"]}, "recipes": ["Oat Bake"]}
+    )
+
+    assert parsed.duration_days is None
+    assert parsed.is_single_recipe
+    assert not validate_manifest(manifest()).is_single_recipe  # two menu lines

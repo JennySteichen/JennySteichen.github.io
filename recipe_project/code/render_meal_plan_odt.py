@@ -12,6 +12,7 @@ from odf.table import Table, TableCell, TableColumn, TableRow
 from odf.text import A, Bookmark, H, P
 
 from meal_plan import (
+    AS_WRITTEN,
     GroceryItem,
     MenuManifest,
     ScaledIngredient,
@@ -148,6 +149,11 @@ def _grocery_columns(items: list[GroceryItem]) -> tuple[list[tuple[str, list[Gro
     grouped: OrderedDict[str, list[GroceryItem]] = OrderedDict()
     for item in items:
         grouped.setdefault(item.category, []).append(item)
+    if len(grouped) == 1:  # one group (a single recipe, no sections): split it in two
+        ((category, category_items),) = grouped.items()
+        half = (len(category_items) + 1) // 2
+        second = [("", category_items[half:])] if category_items[half:] else []
+        return [(category, category_items[:half])], second
 
     columns: tuple[list[tuple[str, list[GroceryItem]]], list[tuple[str, list[GroceryItem]]]] = (
         [],
@@ -281,16 +287,70 @@ def render_meal_plan_odt(
         margin_bottom="0.02in",
     )
 
+    def add_recipe_body(scaled: ScaledRecipe) -> None:
+        """Yield line, ingredients, scale notes and directions of one recipe."""
+        if scaled.yield_source == AS_WRITTEN:
+            yield_text = "Amounts as written (the recipe gives no servings)"
+        else:
+            factor = f"{scaled.scale_factor:.2f}".rstrip("0").rstrip(".")
+            yield_note = ""
+            if scaled.yield_source != "recipe":
+                yield_note = f" ({scaled.yield_source}"
+                if scaled.yield_note:
+                    yield_note += f": {scaled.yield_note}"
+                yield_note += ")"
+            yield_text = (
+                f"Original: {format_quantity(scaled.original_servings)} servings{yield_note} | "
+                f"Planned: {scaled.target_servings} servings | Scale factor: {factor}x"
+            )
+        doc.text.addElement(P(stylename=body_style, text=yield_text))
+        doc.text.addElement(P(stylename=subsection_style, text="Ingredients"))
+        for ingredient in scaled.ingredients:
+            text = _ingredient_text(ingredient)
+            if ingredient.kind == "heading":
+                doc.text.addElement(P(stylename=subsection_style, text=text))
+            else:
+                doc.text.addElement(P(stylename=ingredient_bullet_style, text=f"• {text}"))
+        if scaled.scale_notes:
+            doc.text.addElement(P(stylename=subsection_style, text="Scale notes"))
+            _add_note_lines(doc, scaled.scale_notes, "", note_bullet_style)
+        doc.text.addElement(P(stylename=subsection_style, text="Directions"))
+        instructions = scaled.recipe.get("instructions", [])
+        if not isinstance(instructions, list):
+            instructions = []
+        step_number = 0
+        for block in build_instruction_blocks(instructions):
+            if block["type"] == "heading":
+                doc.text.addElement(P(stylename=subsection_style, text=block["text"]))
+            elif block["type"] == "note":
+                doc.text.addElement(P(stylename=instruction_note_style, text=block["text"]))
+            else:
+                step_number += 1
+                doc.text.addElement(
+                    P(stylename=direction_style, text=f"{step_number}. {block['text']}")
+                )
+
+    printed_label = printed_date.strftime("%B %d, %Y").replace(" 0", " ")
+    if manifest.is_single_recipe and len(recipes) == 1:
+        # One recipe: the recipe, then its grocery list. No menu page.
+        heading = H(outlinelevel=1, stylename=title_style)
+        heading.addElement(Bookmark(name=str(recipes[0].recipe["id"])))
+        heading.addText(str(recipes[0].recipe.get("title", "Untitled recipe")))
+        doc.text.addElement(heading)
+        doc.text.addElement(P(stylename=body_style, text=f"Printed: {printed_label}"))
+        add_recipe_body(recipes[0])
+        doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="Grocery List"))
+        _add_grocery_table(doc, groceries, grocery_heading_style, grocery_bullet_style)
+        _save(doc, output_path)
+        return
+
     title = "Weekly Meal Plan" if manifest.duration_days == 7 else "Meal Plan"
     doc.text.addElement(H(outlinelevel=1, stylename=title_style, text=title))
-    printed_label = printed_date.strftime("%B %d, %Y").replace(" 0", " ")
+    days = f"{manifest.duration_days}-day menu · " if manifest.duration_days else ""
     doc.text.addElement(
         P(
             stylename=body_style,
-            text=(
-                f"{manifest.duration_days}-day menu · {manifest.target_servings} servings"
-                f" · Printed: {printed_label}"
-            ),
+            text=f"{days}{manifest.target_servings} servings · Printed: {printed_label}",
         )
     )
 
@@ -318,49 +378,16 @@ def render_meal_plan_odt(
         recipe_heading.addElement(Bookmark(name=str(scaled.recipe["id"])))
         recipe_heading.addText(str(title))
         doc.text.addElement(recipe_heading)
-        factor = f"{scaled.scale_factor:.2f}".rstrip("0").rstrip(".")
-        yield_note = ""
-        if scaled.yield_source != "recipe":
-            yield_note = f" ({scaled.yield_source}"
-            if scaled.yield_note:
-                yield_note += f": {scaled.yield_note}"
-            yield_note += ")"
-        doc.text.addElement(
-            P(
-                stylename=body_style,
-                text=(
-                    f"Original: {format_quantity(scaled.original_servings)} servings{yield_note} | "
-                    f"Planned: {scaled.target_servings} servings | Scale factor: {factor}x"
-                ),
-            )
-        )
-        doc.text.addElement(P(stylename=subsection_style, text="Ingredients"))
-        for ingredient in scaled.ingredients:
-            text = _ingredient_text(ingredient)
-            if ingredient.kind == "heading":
-                doc.text.addElement(P(stylename=subsection_style, text=text))
-            else:
-                doc.text.addElement(P(stylename=ingredient_bullet_style, text=f"• {text}"))
-        if scaled.scale_notes:
-            doc.text.addElement(P(stylename=subsection_style, text="Scale notes"))
-            _add_note_lines(doc, scaled.scale_notes, "", note_bullet_style)
-        doc.text.addElement(P(stylename=subsection_style, text="Directions"))
-        instructions = scaled.recipe.get("instructions", [])
-        if not isinstance(instructions, list):
-            instructions = []
-        step_number = 0
-        for block in build_instruction_blocks(instructions):
-            if block["type"] == "heading":
-                doc.text.addElement(P(stylename=subsection_style, text=block["text"]))
-            elif block["type"] == "note":
-                doc.text.addElement(P(stylename=instruction_note_style, text=block["text"]))
-            else:
-                step_number += 1
-                doc.text.addElement(
-                    P(stylename=direction_style, text=f"{step_number}. {block['text']}")
-                )
+        add_recipe_body(scaled)
 
     doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="3. Grocery List"))
+    _add_grocery_table(doc, groceries, grocery_heading_style, grocery_bullet_style)
+    _save(doc, output_path)
+
+
+def _add_grocery_table(
+    doc: _Document, groceries: list[GroceryItem], heading_style: str, bullet_style: str
+) -> None:
     table = Table(name="GroceryList")
     table.addElement(TableColumn())
     table.addElement(TableColumn())
@@ -370,13 +397,16 @@ def render_meal_plan_odt(
         if not categories:
             cell.addElement(P(text=""))
         for category, category_items in categories:
-            cell.addElement(P(stylename=grocery_heading_style, text=category))
+            if category:
+                cell.addElement(P(stylename=heading_style, text=category))
             for item in category_items:
-                cell.addElement(P(stylename=grocery_bullet_style, text=f"• {_grocery_text(item)}"))
+                cell.addElement(P(stylename=bullet_style, text=f"• {_grocery_text(item)}"))
         row.addElement(cell)
     table.addElement(row)
     doc.text.addElement(table)
 
+
+def _save(doc: Any, output_path: Path) -> None:
     output_path = Path(output_path)
     output_path.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(output_path))
