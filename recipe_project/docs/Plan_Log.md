@@ -14,9 +14,9 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
 |---|---|---|
-| 1. Recipe import and browsing | 🟢 Done | Merged (first PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
+| 1. Recipe import and browsing | 🟢 Done, PR not merged | Branch `feat/recipe_project` (foundation PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
 | 2. Ingredients and nutrition | 🟢 Done, PR not opened | Branch `feat/nutrition-info`. Nutrition stated, calculated (every counted ingredient known) or unavailable; most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
-| 3. Menu documents | 🟢 Done, PR not opened | Branch `feat/meal-plan-document-generator` (on top of step 2). Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
+| 3. Menu documents | 🟢 Done, PR not opened | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
 | 4. Family app online | 🔴 Not started | Planned in detail for Christmas 2026 (see the plan). |
 | 5. Menus in the app | 🔴 Not started | Includes menus by day and meal, deferred 2026-12-13. |
 | 6. Recipe data cleanup | 🟡 Ongoing | See the follow-up lists below. |
