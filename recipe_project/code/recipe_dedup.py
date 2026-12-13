@@ -980,8 +980,10 @@ def dish_key(title: str) -> str:
 def number_same_name_recipes(recipes: list[dict], hidden: frozenset[str] = frozenset()) -> None:
     """
     Give recipes in one section that are still separate but name the same
-    dish a number: "Kitchiri", "Kitchiri 2", "Kitchiri (Lentil Stew) 3". The
-    fullest one (most ingredients and steps) keeps the plain name. Recipes in
+    dish a number: "Kitchiri", "Kitchiri 2", "Kitchiri (Lentil Stew) 3".
+    Numbers follow the source file path (then the order recipes were read),
+    not the recipe's size, so editing a recipe never swaps the names and a
+    menu that names "Tortilla Soup" keeps getting the same recipe. Recipes in
     hidden sections don't take part -- the app doesn't list them.
     """
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -992,7 +994,7 @@ def number_same_name_recipes(recipes: list[dict], hidden: frozenset[str] = froze
     for (section, _), members in list(groups.items()):
         if len(members) < 2:
             continue
-        members.sort(key=lambda r: (-(len(r["ingredients"]) + len(r["instructions"])), r["title"]))
+        members.sort(key=lambda r: str(r.get("source", {}).get("file_path", "")).casefold())
         number = 1
         for recipe in members[1:]:
             number += 1

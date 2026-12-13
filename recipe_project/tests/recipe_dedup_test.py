@@ -24,6 +24,7 @@ from recipe_dedup import (
     consolidate,
     find_adaptations,
     normalize_title,
+    number_same_name_recipes,
     review_list_markdown,
     run,
     write_consolidated,
@@ -342,6 +343,40 @@ def test_same_name_different_recipe_is_kept_separate():
 
     assert pair_categories(analysis) == [DIFFERENT]
     assert len(consolidate(analysis)) == 2
+
+
+def _numbered(*recipes):
+    for recipe in recipes:
+        recipe["title"] = "Tortilla Soup"
+    number_same_name_recipes(list(recipes))
+    return [recipe["title"] for recipe in recipes]
+
+
+def _soup(file_path, steps):
+    return {
+        "title": "Tortilla Soup",
+        "meal_type": "Main Dishes",
+        "ingredients": [{"name": "beans"}],
+        "instructions": ["Cook."] * steps,
+        "source": {"file_path": file_path},
+    }
+
+
+def test_same_name_recipes_are_numbered_by_source_file_not_size():
+    canned = _soup("Main Dishes/TortillaSoup.odt", steps=5)
+    dried = _soup("Main Dishes/TortillaSoup2.odt", steps=9)
+
+    # Regression: the fuller copy used to keep the plain name, so trimming a
+    # recipe swapped the names and a menu silently got the other soup.
+    assert _numbered(dried, canned) == ["Tortilla Soup 2", "Tortilla Soup"]
+    canned["instructions"] = ["Cook."] * 20
+    assert _numbered(dried, canned) == ["Tortilla Soup 2", "Tortilla Soup"]
+
+
+def test_same_name_recipes_from_one_file_keep_reading_order():
+    first, second = _soup("Soups.odt", steps=1), _soup("Soups.odt", steps=9)
+
+    assert _numbered(first, second) == ["Tortilla Soup", "Tortilla Soup 2"]
 
 
 def test_different_titles_with_same_ingredients_are_flagged():
