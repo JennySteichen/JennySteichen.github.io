@@ -262,6 +262,8 @@ def load_manifest(path: Path) -> MenuManifest:
     return validate_manifest(raw)
 
 
+# "Tortilla Soup 2" is a numbered sibling of "Tortilla Soup" (see recipe_dedup).
+_NUMBER_SUFFIX_RE = re.compile(r"\s+\d+$")
 _SECTION_SUFFIX_RE = re.compile(r"^(.*?)\s*\[([^\[\]]+)\]\s*$")
 
 
@@ -295,11 +297,15 @@ def load_recipes_by_title(
     picks the copy in that section. When a title still matches several
     recipes, a warning lists them and the copy in a section the app shows is
     used (hidden sections such as Testing or Menus last), then the first by
-    section name.
+    section name. A warning also names numbered siblings in the same section
+    ("Tortilla Soup 2" for "Tortilla Soup"): different recipes with the same
+    name, so the menu's choice is worth checking.
     """
     wanted = {_entry_key(entry): split_recipe_entry(entry) for entry in entries}
     titles = {_normalized(title) for title, _ in wanted.values()}
+    bases = {_NUMBER_SUFFIX_RE.sub("", title) for title in titles}
     by_title: dict[str, list[dict[str, Any]]] = {}
+    by_base: dict[str, list[dict[str, Any]]] = {}
     for path in sorted(Path(recipe_dir).rglob("*.json")):
         try:
             recipe = json.loads(path.read_text(encoding="utf-8"))
@@ -312,6 +318,9 @@ def load_recipes_by_title(
         key = _normalized(recipe["title"])
         if key in titles:
             by_title.setdefault(key, []).append(recipe)
+        base = _NUMBER_SUFFIX_RE.sub("", key)
+        if base in bases:
+            by_base.setdefault(base, []).append(recipe)
 
     hidden = {_normalized(section) for section in hidden_sections}
 
@@ -341,6 +350,19 @@ def load_recipes_by_title(
                 f"{section_of(matches[0]) or 'no section'}. Write '{title} [Section]' to choose."
             )
         found[entry] = matches[0]
+        siblings = sorted(
+            {
+                str(r["title"])
+                for r in by_base.get(_NUMBER_SUFFIX_RE.sub("", _normalized(title)), [])
+                if _normalized(section_of(r)) == _normalized(section_of(matches[0]))
+                and _normalized(r["title"]) != _normalized(title)
+            }
+        )
+        if siblings:
+            warnings.append(
+                f"'{entry}' is one of several {section_of(matches[0])} recipes with this name "
+                f"(also {', '.join(siblings)}); check that it is the version you want."
+            )
 
     if missing:
         raise MealPlanError(f"Recipe title(s) not found: {', '.join(missing)}")

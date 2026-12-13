@@ -362,6 +362,23 @@ def test_a_section_in_brackets_chooses_the_copy(tmp_path):
     assert warnings == []
 
 
+def test_numbered_siblings_are_named_in_a_warning(tmp_path):
+    folder = write_recipes(
+        tmp_path / "recipes",
+        recipe(recipe_id="soup", title="Tortilla Soup", meal_type="Main Dishes"),
+        recipe(recipe_id="soup-2", title="Tortilla Soup 2", meal_type="Main Dishes"),
+        recipe(recipe_id="soup-test", title="Tortilla Soup 3", meal_type="Testing"),
+    )
+
+    found, warnings = load_recipes_by_title(folder, ["Tortilla Soup 2"])
+
+    assert found["Tortilla Soup 2"]["id"] == "soup-2"
+    assert warnings == [
+        "'Tortilla Soup 2' is one of several Main Dishes recipes with this name "
+        "(also Tortilla Soup); check that it is the version you want."
+    ]
+
+
 def test_two_entries_for_the_same_recipe_are_rejected(tmp_path):
     folder = write_recipes(tmp_path / "recipes", recipe())
 

@@ -93,7 +93,10 @@ after the recipe folder is rebuilt (recipe IDs change then; titles don't).
 When a title matches more than one recipe, the exporter warns, lists the
 sections it found, and uses the copy in a section the app shows (hidden sections
 such as Testing or Menus come last). To choose a copy, add its section in square
-brackets: `"Chickpea Crepes [Breakfasts]"`. `recipe_links`, `serving_overrides`
+brackets: `"Chickpea Crepes [Breakfasts]"`. Different recipes with the same
+name in one section are numbered by source file ("Tortilla Soup", "Tortilla
+Soup 2"), so the numbers don't change when a recipe is edited; the exporter
+warns when a chosen recipe has numbered siblings, so you can check the version. `recipe_links`, `serving_overrides`
 and `yield_override_notes` name recipes the same way they are written under
 `recipes`.
 
