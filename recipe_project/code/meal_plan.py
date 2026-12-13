@@ -25,19 +25,34 @@ class MenuManifest:
     # Recipes by title, as written in the manifest ("Chickpea Crepes" or
     # "Chickpea Crepes [Breakfasts]"); the dicts below are keyed by these.
     recipes: list[str]
+    # Menu line -> recipes entry, or the title as written for an "(already have)" line
+    # whose recipe isn't under recipes. Includes lines that are a recipe's title.
     recipe_links: dict[str, str]
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
-    additional_groceries: list["AdditionalGrocery"]
     grocery_sections: dict[str, list[str]]
+    # Menu lines that are neither a recipe nor "(already have)", read as groceries.
+    menu_groceries: list["MenuGrocery"]
+    # recipes entries linked only from "(already have)" lines: no page, no groceries.
+    already_have_recipes: list[str]
+    warnings: list[str]
+
+    @property
+    def printed_recipes(self) -> list[str]:
+        """The recipes entries that get a recipe page and grocery items."""
+        return [entry for entry in self.recipes if entry not in self.already_have_recipes]
 
 
 @dataclass(frozen=True)
-class AdditionalGrocery:
+class MenuGrocery:
+    """A grocery item written as a menu line, e.g. '1/3 cup raspberries per serving'."""
+
+    line: str
     name: str
-    quantity_per_serving: float
+    normalized_name: str
+    quantity: float | None
     unit: str | None
-    category: str
+    per_serving: bool
 
 
 @dataclass(frozen=True)
@@ -90,6 +105,32 @@ _DISCRETE_UNITS = {
 }
 _OPTIONAL_RE = re.compile(r"\boptional\b", re.IGNORECASE)
 _OPTIONAL_SUFFIX_RE = re.compile(r"\s*\(optional\)", re.IGNORECASE)
+_ALREADY_HAVE_RE = re.compile(r"\s*\(\s*(?:already\s+)?have\s*\)", re.IGNORECASE)
+_PER_SERVING_RE = re.compile(r"\s+per\s+(?:serving|person)\b\.?\s*$", re.IGNORECASE)
+
+
+def already_have(line: str) -> bool:
+    """True for a menu line marked '(already have)' or '(have)'."""
+    return bool(_ALREADY_HAVE_RE.search(line))
+
+
+def read_menu_grocery(line: str) -> MenuGrocery:
+    """
+    Read a menu line that isn't a recipe as a grocery item. 'per serving' (or
+    'per person') at the end means the amount is multiplied by the servings;
+    otherwise the amount is bought once, as written.
+    """
+    text = _PER_SERVING_RE.sub("", line).strip()
+    parsed = parse_ingredient_line(text)
+    quantity = parsed.get("quantity")
+    return MenuGrocery(
+        line=line,
+        name=parsed.get("name") or text,
+        normalized_name=parsed.get("normalized_name") or text.casefold(),
+        quantity=float(quantity) if isinstance(quantity, (int, float)) else None,
+        unit=parsed.get("unit"),
+        per_serving=text != line.strip(),
+    )
 
 
 def _positive_integer(value: Any, label: str) -> int:
@@ -132,7 +173,12 @@ def validate_manifest(raw: Any) -> MenuManifest:
             "recipe_ids is no longer used: list recipes by title under recipes "
             '(for example "recipes": ["Chickpea Crepes"])'
         )
-    recipes = _string_list(raw.get("recipes"), "recipes", required=True)
+    if "additional_groceries" in raw:
+        raise MealPlanError(
+            "additional_groceries is no longer used: write each item as a menu line "
+            '(for example "1/3 cup raspberries per serving") and place it with grocery_sections'
+        )
+    recipes = _string_list(raw.get("recipes"), "recipes")
     by_key: dict[str, str] = {}
     for entry in recipes:
         if _entry_key(entry) in by_key:
@@ -146,15 +192,48 @@ def validate_manifest(raw: Any) -> MenuManifest:
             raise MealPlanError(f"{what} references a recipe not listed under recipes: {value}")
         return entry
 
-    menu_items = {entry for entries in menu.values() for entry in entries}
+    # Each menu line once, in menu order.
+    menu_lines = list(dict.fromkeys(entry for entries in menu.values() for entry in entries))
     recipe_links_raw = raw.get("recipe_links", {})
     if not isinstance(recipe_links_raw, dict):
         raise MealPlanError("recipe_links must map menu item labels to selected recipe titles")
     recipe_links: dict[str, str] = {}
     for label, title in recipe_links_raw.items():
-        if not isinstance(label, str) or label not in menu_items:
+        if not isinstance(label, str) or label not in menu_lines:
             raise MealPlanError(f"Recipe link label is not present in the menu: {label}")
-        recipe_links[label] = selected(title, "Recipe link")
+        if already_have(label):
+            # A recipe you already have needn't be listed under recipes.
+            if not isinstance(title, str) or not title.strip():
+                raise MealPlanError(f"Recipe link for {label} must be a recipe title")
+            recipe_links[label] = by_key.get(_entry_key(title), title.strip())
+        else:
+            recipe_links[label] = selected(title, "Recipe link")
+
+    menu_groceries: list[MenuGrocery] = []
+    warnings: list[str] = []
+    for line in menu_lines:
+        if line in recipe_links:
+            continue
+        entry = by_key.get(_entry_key(_ALREADY_HAVE_RE.sub("", line)))
+        if entry is not None:  # the line is a recipe's title
+            recipe_links[line] = entry
+        elif not already_have(line):
+            grocery = read_menu_grocery(line)
+            if grocery.quantity is None:
+                warnings.append(
+                    f"Menu line '{line}' is not a recipe and has no amount; "
+                    "it is on the grocery list as written."
+                )
+            menu_groceries.append(grocery)
+
+    linked_from: dict[str, list[str]] = {}
+    for label, entry in recipe_links.items():
+        linked_from.setdefault(entry, []).append(label)
+    already_have_recipes = [
+        entry
+        for entry in recipes
+        if entry in linked_from and all(already_have(label) for label in linked_from[entry])
+    ]
 
     overrides_raw = raw.get("serving_overrides", {})
     if not isinstance(overrides_raw, dict):
@@ -205,39 +284,6 @@ def validate_manifest(raw: Any) -> MenuManifest:
             assigned.add(key)
         grocery_sections[section.strip()] = normalized_names
 
-    additional_raw = raw.get("additional_groceries", [])
-    if not isinstance(additional_raw, list):
-        raise MealPlanError("additional_groceries must be a list")
-    additional_groceries = []
-    for entry in additional_raw:
-        if not isinstance(entry, dict):
-            raise MealPlanError("Each additional grocery must be an object")
-        name = entry.get("name")
-        quantity = entry.get("quantity_per_serving")
-        unit = entry.get("unit")
-        category = entry.get("category", "Other")
-        if not isinstance(name, str) or not name.strip():
-            raise MealPlanError("Each additional grocery must have a non-empty name")
-        if (
-            isinstance(quantity, bool)
-            or not isinstance(quantity, (int, float))
-            or not math.isfinite(quantity)
-            or quantity <= 0
-        ):
-            raise MealPlanError(f"Additional grocery {name} needs a positive quantity_per_serving")
-        if unit is not None and (not isinstance(unit, str) or not unit.strip()):
-            raise MealPlanError(f"Additional grocery {name} has an invalid unit")
-        if not isinstance(category, str) or not category.strip():
-            raise MealPlanError(f"Additional grocery {name} has an invalid category")
-        additional_groceries.append(
-            AdditionalGrocery(
-                name.strip(),
-                float(quantity),
-                unit.strip() if unit else None,
-                category.strip(),
-            )
-        )
-
     return MenuManifest(
         duration_days=duration_days,
         target_servings=target_servings,
@@ -246,8 +292,10 @@ def validate_manifest(raw: Any) -> MenuManifest:
         recipe_links=recipe_links,
         serving_overrides=serving_overrides,
         yield_override_notes=yield_override_notes,
-        additional_groceries=additional_groceries,
         grocery_sections=grocery_sections,
+        menu_groceries=menu_groceries,
+        already_have_recipes=already_have_recipes,
+        warnings=warnings,
     )
 
 
@@ -493,10 +541,13 @@ def scale_recipe(
 def aggregate_groceries(
     recipes: list[ScaledRecipe],
     grocery_sections: dict[str, list[str]],
-    additional_groceries: list[AdditionalGrocery] | None = None,
+    menu_groceries: list[MenuGrocery] | None = None,
     target_servings: int = 1,
 ) -> list[GroceryItem]:
-    """Aggregate same-name, same-unit ingredients; never guess unit conversions."""
+    """
+    Aggregate same-name, same-unit ingredients; never guess unit conversions.
+    Menu groceries marked per serving are multiplied by target_servings.
+    """
     target_servings = _positive_integer(target_servings, "target_servings")
     section_by_name = {
         _grocery_key(name): section for section, names in grocery_sections.items() for name in names
@@ -516,7 +567,7 @@ def aggregate_groceries(
         if key not in combined:
             combined[key] = {
                 "category": category,
-                "name": normalized_name,
+                "name": name,
                 "quantity": quantity,
                 "unit": unit,
                 "optional": optional,
@@ -555,13 +606,20 @@ def aggregate_groceries(
                 to_taste,
             )
 
-    for grocery in additional_groceries or []:
+    for grocery in menu_groceries or []:
+        quantity = grocery.quantity
+        if quantity is not None and grocery.per_serving:
+            quantity *= target_servings
+        category = section_by_name.get(
+            _grocery_key(grocery.normalized_name),
+            section_by_name.get(_grocery_key(grocery.name), "Other"),
+        )
         add_item(
             grocery.name,
-            grocery.name,
-            grocery.quantity_per_serving * target_servings,
+            grocery.normalized_name,
+            quantity,
             grocery.unit,
-            grocery.category,
+            category,
             False,
             False,
         )

@@ -16,30 +16,19 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
         {
             "duration_days": 7,
             "target_servings": 10,
-            "menu": {"Breakfast": ["Oat Bake"], "Dinner": ["Lentil Cheelas"]},
+            "menu": {
+                "Breakfast": [
+                    "Oat Bake",
+                    "1/3 cup raspberries per serving",
+                    "1 cup almond milk per serving",
+                ],
+                "Dinner": ["Lentil Cheelas (already have)", "1/4 avocado per serving"],
+            },
             "recipes": ["Oat Bake"],
-            "recipe_links": {"Oat Bake": "Oat Bake"},
-            "additional_groceries": [
-                {
-                    "name": "raspberries",
-                    "quantity_per_serving": 1 / 3,
-                    "unit": "cup",
-                    "category": "Produce",
-                },
-                {
-                    "name": "almond milk",
-                    "quantity_per_serving": 1,
-                    "unit": "cup",
-                    "category": "Refrigerated",
-                },
-                {
-                    "name": "avocado",
-                    "quantity_per_serving": 0.25,
-                    "unit": None,
-                    "category": "Produce",
-                },
-            ],
-            "grocery_sections": {"Produce": ["apple"]},
+            "grocery_sections": {
+                "Produce": ["apple", "raspberries", "avocado"],
+                "Refrigerated": ["almond milk"],
+            },
         }
     )
     recipe = {
@@ -76,9 +65,16 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
     groceries = aggregate_groceries(
         scaled,
         manifest.grocery_sections,
-        manifest.additional_groceries,
+        manifest.menu_groceries,
         manifest.target_servings,
     )
+    assert {item.name: item.category for item in groceries} == {
+        "apple": "Produce",
+        "rolled oat": "Other",
+        "raspberries": "Produce",
+        "almond milk": "Refrigerated",
+        "avocado": "Produce",
+    }
     output = tmp_path / "20261211MealPlan.odt"
 
     render_meal_plan_odt(
@@ -99,6 +95,7 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
     assert "3 1/3 cups raspberries" in visible_text
     assert "10 cups almond milk" in visible_text
     assert "2 1/2 avocados" in visible_text
+    assert "Lentil Cheelas (already have)" in visible_text
     assert "Original: 8 servings | Planned: 10 servings | Scale factor: 1.25x" in visible_text
     assert "rounded from 1 1/4 to 1" in visible_text
     assert "Batch Prep" not in visible_text

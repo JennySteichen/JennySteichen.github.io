@@ -60,10 +60,11 @@ def main(argv: list[str] | None = None) -> int:
                 "or pass --recipe-json-dir"
             )
         manifest = load_manifest(args.manifest)
+        # Recipes you already have get no page and add nothing to the grocery list.
         selected, warnings = load_recipes_by_title(
-            Path(recipe_dir), manifest.recipes, hidden_sections(config)
+            Path(recipe_dir), manifest.printed_recipes, hidden_sections(config)
         )
-        for warning in warnings:
+        for warning in [*manifest.warnings, *warnings]:
             logger.warning(warning)
         scaled = [
             scale_recipe(
@@ -72,16 +73,18 @@ def main(argv: list[str] | None = None) -> int:
                 manifest.serving_overrides.get(entry),
                 manifest.yield_override_notes.get(entry),
             )
-            for entry in manifest.recipes
+            for entry in manifest.printed_recipes
         ]
         # Links inside the document go to the recipe's id, its bookmark name.
         recipe_links = {
-            label: str(selected[entry]["id"]) for label, entry in manifest.recipe_links.items()
+            label: str(selected[entry]["id"])
+            for label, entry in manifest.recipe_links.items()
+            if entry in selected
         }
         groceries = aggregate_groceries(
             scaled,
             manifest.grocery_sections,
-            manifest.additional_groceries,
+            manifest.menu_groceries,
             manifest.target_servings,
         )
         printed_date = date.today()

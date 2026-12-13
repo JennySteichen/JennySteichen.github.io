@@ -77,7 +77,8 @@ def test_manifest_keeps_duration_and_target_servings_independent():
         ({"menu": {"Breakfast": []}}, "menu.Breakfast"),
         ({"recipe_links": {"missing": "Oat Bake"}}, "not present in the menu"),
         ({"recipe_links": {"Oat Bake": "Other"}}, "not listed under recipes"),
-        ({"additional_groceries": [{"name": "berries", "quantity_per_serving": 0}]}, "positive"),
+        ({"additional_groceries": []}, "write each item as a menu line"),
+        ({"recipe_links": {"Oat Bake": ""}}, "not listed under recipes"),
         ({"serving_overrides": {"Other": 8}}, "not listed under recipes"),
         ({"serving_overrides": {"Oat Bake": 0}}, "positive number"),
         (
@@ -254,7 +255,7 @@ def test_grocery_aggregation_combines_matching_units_and_preserves_optional_stat
     assert groceries[0].category == "Other"
 
 
-def test_grocery_aggregation_scales_manifest_additions_and_fills_an_unspecified_recipe_amount():
+def test_grocery_aggregation_scales_menu_lines_and_fills_an_unspecified_recipe_amount():
     source = recipe(
         ingredients=[
             {
@@ -276,41 +277,84 @@ def test_grocery_aggregation_scales_manifest_additions_and_fills_an_unspecified_
     scaled = scale_recipe(source, 10)
     parsed = validate_manifest(
         manifest(
-            additional_groceries=[
-                {
-                    "name": "avocado",
-                    "quantity_per_serving": 0.25,
-                    "unit": None,
-                    "category": "Produce",
-                },
-                {
-                    "name": "raspberries",
-                    "quantity_per_serving": 1 / 3,
-                    "unit": "cup",
-                    "category": "Produce",
-                },
-                {
-                    "name": "almond milk",
-                    "quantity_per_serving": 1,
-                    "unit": "cup",
-                    "category": "Pantry",
-                },
-            ]
+            menu={
+                "Breakfast": [
+                    "Oat Bake",
+                    "1/4 avocado per serving",
+                    "1/3 cup raspberries per serving",
+                    "1 cup almond milk per person",
+                    "2 lemons",
+                ]
+            },
+            grocery_sections={"Produce": ["avocado", "raspberries", "lemon"]},
         )
     )
 
     groceries = aggregate_groceries(
         [scaled],
         parsed.grocery_sections,
-        parsed.additional_groceries,
+        parsed.menu_groceries,
         parsed.target_servings,
     )
 
-    assert [item.name for item in groceries] == ["avocado", "raspberries", "almond milk"]
-    assert [item.unit for item in groceries] == [None, "cup", "cup"]
-    assert [item.quantity for item in groceries] == pytest.approx([2.5, 10 / 3, 10])
-    assert groceries[0].category == "Produce"
+    assert [item.name for item in groceries] == [
+        "avocado",
+        "raspberries",
+        "almond milk",
+        "lemons",
+    ]
+    assert [item.unit for item in groceries] == [None, "cup", "cup", None]
+    # Per serving or per person: times 10 servings. No 'per serving': bought once.
+    assert [item.quantity for item in groceries] == pytest.approx([2.5, 10 / 3, 10, 2])
+    assert [item.category for item in groceries] == ["Produce", "Produce", "Other", "Produce"]
     assert not groceries[0].optional
+    assert parsed.warnings == []
+
+
+def test_a_menu_line_without_an_amount_goes_on_the_grocery_list_with_a_warning():
+    parsed = validate_manifest(manifest(menu={"Snacks": ["Oat Bake", "Fresh fruit"]}))
+
+    assert [(g.name, g.quantity) for g in parsed.menu_groceries] == [("fresh fruit", None)]
+    assert parsed.warnings == [
+        "Menu line 'Fresh fruit' is not a recipe and has no amount; "
+        "it is on the grocery list as written."
+    ]
+
+
+def test_already_have_lines_add_nothing_and_leave_their_recipe_out():
+    parsed = validate_manifest(
+        manifest(
+            menu={
+                "Breakfast": ["Seedy granola (already have)", "Oat Bake (Already Have)"],
+                "Dinner": ["Vegetable tacos (have)", "Lentil Cheelas"],
+            },
+            recipes=["Oat Bake", "Lentil Cheelas"],
+            recipe_links={"Vegetable tacos (have)": "Veggie Tacos"},
+        )
+    )
+
+    # Granola has no recipe; Veggie Tacos needn't be under recipes; Oat Bake is
+    # recognized by its title and left out because it is only 'already have'.
+    assert parsed.menu_groceries == []
+    assert parsed.recipe_links == {
+        "Vegetable tacos (have)": "Veggie Tacos",
+        "Oat Bake (Already Have)": "Oat Bake",
+        "Lentil Cheelas": "Lentil Cheelas",
+    }
+    assert parsed.already_have_recipes == ["Oat Bake"]
+    assert parsed.printed_recipes == ["Lentil Cheelas"]
+
+
+def test_a_recipe_you_have_for_one_meal_but_make_for_another_is_printed():
+    parsed = validate_manifest(
+        manifest(
+            menu={"Breakfast": ["Oat Bake (already have)"], "Snacks": ["Oat Bake bars"]},
+            recipe_links={"Oat Bake bars": "Oat Bake"},
+        )
+    )
+
+    assert parsed.already_have_recipes == []
+    assert parsed.printed_recipes == ["Oat Bake"]
 
 
 def write_recipes(folder, *recipes):

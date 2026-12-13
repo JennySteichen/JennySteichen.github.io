@@ -144,6 +144,32 @@ def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
     )
 
 
+def test_cli_leaves_out_a_recipe_you_already_have(tmp_path, monkeypatch):
+    manifest_path, config_path, _ = create_inputs(tmp_path)
+    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest_data["menu"] = {
+        "Breakfast": ["Oat Bake (already have)", "1 cup almond milk per serving"]
+    }
+    manifest_data["recipe_links"] = {"Oat Bake (already have)": "Oat Bake"}
+    manifest_path.write_text(json.dumps(manifest_data), encoding="utf-8")
+    output = tmp_path / "have.odt"
+
+    result = main(
+        ["--manifest", str(manifest_path), "--config", str(config_path), "--output", str(output)]
+    )
+
+    assert result == 0
+    with ZipFile(output) as archive:
+        content_xml = archive.read("content.xml").decode("utf-8")
+    visible_text = " ".join(ElementTree.fromstring(content_xml).itertext())
+    assert "Oat Bake (already have)" in visible_text
+    assert "Scale factor" not in visible_text  # no recipe page
+    assert "rolled oat" not in visible_text  # no groceries from it
+    assert "16 cups almond milk" in visible_text
+    assert "#oat-bake" not in content_xml
+
+
 def test_cli_does_not_overwrite_existing_output(tmp_path, monkeypatch):
     manifest_path, config_path, _ = create_inputs(tmp_path)
     monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
