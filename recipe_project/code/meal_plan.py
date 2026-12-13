@@ -27,8 +27,6 @@ class MenuManifest:
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
     additional_groceries: list["AdditionalGrocery"]
-    batch_prep: list[str]
-    daily_assembly: list[str]
     grocery_sections: dict[str, list[str]]
 
 
@@ -238,8 +236,6 @@ def validate_manifest(raw: Any) -> MenuManifest:
         serving_overrides=serving_overrides,
         yield_override_notes=yield_override_notes,
         additional_groceries=additional_groceries,
-        batch_prep=_string_list(raw.get("batch_prep"), "batch_prep"),
-        daily_assembly=_string_list(raw.get("daily_assembly"), "daily_assembly"),
         grocery_sections=grocery_sections,
     )
 

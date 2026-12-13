@@ -40,8 +40,8 @@ Phases and Steps
 5) Output document generation
 - **Implemented initial workflow:** export a manually selected menu manifest to
   ODT, with plan duration, shared target servings, and print date on the first
-  page; scaled recipes with original/planned yields and scale factors; supplied
-  weekend batch-prep and daily-assembly notes; linked menu items to their recipe
+  page; scaled recipes with original/planned yields and scale factors; linked
+  menu items to their recipe
   sections; and an aggregated two-column grocery list that also scales
   per-serving menu additions. See `code/generate_meal_plan.py` and
   `code/README.md`.

@@ -11,7 +11,7 @@ from render_meal_plan_odt import render_meal_plan_odt
 from render_recipe_html import build_instruction_blocks
 
 
-def test_render_meal_plan_includes_header_scaled_recipes_notes_and_two_column_groceries(tmp_path):
+def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_groceries(tmp_path):
     manifest = validate_manifest(
         {
             "duration_days": 7,
@@ -39,8 +39,6 @@ def test_render_meal_plan_includes_header_scaled_recipes_notes_and_two_column_gr
                     "category": "Produce",
                 },
             ],
-            "batch_prep": ["Bake the muffins on Saturday."],
-            "daily_assembly": ["Warm one serving for breakfast."],
             "grocery_sections": {"Produce": ["apple"]},
         }
     )
@@ -96,8 +94,8 @@ def test_render_meal_plan_includes_header_scaled_recipes_notes_and_two_column_gr
     assert "2 1/2 avocados" in visible_text
     assert "Original: 8 servings | Planned: 10 servings | Scale factor: 1.25x" in visible_text
     assert "rounded from 1 1/4 to 1" in visible_text
-    assert "Bake the muffins on Saturday." in visible_text
-    assert "Warm one serving for breakfast." in visible_text
+    assert "Batch Prep" not in visible_text
+    assert "Daily Assembly" not in visible_text
     assert "1. Mix and bake." in visible_text
     assert "2. Keep the pan at medium heat." not in visible_text
     assert "2. Serving Suggestion" not in visible_text
@@ -129,8 +127,7 @@ def test_render_meal_plan_includes_header_scaled_recipes_notes_and_two_column_gr
         for node in content.iter()
         if node.tag.endswith("}h")
     }
-    for text in ("3. Weekend Batch Prep", "4. Grocery List"):
-        assert heading_styles[text] == "MealPlanPageBreakSection"
+    assert heading_styles["3. Grocery List"] == "MealPlanPageBreakSection"
 
     namespaces = {
         "fo": "urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0",

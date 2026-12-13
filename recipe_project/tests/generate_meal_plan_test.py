@@ -1,10 +1,19 @@
 import json
+from datetime import date
 from xml.etree import ElementTree
 from zipfile import ZipFile
 
 import pytest
 
 from generate_meal_plan import main
+
+
+class FixedDate(date):
+    """The print date, pinned so the test doesn't depend on the day it runs."""
+
+    @classmethod
+    def today(cls):
+        return cls(2026, 12, 11)
 
 
 def create_inputs(tmp_path, *, servings=8):
@@ -44,8 +53,6 @@ def create_inputs(tmp_path, *, servings=8):
                 "target_servings": 16,
                 "menu": {"Breakfast": ["Oat Bake"]},
                 "recipe_ids": ["oat-bake"],
-                "batch_prep": ["Bake ahead."],
-                "daily_assembly": ["Warm to serve."],
                 "grocery_sections": {"Pantry": ["rolled oat"]},
             }
         ),
@@ -57,6 +64,7 @@ def create_inputs(tmp_path, *, servings=8):
 def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
     manifest_path, config_path, _ = create_inputs(tmp_path)
     monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr("generate_meal_plan.date", FixedDate)
     output = tmp_path / "4-day-meal-plan.odt"
 
     result = main(
@@ -76,7 +84,7 @@ def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
     visible_text = " ".join(content.itertext())
     assert "4-day menu · 16 servings · Printed: December 11, 2026" in visible_text
     assert "Scale factor: 2x" in visible_text
-    assert "Bake ahead." in visible_text
+    assert "Batch Prep" not in visible_text
 
 
 def test_cli_requires_explicit_override_for_missing_recipe_yield(tmp_path, monkeypatch):

@@ -347,15 +347,7 @@ def render_meal_plan_odt(
                     P(stylename=direction_style, text=f"{step_number}. {block['text']}")
                 )
 
-    doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="3. Weekend Batch Prep"))
-    _add_note_lines(doc, manifest.batch_prep, "No batch-prep notes supplied.", note_bullet_style)
-
-    doc.text.addElement(H(outlinelevel=2, stylename=section_style, text="Daily Assembly"))
-    _add_note_lines(
-        doc, manifest.daily_assembly, "No daily-assembly notes supplied.", note_bullet_style
-    )
-
-    doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="4. Grocery List"))
+    doc.text.addElement(H(outlinelevel=2, stylename=page_break_style, text="3. Grocery List"))
     table = Table(name="GroceryList")
     table.addElement(TableColumn())
     table.addElement(TableColumn())

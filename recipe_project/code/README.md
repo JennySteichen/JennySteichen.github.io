@@ -81,8 +81,6 @@ must refer to recipe IDs in the configured JSON collection.
       "category": "Refrigerated"
     }
   ],
-  "batch_prep": ["Bake muffins on Saturday."],
-  "daily_assembly": ["Assemble the BLT shortly before lunch."],
   "grocery_sections": {
     "Produce": ["apple", "spinach"],
     "Refrigerated": ["tempeh"]
@@ -108,8 +106,9 @@ written. Cooking times are not scaled.
 Grocery quantities combine only when normalized ingredient names and units
 match; the exporter does not infer unit conversions. Assign store sections
 using normalized ingredient names in `grocery_sections`; unassigned items go
-under `Other`. The batch-prep and daily-assembly sections use the notes supplied
-in the manifest, not an automatically synthesized schedule.
+under `Other`. The document has three parts: the menu on page one, the scaled
+recipes from page two, and the two-column grocery list on a new page. There is
+no batch-prep or daily-assembly section, since this program can't plan them.
 
 Run from `recipe_project/` with `code/config.yaml` configured:
 
