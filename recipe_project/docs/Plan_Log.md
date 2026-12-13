@@ -93,6 +93,24 @@ copies or scratch output first; the real folder is only ever read.
 - The page lists source files with full local paths; fine locally, hide or
   shorten them before hosting.
 
+**Recipe data follow-up:**
+- **Add serving counts to the recipes.** Most recipes have none (601 of 669
+  in the 2026-12-11 folder), and a meal plan can't scale a recipe without
+  one, so today each needs a `serving_overrides` entry in the menu file. This
+  is data preparation (add a `Servings:` or `Yield:` line to the source
+  recipe files), not a program change.
+- **Merge versions of the same recipe (manual cleanup).** Many dishes have
+  numbered versions in one section: "Tortilla Soup" (dried beans cooked
+  from scratch) and "Tortilla Soup 2" (canned beans) are one dish and
+  should become one recipe, with the bean choice as a variation. Deciding
+  which versions are the same dish, and how to write the merged recipe,
+  needs a person, so this is a manual pass over the numbered recipes
+  (`Kitchiri` has five, `Holiday Rice` and `Noodle Casserole` four).
+- **Hand edits to generated folders are lost on rebuild.** The 2026-12-11
+  folder was edited after it was built (Chickpea Crepes, Tortilla Soup,
+  Cilantro Chutney 4, and the Black Soybean Fudge Brownies added from an
+  HTML page). Make changes in the source recipe files instead.
+
 **Code standards follow-up:**
 - **Decide on a code organization** (folder layout, package vs. loose
   modules in `code/`, where scripts and libraries go). Look at what standard
@@ -161,6 +179,42 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-12 — Meal plans: three parts, recipes by title
+
+- The meal-plan document is now the menu (page 1), the scaled recipes (from
+  page 2) and the two-column grocery list. The weekend batch-prep and
+  daily-assembly sections are gone: the program can't plan them, and
+  without an LLM it would only reprint notes typed into the menu file.
+- Menu files name recipes by title (`recipes`, plus `recipe_links`,
+  `serving_overrides` and `yield_override_notes`), so they keep working when
+  the recipe folder is rebuilt and recipe ids change. A title found in more
+  than one section gives a warning and uses the copy in a shown section;
+  `"Title [Section]"` chooses one. `recipe_ids` now gives an error that says
+  to use titles.
+- Checked on the 2026-12-11 menu, converted to titles: the same five recipes
+  and the same grocery list as by id, with warnings for Chickpea Crepes
+  (Breakfasts, Testing) and Cilantro Chutney (Chutneys and Sauces,
+  Collections, Menus).
+- A CLI test compared the print date with the day it was written; it now
+  pins the date.
+- Rebuilt the recipes into a 2026-12-12 folder (676 recipes) and the app
+  database from it (425 shown; backup `webapp.db.bak-20261212`). The
+  rebuild showed that the 2026-12-11 title-boundary fix let PDF page
+  headers ("The Art of Flavor July 10, 2007 Page 38 of 47") and one
+  run-together sentence start about 30 fake recipes; those lines are no
+  longer titles. "Cream of Vegetable Soup" is now its own recipe.
+- Same-name recipes in a section are numbered by source file instead of by
+  size, so editing a recipe can't swap "Tortilla Soup" and "Tortilla Soup
+  2" (it did in the first rebuild). This renumbered many pairs once. A menu
+  that names a recipe with numbered siblings now gets a warning.
+- The Black Soybean Fudge Brownies existed only as a hand-made JSON and an
+  HTML page the program can't read; it now has a `.txt` source in
+  `Recipes/Desserts`. The 2026-12-11 menu has a title copy,
+  `data/meal_plans/20261211MealPlan_titles.json`, that produces the same
+  recipes and grocery list.
+- Meal-plan ingredients no longer repeat a note that's already in the name
+  ("onion, chopped (chopped)").
 
 ### 2026-12-11 — Manifest-based meal-plan ODT export
 
