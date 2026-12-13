@@ -72,6 +72,14 @@ def _ingredient_text(ingredient: ScaledIngredient) -> str:
 
     text = f"{amount}{ingredient.name}"
     notes = ingredient.notes
+    if notes:  # "chopped pecans" with note "chopped" isn't "chopped pecans (chopped)"
+        name_words = set(re.findall(r"[\w-]+", ingredient.name.casefold()))
+        kept = [
+            part
+            for part in notes.split(", ")
+            if not set(re.findall(r"[\w-]+", part.casefold())) <= name_words
+        ]
+        notes = ", ".join(kept) or None
     if (
         ingredient.kind == "to_taste"
         and ingredient.quantity is None

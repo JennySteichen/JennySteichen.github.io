@@ -6,8 +6,8 @@ from odf.opendocument import load
 from odf.table import Table, TableColumn
 from odf.text import H, P
 
-from meal_plan import aggregate_groceries, scale_recipe, validate_manifest
-from render_meal_plan_odt import render_meal_plan_odt
+from meal_plan import ScaledIngredient, aggregate_groceries, scale_recipe, validate_manifest
+from render_meal_plan_odt import _ingredient_text, render_meal_plan_odt
 from render_recipe_html import build_instruction_blocks
 
 
@@ -196,3 +196,13 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
         {"type": "heading", "text": "Notes"},
         {"type": "note", "text": "Keep refrigerated."},
     ]
+
+
+def test_a_note_already_in_the_name_is_not_repeated():
+    def text(name, notes):
+        return _ingredient_text(ScaledIngredient(name, name, 0.5, "cup", notes, None, None))
+
+    assert text("chopped pecans", "chopped") == "1/2 cup chopped pecans"
+    assert text("tempeh, sliced thick", "sliced, thick") == "1/2 cup tempeh, sliced thick"
+    assert text("chopped pecans", "chopped, toasted") == "1/2 cup chopped pecans (toasted)"
+    assert text("butter", "softened") == "1/2 cup butter (softened)"
