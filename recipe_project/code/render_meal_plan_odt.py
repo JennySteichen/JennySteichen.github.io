@@ -95,15 +95,25 @@ def _ingredient_text(ingredient: ScaledIngredient) -> str:
 
 
 def _grocery_text(item: GroceryItem) -> str:
+    """'5 avocados', 'avocado, sliced (optional, to taste)', '1 (15 ounce) can black beans'."""
     if item.quantity is None:
-        text = f"{item.name} (to taste)" if item.to_taste else item.name
+        text = item.name
     else:
         text = format_quantity(item.quantity)
         if item.unit:
             text += f" {_plural_unit(item.quantity, item.unit)}"
-        text += f" {_plural_name(item.name, item.quantity, item.unit)}"
-    if item.optional:
-        text += " (optional)"
+        if item.package:  # "2 (15 ounce) cans"
+            size, _, container = item.package.rpartition(" ")
+            text += f" {size} {_plural_unit(item.quantity, container)}".rstrip()
+        name = item.name if item.package else _plural_name(item.name, item.quantity, item.unit)
+        text += f" {name}"
+    if item.quantity is None and item.package:
+        text = f"{item.package} {text}"
+    if item.details:
+        text += ", " + ", ".join(item.details)
+    flags = [flag for flag, on in (("optional", item.optional), ("to taste", item.to_taste)) if on]
+    if flags:
+        text += f" ({', '.join(flags)})"
     return text
 
 
@@ -146,6 +156,10 @@ def _add_note_lines(
 
 
 def _grocery_columns(items: list[GroceryItem]) -> tuple[list[tuple[str, list[GroceryItem]]], ...]:
+    """
+    Two columns read top to bottom, then left to right, in store-section order:
+    the first takes whole sections until about half the lines are in it.
+    """
     grouped: OrderedDict[str, list[GroceryItem]] = OrderedDict()
     for item in items:
         grouped.setdefault(item.category, []).append(item)
@@ -155,16 +169,20 @@ def _grocery_columns(items: list[GroceryItem]) -> tuple[list[tuple[str, list[Gro
         second = [("", category_items[half:])] if category_items[half:] else []
         return [(category, category_items[:half])], second
 
-    columns: tuple[list[tuple[str, list[GroceryItem]]], list[tuple[str, list[GroceryItem]]]] = (
-        [],
-        [],
-    )
-    counts = [0, 0]
+    first: list[tuple[str, list[GroceryItem]]] = []
+    second: list[tuple[str, list[GroceryItem]]] = []
+    lines = sum(len(group) + 1 for group in grouped.values())  # +1 for each heading
+    filled = 0
     for category, category_items in grouped.items():
-        column = 0 if counts[0] <= counts[1] else 1
-        columns[column].append((category, category_items))
-        counts[column] += len(category_items)
-    return columns
+        size = len(category_items) + 1
+        # Move to the second column once adding this section would pass the middle
+        # by more than leaving it out falls short.
+        if second or (first and abs(filled + size - lines / 2) > abs(filled - lines / 2)):
+            second.append((category, category_items))
+        else:
+            first.append((category, category_items))
+            filled += size
+    return first, second
 
 
 def render_meal_plan_odt(

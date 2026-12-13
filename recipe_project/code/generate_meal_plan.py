@@ -9,6 +9,7 @@ from typing import Any
 
 from config_utils import ConfigError, load_config
 from formatting_utils import hidden_sections
+from grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
 from logging_utils import configure_logging
 from meal_plan import (
     MealPlanError,
@@ -116,10 +117,17 @@ def main(argv: list[str] | None = None) -> int:
         }
         groceries = aggregate_groceries(
             scaled,
-            manifest.grocery_sections,
+            load_grocery_sections(config["paths"].get("grocery_sections")),
             manifest.menu_groceries,
             manifest.target_servings,
         )
+        unsorted = sorted({item.name for item in groceries if item.category == OTHER})
+        if unsorted:
+            logger.warning(
+                "No store section for: %s. Add them to grocery_sections.yaml "
+                "(or your own file, set as paths.grocery_sections in config.yaml).",
+                ", ".join(unsorted),
+            )
         printed_date = date.today()
         if args.recipe:
             title = str(selected[manifest.recipes[0]].get("title", "Recipe"))
@@ -136,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
         render_meal_plan_odt(
             manifest, scaled, groceries, printed_date, output_path, recipe_links=recipe_links
         )
-    except (ConfigError, MealPlanError, OSError) as error:
+    except (ConfigError, GrocerySectionsError, MealPlanError, OSError) as error:
         parser.error(str(error))
 
     logger.info("Created meal plan: %s", output_path)

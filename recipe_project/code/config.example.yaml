@@ -9,6 +9,9 @@ paths:
   nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
   webapp_db: "../data/webapp.db"
   dedup_decisions: "../data/dedup_decisions.json"
+  # Optional: your own store sections, on top of code/grocery_sections.yaml.
+  # List only the ingredient words you want to move or add.
+  # grocery_sections: "my_grocery_sections.yaml"
 
 sections:
   hidden:

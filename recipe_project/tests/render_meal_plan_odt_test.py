@@ -13,7 +13,12 @@ from meal_plan import (
     scale_recipe,
     validate_manifest,
 )
-from render_meal_plan_odt import _grocery_columns, _ingredient_text, render_meal_plan_odt
+from render_meal_plan_odt import (
+    _grocery_columns,
+    _grocery_text,
+    _ingredient_text,
+    render_meal_plan_odt,
+)
 from render_recipe_html import build_instruction_blocks
 
 
@@ -31,10 +36,6 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
                 "Dinner": ["Lentil Cheelas (already have)", "1/4 avocado per serving"],
             },
             "recipes": ["Oat Bake"],
-            "grocery_sections": {
-                "Produce": ["apple", "raspberries", "avocado"],
-                "Refrigerated": ["almond milk"],
-            },
         }
     )
     recipe = {
@@ -70,15 +71,15 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
     scaled = [scale_recipe(recipe, manifest.target_servings)]
     groceries = aggregate_groceries(
         scaled,
-        manifest.grocery_sections,
+        None,
         manifest.menu_groceries,
         manifest.target_servings,
     )
     assert {item.name: item.category for item in groceries} == {
         "apple": "Produce",
-        "rolled oat": "Other",
+        "rolled oats": "Grains & Dried Beans",
         "raspberries": "Produce",
-        "almond milk": "Refrigerated",
+        "almond milk": "Refrigerated & Dairy",
         "avocado": "Produce",
     }
     output = tmp_path / "20261211MealPlan.odt"
@@ -218,3 +219,44 @@ def test_one_grocery_group_is_split_across_both_columns():
 
     assert first == [("Other", items[:2])]
     assert second == [("", items[2:])]  # no repeated heading
+
+
+def test_grocery_lines_put_the_ingredient_first():
+    def line(name, quantity, unit=None, **extra):
+        return _grocery_text(
+            GroceryItem(
+                "Produce",
+                name,
+                quantity,
+                unit,
+                extra.get("optional", False),
+                extra.get("to_taste", False),
+                extra.get("details", ()),
+                extra.get("package"),
+            )
+        )
+
+    assert line("avocado", 5.0) == "5 avocados"
+    assert (
+        line("avocado", None, optional=True, to_taste=True, details=("sliced",))
+        == "avocado, sliced (optional, to taste)"
+    )
+    assert line("pecans", 0.5, "cup", details=("chopped",)) == "1/2 cup pecans, chopped"
+    assert (
+        line("black beans", 2.0, package="(15 ounce) can", details=("rinsed and drained",))
+        == "2 (15 ounce) cans black beans, rinsed and drained"
+    )
+
+
+def test_grocery_columns_keep_store_section_order():
+    def items(category, count):
+        return [
+            GroceryItem(category, f"{category}{n}", 1.0, None, False, False) for n in range(count)
+        ]
+
+    groceries = items("Produce", 6) + items("Spices", 2) + items("Baking", 2) + items("Other", 1)
+
+    first, second = _grocery_columns(groceries)
+
+    assert [category for category, _ in first] == ["Produce"]
+    assert [category for category, _ in second] == ["Spices", "Baking", "Other"]

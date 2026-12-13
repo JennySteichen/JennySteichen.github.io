@@ -3,13 +3,19 @@
 import json
 import math
 import re
-from collections import OrderedDict
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
+from grocery_sections import (
+    GroceryName,
+    GrocerySections,
+    grocery_name,
+    load_grocery_sections,
+    sort_key,
+)
 from ingredient_parsing import parse_ingredient_line
 
 # ScaledRecipe.yield_source for a recipe printed unscaled because it gives no servings.
@@ -33,7 +39,6 @@ class MenuManifest:
     recipe_links: dict[str, str]
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
-    grocery_sections: dict[str, list[str]]
     # Menu lines that are neither a recipe nor "(already have)", read as groceries.
     menu_groceries: list["MenuGrocery"]
     # recipes entries linked only from "(already have)" lines: no page, no groceries.
@@ -94,11 +99,13 @@ class ScaledRecipe:
 @dataclass(frozen=True)
 class GroceryItem:
     category: str
-    name: str
+    name: str  # the base, as written: "avocado"
     quantity: float | None
     unit: str | None
     optional: bool
     to_taste: bool
+    details: tuple[str, ...] = ()  # "sliced"
+    package: str | None = None  # "(15 ounce) can"
 
 
 _DISCRETE_UNITS = {
@@ -116,8 +123,8 @@ _DISCRETE_UNITS = {
     "stalk",
     "stick",
 }
-_OPTIONAL_RE = re.compile(r"\boptional\b", re.IGNORECASE)
-_OPTIONAL_SUFFIX_RE = re.compile(r"\s*\(optional\)", re.IGNORECASE)
+# Water from the tap is never bought.
+_TAP_WATER_RE = re.compile(r"(?:(?:warm|cold|hot|boiling|filtered|ice|lukewarm)\s+)?water")
 _ALREADY_HAVE_RE = re.compile(r"\s*\(\s*(?:already\s+)?have\s*\)", re.IGNORECASE)
 _PER_SERVING_RE = re.compile(r"\s+per\s+(?:serving|person)\b\.?\s*$", re.IGNORECASE)
 
@@ -193,7 +200,12 @@ def validate_manifest(raw: Any) -> MenuManifest:
     if "additional_groceries" in raw:
         raise MealPlanError(
             "additional_groceries is no longer used: write each item as a menu line "
-            '(for example "1/3 cup raspberries per serving") and place it with grocery_sections'
+            '(for example "1/3 cup raspberries per serving")'
+        )
+    if "grocery_sections" in raw:
+        raise MealPlanError(
+            "grocery_sections is no longer used in a menu: store sections come from "
+            "grocery_sections.yaml (or your own file, set as paths.grocery_sections in config.yaml)"
         )
     recipes = _string_list(raw.get("recipes"), "recipes")
     by_key: dict[str, str] = {}
@@ -281,26 +293,6 @@ def validate_manifest(raw: Any) -> MenuManifest:
             raise MealPlanError(f"Yield override note for {recipe_id} must be a non-empty string")
         yield_override_notes[recipe_id] = note.strip()
 
-    grocery_raw = raw.get("grocery_sections", {})
-    if not isinstance(grocery_raw, dict):
-        raise MealPlanError(
-            "grocery_sections must be an object of section names to ingredient names"
-        )
-    grocery_sections: dict[str, list[str]] = {}
-    assigned: set[str] = set()
-    for section, names in grocery_raw.items():
-        if not isinstance(section, str) or not section.strip():
-            raise MealPlanError("Grocery section names must be non-empty strings")
-        normalized_names = _string_list(names, f"grocery_sections.{section}", required=True)
-        for name in normalized_names:
-            key = name.casefold()
-            if key in assigned:
-                raise MealPlanError(
-                    f"Ingredient is assigned to more than one grocery section: {name}"
-                )
-            assigned.add(key)
-        grocery_sections[section.strip()] = normalized_names
-
     return MenuManifest(
         duration_days=duration_days,
         target_servings=target_servings,
@@ -309,7 +301,6 @@ def validate_manifest(raw: Any) -> MenuManifest:
         recipe_links=recipe_links,
         serving_overrides=serving_overrides,
         yield_override_notes=yield_override_notes,
-        grocery_sections=grocery_sections,
         menu_groceries=menu_groceries,
         already_have_recipes=already_have_recipes,
         warnings=warnings,
@@ -562,93 +553,72 @@ def recipe_as_written(recipe: dict[str, Any]) -> ScaledRecipe:
 
 def aggregate_groceries(
     recipes: list[ScaledRecipe],
-    grocery_sections: dict[str, list[str]],
+    sections: GrocerySections | None = None,
     menu_groceries: list[MenuGrocery] | None = None,
     target_servings: int = 1,
 ) -> list[GroceryItem]:
     """
-    Aggregate same-name, same-unit ingredients; never guess unit conversions.
-    Menu groceries marked per serving are multiplied by target_servings.
+    The grocery list, by store section and then ingredient, so every line for
+    the same ingredient is together. Lines with amounts in the same unit are
+    added up; a line without an amount ('avocado, sliced (optional)') is never
+    added into one with an amount, but is listed next to it. Unit conversions
+    are never guessed. Menu groceries marked per serving are multiplied by
+    target_servings.
     """
     target_servings = _positive_integer(target_servings, "target_servings")
-    section_by_name = {
-        _grocery_key(name): section for section, names in grocery_sections.items() for name in names
-    }
-    combined: OrderedDict[tuple[str, str], dict[str, Any]] = OrderedDict()
+    sections = sections or load_grocery_sections()
+    combined: dict[tuple[Any, ...], dict[str, Any]] = {}
 
     def add_item(
-        name: str,
-        normalized_name: str,
-        quantity: float | None,
-        unit: str | None,
-        category: str,
-        optional: bool,
-        to_taste: bool,
+        name: GroceryName, quantity: float | None, unit: str | None, to_taste: bool
     ) -> None:
-        key = (_grocery_key(normalized_name), (unit or "").casefold())
-        if key not in combined:
+        key = (name.key, name.package, name.form, (unit or "").casefold(), quantity is None)
+        item = combined.get(key)
+        if item is None:
             combined[key] = {
-                "category": category,
-                "name": name,
+                "category": sections.section_for(name),
+                "name": name.base,
                 "quantity": quantity,
                 "unit": unit,
-                "optional": optional,
-                "to_taste": to_taste,
+                "optional": name.optional,
+                "to_taste": to_taste and quantity is None,
+                "details": name.details,
+                "package": name.package,
+                "key": name.key,
             }
             return
-
-        item = combined[key]
-        if item["quantity"] is None:
-            item["quantity"] = quantity
-        elif quantity is not None:
+        if quantity is not None:
             item["quantity"] += quantity
-        if item["category"] == "Other" and category != "Other":
-            item["category"] = category
-        if _OPTIONAL_SUFFIX_RE.sub("", item["name"]).strip() != item["name"]:
-            item["name"] = name
-        item["optional"] = item["optional"] and optional
+        item["optional"] = item["optional"] and name.optional
         item["to_taste"] = item["quantity"] is None and (item["to_taste"] or to_taste)
+        # Descriptions shared by every line still describe the total.
+        item["details"] = tuple(d for d in item["details"] if d in name.details)
 
     for scaled_recipe in recipes:
         for ingredient in scaled_recipe.ingredients:
             if ingredient.kind == "heading":
                 continue
-            key_name = _grocery_key(ingredient.normalized_name)
-            if re.fullmatch(r"water(?:\s*\([^)]*\))?", key_name):
+            name = grocery_name(ingredient.name, ingredient.notes)
+            if _TAP_WATER_RE.fullmatch(name.key):
                 continue
-            optional = bool(_OPTIONAL_RE.search(ingredient.notes or ""))
-            to_taste = ingredient.quantity is None and ingredient.kind == "to_taste"
-            add_item(
-                ingredient.normalized_name,
-                ingredient.normalized_name,
-                ingredient.quantity,
-                ingredient.unit,
-                section_by_name.get(key_name, "Other"),
-                optional,
-                to_taste,
-            )
+            add_item(name, ingredient.quantity, ingredient.unit, ingredient.kind == "to_taste")
 
     for grocery in menu_groceries or []:
         quantity = grocery.quantity
         if quantity is not None and grocery.per_serving:
             quantity *= target_servings
-        category = section_by_name.get(
-            _grocery_key(grocery.normalized_name),
-            section_by_name.get(_grocery_key(grocery.name), "Other"),
-        )
-        add_item(
-            grocery.name,
-            grocery.normalized_name,
-            quantity,
-            grocery.unit,
-            category,
-            False,
-            False,
-        )
+        add_item(grocery_name(grocery.name), quantity, grocery.unit, False)
 
-    return [GroceryItem(**item) for item in combined.values()]
-
-
-def _grocery_key(name: str) -> str:
-    """Treat optional labels as notes when matching grocery ingredients."""
-    return _OPTIONAL_SUFFIX_RE.sub("", name).strip().casefold()
+    order = {section: index for index, section in enumerate(sections.order)}
+    items = sorted(
+        combined.values(),
+        key=lambda item: (
+            order.get(item["category"], len(order)),
+            sort_key(item["key"]),
+            item["key"],
+            item["quantity"] is None,
+            item["unit"] or "",
+            item["details"],
+        ),
+    )
+    return [GroceryItem(**{k: v for k, v in item.items() if k != "key"}) for item in items]

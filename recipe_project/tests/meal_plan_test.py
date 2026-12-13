@@ -81,13 +81,7 @@ def test_manifest_keeps_duration_and_target_servings_independent():
         ({"recipe_links": {"Oat Bake": ""}}, "not listed under recipes"),
         ({"serving_overrides": {"Other": 8}}, "not listed under recipes"),
         ({"serving_overrides": {"Oat Bake": 0}}, "positive number"),
-        (
-            {
-                "grocery_sections": {"Produce": ["apple"], "Pantry": ["Apple"]},
-                "menu": {"Breakfast": ["Oat Bake"]},
-            },
-            "more than one",
-        ),
+        ({"grocery_sections": {"Produce": ["apple"]}}, "no longer used in a menu"),
     ],
 )
 def test_invalid_manifest_is_rejected(values, message):
@@ -175,31 +169,25 @@ def test_format_quantity_uses_cooking_fractions():
     assert format_quantity(2.0) == "2"
 
 
-def test_grocery_aggregation_combines_matching_units_and_preserves_optional_status():
+def ingredient(name, quantity, unit=None, notes=None, kind=None):
+    return {
+        "name": name,
+        "normalized_name": name,
+        "quantity": quantity,
+        "unit": unit,
+        "notes": notes,
+        "kind": kind,
+    }
+
+
+def test_grocery_list_adds_amounts_and_keeps_lines_without_amounts_next_to_them():
     first = scale_recipe(
         recipe(
             ingredients=[
-                {
-                    "name": "rolled oats",
-                    "normalized_name": "rolled oat",
-                    "quantity": 1,
-                    "unit": "cup",
-                    "notes": None,
-                },
-                {
-                    "name": "apple",
-                    "normalized_name": "apple",
-                    "quantity": 2,
-                    "unit": None,
-                    "notes": "optional",
-                },
-                {
-                    "name": "walnut",
-                    "normalized_name": "walnut",
-                    "quantity": 1,
-                    "unit": "cup",
-                    "notes": "optional",
-                },
+                ingredient("rolled oats", 1, "cup"),
+                ingredient("avocado", 2),
+                ingredient("walnut", 1, "cup", notes="optional"),
+                ingredient("sliced avocado (optional)", None, notes="sliced", kind="to_taste"),
             ]
         ),
         8,
@@ -208,73 +196,34 @@ def test_grocery_aggregation_combines_matching_units_and_preserves_optional_stat
         recipe(
             recipe_id="oat-bake-2",
             ingredients=[
-                {
-                    "name": "oat",
-                    "normalized_name": "rolled oat",
-                    "quantity": 2,
-                    "unit": "cup",
-                    "notes": None,
-                },
-                {
-                    "name": "rolled oats",
-                    "normalized_name": "rolled oat",
-                    "quantity": 1,
-                    "unit": "tbsp",
-                    "notes": None,
-                },
-                {
-                    "name": "apple",
-                    "normalized_name": "apple",
-                    "quantity": 1,
-                    "unit": None,
-                    "notes": None,
-                },
-                {
-                    "name": "walnuts",
-                    "normalized_name": "walnut",
-                    "quantity": 1,
-                    "unit": "cup",
-                    "notes": "optional",
-                },
+                ingredient("rolled oats", 1, "tbsp"),
+                ingredient("avocados", 3),
+                ingredient("walnuts", 1, "cup", notes="optional"),
+                ingredient("rolled oats", 2, "cup"),
+                ingredient("warm water", 1, "cup"),
             ],
         ),
         8,
     )
 
-    groceries = aggregate_groceries([first, second], {"Produce": ["apple"]})
+    groceries = aggregate_groceries([first, second])
 
-    assert [(item.name, item.quantity, item.unit) for item in groceries] == [
-        ("rolled oat", 3.0, "cup"),
-        ("apple", 3.0, None),
-        ("walnut", 2.0, "cup"),
-        ("rolled oat", 1.0, "tbsp"),
+    # By store section, then ingredient; the optional avocado is not added into the 5.
+    assert [
+        (item.category, item.name, item.quantity, item.unit, item.details, item.optional)
+        for item in groceries
+    ] == [
+        ("Produce", "avocado", 5.0, None, (), False),
+        ("Produce", "avocado", None, None, ("sliced",), True),
+        ("Grains & Dried Beans", "rolled oats", 3.0, "cup", (), False),
+        ("Grains & Dried Beans", "rolled oats", 1.0, "tbsp", (), False),
+        ("Nuts & Seeds", "walnut", 2.0, "cup", (), True),
     ]
-    assert groceries[1].category == "Produce"
-    assert not groceries[1].optional
-    assert groceries[2].optional
-    assert groceries[0].category == "Other"
+    assert groceries[1].to_taste
 
 
-def test_grocery_aggregation_scales_menu_lines_and_fills_an_unspecified_recipe_amount():
-    source = recipe(
-        ingredients=[
-            {
-                "name": "avocado (optional)",
-                "normalized_name": "avocado",
-                "quantity": None,
-                "unit": None,
-                "notes": "optional",
-            },
-            {
-                "name": "water",
-                "normalized_name": "water",
-                "quantity": 1,
-                "unit": "cup",
-                "notes": None,
-            },
-        ]
-    )
-    scaled = scale_recipe(source, 10)
+def test_grocery_list_scales_menu_lines_per_serving():
+    source = recipe(ingredients=[ingredient("avocado (optional)", None, notes="optional")])
     parsed = validate_manifest(
         manifest(
             menu={
@@ -286,28 +235,21 @@ def test_grocery_aggregation_scales_menu_lines_and_fills_an_unspecified_recipe_a
                     "2 lemons",
                 ]
             },
-            grocery_sections={"Produce": ["avocado", "raspberries", "lemon"]},
         )
     )
 
     groceries = aggregate_groceries(
-        [scaled],
-        parsed.grocery_sections,
-        parsed.menu_groceries,
-        parsed.target_servings,
+        [scale_recipe(source, 10)], None, parsed.menu_groceries, parsed.target_servings
     )
 
-    assert [item.name for item in groceries] == [
-        "avocado",
-        "raspberries",
-        "almond milk",
-        "lemons",
-    ]
-    assert [item.unit for item in groceries] == [None, "cup", "cup", None]
     # Per serving or per person: times 10 servings. No 'per serving': bought once.
-    assert [item.quantity for item in groceries] == pytest.approx([2.5, 10 / 3, 10, 2])
-    assert [item.category for item in groceries] == ["Produce", "Produce", "Other", "Produce"]
-    assert not groceries[0].optional
+    assert [(item.category, item.name, item.quantity, item.unit) for item in groceries] == [
+        ("Produce", "avocado", pytest.approx(2.5), None),
+        ("Produce", "avocado", None, None),
+        ("Produce", "lemons", 2, None),
+        ("Produce", "raspberries", pytest.approx(10 / 3), "cup"),
+        ("Refrigerated & Dairy", "almond milk", 10, "cup"),
+    ]
     assert parsed.warnings == []
 
 

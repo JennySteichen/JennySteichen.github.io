@@ -54,7 +54,6 @@ def create_inputs(tmp_path, *, servings=8):
                 "menu": {"Breakfast": ["Oat Bake", "1 cup almond milk per serving"]},
                 "recipes": ["Oat Bake"],
                 "recipe_links": {"Oat Bake": "oat bake"},
-                "grocery_sections": {"Pantry": ["rolled oat"]},
             }
         ),
         encoding="utf-8",
