@@ -6,12 +6,13 @@ from datetime import date
 from pathlib import Path
 
 from config_utils import ConfigError, load_config
+from formatting_utils import hidden_sections
 from logging_utils import configure_logging
 from meal_plan import (
     MealPlanError,
     aggregate_groceries,
     load_manifest,
-    load_selected_recipes,
+    load_recipes_by_title,
     scale_recipe,
 )
 from render_meal_plan_odt import render_meal_plan_odt
@@ -59,16 +60,24 @@ def main(argv: list[str] | None = None) -> int:
                 "or pass --recipe-json-dir"
             )
         manifest = load_manifest(args.manifest)
-        selected = load_selected_recipes(Path(recipe_dir), manifest.recipe_ids)
+        selected, warnings = load_recipes_by_title(
+            Path(recipe_dir), manifest.recipes, hidden_sections(config)
+        )
+        for warning in warnings:
+            logger.warning(warning)
         scaled = [
             scale_recipe(
-                selected[recipe_id],
+                selected[entry],
                 manifest.target_servings,
-                manifest.serving_overrides.get(recipe_id),
-                manifest.yield_override_notes.get(recipe_id),
+                manifest.serving_overrides.get(entry),
+                manifest.yield_override_notes.get(entry),
             )
-            for recipe_id in manifest.recipe_ids
+            for entry in manifest.recipes
         ]
+        # Links inside the document go to the recipe's id, its bookmark name.
+        recipe_links = {
+            label: str(selected[entry]["id"]) for label, entry in manifest.recipe_links.items()
+        }
         groceries = aggregate_groceries(
             scaled,
             manifest.grocery_sections,
@@ -83,7 +92,9 @@ def main(argv: list[str] | None = None) -> int:
             raise MealPlanError(
                 f"Output already exists: {output_path}. Choose another path with --output."
             )
-        render_meal_plan_odt(manifest, scaled, groceries, printed_date, output_path)
+        render_meal_plan_odt(
+            manifest, scaled, groceries, printed_date, output_path, recipe_links=recipe_links
+        )
     except (ConfigError, MealPlanError, OSError) as error:
         parser.error(str(error))
 

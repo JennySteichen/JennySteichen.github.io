@@ -52,7 +52,8 @@ def create_inputs(tmp_path, *, servings=8):
                 "duration_days": 4,
                 "target_servings": 16,
                 "menu": {"Breakfast": ["Oat Bake"]},
-                "recipe_ids": ["oat-bake"],
+                "recipes": ["Oat Bake"],
+                "recipe_links": {"Oat Bake": "oat bake"},
                 "grocery_sections": {"Pantry": ["rolled oat"]},
             }
         ),
@@ -80,8 +81,10 @@ def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
 
     assert result == 0
     with ZipFile(output) as archive:
-        content = ElementTree.fromstring(archive.read("content.xml"))
+        content_xml = archive.read("content.xml").decode("utf-8")
+    content = ElementTree.fromstring(content_xml)
     visible_text = " ".join(content.itertext())
+    assert 'xlink:href="#oat-bake"' in content_xml  # linked by title, to the recipe's id
     assert "4-day menu · 16 servings · Printed: December 11, 2026" in visible_text
     assert "Scale factor: 2x" in visible_text
     assert "Batch Prep" not in visible_text
@@ -117,8 +120,8 @@ def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
     recipe_data["servings"] = None
     recipe_path.write_text(json.dumps(recipe_data), encoding="utf-8")
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
-    manifest_data["serving_overrides"] = {"oat-bake": 8}
-    manifest_data["yield_override_notes"] = {"oat-bake": "verified package recipe yield"}
+    manifest_data["serving_overrides"] = {"Oat Bake": 8}
+    manifest_data["yield_override_notes"] = {"Oat Bake": "verified package recipe yield"}
     manifest_path.write_text(json.dumps(manifest_data), encoding="utf-8")
     output = tmp_path / "override.odt"
 

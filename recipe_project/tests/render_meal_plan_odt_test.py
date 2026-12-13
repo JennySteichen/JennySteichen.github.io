@@ -17,8 +17,8 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
             "duration_days": 7,
             "target_servings": 10,
             "menu": {"Breakfast": ["Oat Bake"], "Dinner": ["Lentil Cheelas"]},
-            "recipe_ids": ["oat-bake"],
-            "recipe_links": {"Oat Bake": "oat-bake"},
+            "recipes": ["Oat Bake"],
+            "recipe_links": {"Oat Bake": "Oat Bake"},
             "additional_groceries": [
                 {
                     "name": "raspberries",
@@ -81,7 +81,14 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
     )
     output = tmp_path / "20261211MealPlan.odt"
 
-    render_meal_plan_odt(manifest, scaled, groceries, date(2026, 12, 11), output)
+    render_meal_plan_odt(
+        manifest,
+        scaled,
+        groceries,
+        date(2026, 12, 11),
+        output,
+        recipe_links={"Oat Bake": "oat-bake"},
+    )
 
     document = load(str(output))
     with ZipFile(output) as archive:

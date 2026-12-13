@@ -48,9 +48,11 @@ Run from `recipe_project/`:
 ## Export a selected menu as ODT
 
 Create a JSON manifest for a menu selected outside this program. `duration_days`
-and `target_servings` are independent; the target applies to every recipe ID in
-the manifest. Each menu section is display text for the first page. `recipe_ids`
-must refer to recipe IDs in the configured JSON collection.
+and `target_servings` are independent; the target applies to every recipe in
+the manifest. Each menu section is display text for the first page. `recipes`
+lists the recipes by title, as they appear in the configured JSON collection.
+Titles match ignoring capital letters and extra spaces, so a menu keeps working
+after the recipe folder is rebuilt (recipe IDs change then; titles don't).
 
 ```json
 {
@@ -62,9 +64,9 @@ must refer to recipe IDs in the configured JSON collection.
     "Snack": ["Choose one: Granny Smith apple or Keto Coconut Macaroon"],
     "Dinner": ["Lentil Cheelas"]
   },
-  "recipe_ids": ["morning-glory-muffins-id", "smoky-tempeh-id"],
+  "recipes": ["Morning Glory Muffins", "Smoky Tempeh [Menus]"],
   "recipe_links": {
-    "Morning Glory Breakfast": "morning-glory-muffins-id"
+    "Morning Glory Breakfast": "Morning Glory Muffins"
   },
   "serving_overrides": {},
   "additional_groceries": [
@@ -88,9 +90,16 @@ must refer to recipe IDs in the configured JSON collection.
 }
 ```
 
-Replace the example IDs with actual recipe JSON IDs. If a selected recipe has
+When a title matches more than one recipe, the exporter warns, lists the
+sections it found, and uses the copy in a section the app shows (hidden sections
+such as Testing or Menus come last). To choose a copy, add its section in square
+brackets: `"Chickpea Crepes [Breakfasts]"`. `recipe_links`, `serving_overrides`
+and `yield_override_notes` name recipes the same way they are written under
+`recipes`.
+
+If a selected recipe has
 no usable yield, either add its original yield under `serving_overrides` (for
-example, `"serving_overrides": {"recipe-id": 8}`) or correct the recipe data
+example, `"serving_overrides": {"Smoky Tempeh [Menus]": 8}`) or correct the recipe data
 before exporting. Explain any inferred yield in `yield_override_notes` so its
 assumption is printed beside the recipe scale factor. `recipe_links` maps
 visible menu bullets to selected recipes;

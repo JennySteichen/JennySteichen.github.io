@@ -7,7 +7,7 @@ from meal_plan import (
     aggregate_groceries,
     format_quantity,
     load_manifest,
-    load_selected_recipes,
+    load_recipes_by_title,
     scale_recipe,
     validate_manifest,
 )
@@ -18,15 +18,18 @@ def manifest(**overrides):
         "duration_days": 7,
         "target_servings": 10,
         "menu": {"Breakfast": ["Oat Bake"], "Dinner": ["Lentil Cheelas"]},
-        "recipe_ids": ["oat-bake"],
+        "recipes": ["Oat Bake"],
     }
     return {**value, **overrides}
 
 
-def recipe(*, servings=8, ingredients=None, recipe_id="oat-bake", title="Oat Bake"):
+def recipe(
+    *, servings=8, ingredients=None, recipe_id="oat-bake", title="Oat Bake", meal_type="Breakfasts"
+):
     return {
         "id": recipe_id,
         "title": title,
+        "meal_type": meal_type,
         "servings": servings,
         "ingredients": ingredients
         or [
@@ -69,13 +72,14 @@ def test_manifest_keeps_duration_and_target_servings_independent():
     [
         ({"duration_days": 0}, "duration_days"),
         ({"target_servings": 2.5}, "target_servings"),
-        ({"recipe_ids": ["oat-bake", "oat-bake"]}, "duplicates"),
+        ({"recipes": ["Oat Bake", "oat  bake"]}, "duplicates"),
+        ({"recipe_ids": ["oat-bake"]}, "no longer used"),
         ({"menu": {"Breakfast": []}}, "menu.Breakfast"),
-        ({"recipe_links": {"missing": "oat-bake"}}, "not present in the menu"),
-        ({"recipe_links": {"Oat Bake": "other"}}, "unselected recipe"),
+        ({"recipe_links": {"missing": "Oat Bake"}}, "not present in the menu"),
+        ({"recipe_links": {"Oat Bake": "Other"}}, "not listed under recipes"),
         ({"additional_groceries": [{"name": "berries", "quantity_per_serving": 0}]}, "positive"),
-        ({"serving_overrides": {"other": 8}}, "unselected recipe"),
-        ({"serving_overrides": {"oat-bake": 0}}, "positive number"),
+        ({"serving_overrides": {"Other": 8}}, "not listed under recipes"),
+        ({"serving_overrides": {"Oat Bake": 0}}, "positive number"),
         (
             {
                 "grocery_sections": {"Produce": ["apple"], "Pantry": ["Apple"]},
@@ -309,18 +313,71 @@ def test_grocery_aggregation_scales_manifest_additions_and_fills_an_unspecified_
     assert not groceries[0].optional
 
 
-def test_load_selected_recipes_finds_ids_and_reports_missing_or_ambiguous(tmp_path):
-    recipe_dir = tmp_path / "recipes"
-    recipe_dir.mkdir()
-    (recipe_dir / "one.json").write_text(json.dumps(recipe()), encoding="utf-8")
+def write_recipes(folder, *recipes):
+    folder.mkdir()
+    for number, source in enumerate(recipes):
+        (folder / f"{number}.json").write_text(json.dumps(source), encoding="utf-8")
+    return folder
 
-    assert load_selected_recipes(recipe_dir, ["oat-bake"])["oat-bake"]["title"] == "Oat Bake"
-    with pytest.raises(MealPlanError, match="not found"):
-        load_selected_recipes(recipe_dir, ["missing"])
 
-    duplicate_dir = tmp_path / "duplicates"
-    duplicate_dir.mkdir()
-    (duplicate_dir / "one.json").write_text(json.dumps(recipe()), encoding="utf-8")
-    (duplicate_dir / "two.json").write_text(json.dumps(recipe()), encoding="utf-8")
-    with pytest.raises(MealPlanError, match="not unique"):
-        load_selected_recipes(duplicate_dir, ["oat-bake"])
+def test_recipes_are_found_by_title_ignoring_case_and_spaces(tmp_path):
+    folder = write_recipes(tmp_path / "recipes", recipe())
+
+    found, warnings = load_recipes_by_title(folder, ["oat  BAKE"])
+
+    assert found["oat  BAKE"]["id"] == "oat-bake"
+    assert warnings == []
+    with pytest.raises(MealPlanError, match="not found: Lentil Cheelas"):
+        load_recipes_by_title(folder, ["Lentil Cheelas"])
+
+
+def test_a_title_in_several_sections_warns_and_prefers_a_shown_section(tmp_path):
+    folder = write_recipes(
+        tmp_path / "recipes",
+        recipe(recipe_id="crepes-testing", title="Chickpea Crepes", meal_type="Testing"),
+        recipe(recipe_id="crepes-breakfasts", title="Chickpea Crepes", meal_type="Breakfasts"),
+    )
+
+    found, warnings = load_recipes_by_title(folder, ["Chickpea Crepes"], frozenset({"Testing"}))
+
+    assert found["Chickpea Crepes"]["id"] == "crepes-breakfasts"
+    assert warnings == [
+        "'Chickpea Crepes' matches 2 recipes (Breakfasts, Testing); using the one in "
+        "Breakfasts. Write 'Chickpea Crepes [Section]' to choose."
+    ]
+
+
+def test_a_section_in_brackets_chooses_the_copy(tmp_path):
+    folder = write_recipes(
+        tmp_path / "recipes",
+        recipe(recipe_id="crepes-testing", title="Chickpea Crepes", meal_type="Testing"),
+        recipe(recipe_id="crepes-breakfasts", title="Chickpea Crepes", meal_type="Breakfasts"),
+    )
+
+    found, warnings = load_recipes_by_title(
+        folder, ["Chickpea Crepes [testing]"], frozenset({"Testing"})
+    )
+
+    assert found["Chickpea Crepes [testing]"]["id"] == "crepes-testing"
+    assert warnings == []
+
+
+def test_two_entries_for_the_same_recipe_are_rejected(tmp_path):
+    folder = write_recipes(tmp_path / "recipes", recipe())
+
+    with pytest.raises(MealPlanError, match="same recipe"):
+        load_recipes_by_title(folder, ["Oat Bake", "Oat Bake [Breakfasts]"])
+
+
+def test_links_and_overrides_name_recipes_by_title():
+    parsed = validate_manifest(
+        manifest(
+            recipe_links={"Oat Bake": "oat bake"},
+            serving_overrides={"OAT BAKE": 8},
+            yield_override_notes={"Oat Bake": "one pan"},
+        )
+    )
+
+    assert parsed.recipe_links == {"Oat Bake": "Oat Bake"}
+    assert parsed.serving_overrides == {"Oat Bake": 8.0}
+    assert parsed.yield_override_notes == {"Oat Bake": "one pan"}

@@ -22,7 +22,9 @@ class MenuManifest:
     duration_days: int
     target_servings: int
     menu: dict[str, list[str]]
-    recipe_ids: list[str]
+    # Recipes by title, as written in the manifest ("Chickpea Crepes" or
+    # "Chickpea Crepes [Breakfasts]"); the dicts below are keyed by these.
+    recipes: list[str]
     recipe_links: dict[str, str]
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
@@ -125,33 +127,41 @@ def validate_manifest(raw: Any) -> MenuManifest:
             raise MealPlanError("Each menu section must have a non-empty name")
         menu[meal.strip()] = _string_list(items, f"menu.{meal}", required=True)
 
-    recipe_ids = _string_list(raw.get("recipe_ids"), "recipe_ids", required=True)
-    if not recipe_ids:
-        raise MealPlanError("recipe_ids must include at least one recipe")
-    if len(set(recipe_ids)) != len(recipe_ids):
-        raise MealPlanError("recipe_ids must not contain duplicates")
+    if "recipe_ids" in raw:
+        raise MealPlanError(
+            "recipe_ids is no longer used: list recipes by title under recipes "
+            '(for example "recipes": ["Chickpea Crepes"])'
+        )
+    recipes = _string_list(raw.get("recipes"), "recipes", required=True)
+    by_key: dict[str, str] = {}
+    for entry in recipes:
+        if _entry_key(entry) in by_key:
+            raise MealPlanError(f"recipes must not contain duplicates: {entry}")
+        by_key[_entry_key(entry)] = entry
+
+    def selected(value: Any, what: str) -> str:
+        """The recipes entry a link or override names, by title."""
+        entry = by_key.get(_entry_key(value)) if isinstance(value, str) else None
+        if entry is None:
+            raise MealPlanError(f"{what} references a recipe not listed under recipes: {value}")
+        return entry
 
     menu_items = {entry for entries in menu.values() for entry in entries}
     recipe_links_raw = raw.get("recipe_links", {})
     if not isinstance(recipe_links_raw, dict):
-        raise MealPlanError("recipe_links must map menu item labels to selected recipe ids")
+        raise MealPlanError("recipe_links must map menu item labels to selected recipe titles")
     recipe_links: dict[str, str] = {}
-    for label, recipe_id in recipe_links_raw.items():
+    for label, title in recipe_links_raw.items():
         if not isinstance(label, str) or label not in menu_items:
             raise MealPlanError(f"Recipe link label is not present in the menu: {label}")
-        if not isinstance(recipe_id, str) or recipe_id not in recipe_ids:
-            raise MealPlanError(f"Recipe link references an unselected recipe: {recipe_id}")
-        recipe_links[label] = recipe_id
+        recipe_links[label] = selected(title, "Recipe link")
 
     overrides_raw = raw.get("serving_overrides", {})
     if not isinstance(overrides_raw, dict):
-        raise MealPlanError("serving_overrides must map selected recipe ids to positive yields")
+        raise MealPlanError("serving_overrides must map selected recipe titles to positive yields")
     serving_overrides: dict[str, float] = {}
-    for recipe_id, servings in overrides_raw.items():
-        if not isinstance(recipe_id, str) or recipe_id not in recipe_ids:
-            raise MealPlanError(
-                f"Serving-yield override references an unselected recipe: {recipe_id}"
-            )
+    for title, servings in overrides_raw.items():
+        recipe_id = selected(title, "Serving-yield override")
         if (
             isinstance(servings, bool)
             or not isinstance(servings, (int, float))
@@ -163,12 +173,13 @@ def validate_manifest(raw: Any) -> MenuManifest:
 
     yield_notes_raw = raw.get("yield_override_notes", {})
     if not isinstance(yield_notes_raw, dict):
-        raise MealPlanError("yield_override_notes must map selected recipe ids to notes")
+        raise MealPlanError("yield_override_notes must map selected recipe titles to notes")
     yield_override_notes: dict[str, str] = {}
-    for recipe_id, note in yield_notes_raw.items():
-        if not isinstance(recipe_id, str) or recipe_id not in serving_overrides:
+    for title, note in yield_notes_raw.items():
+        recipe_id = selected(title, "Yield note")
+        if recipe_id not in serving_overrides:
             raise MealPlanError(
-                f"Yield note references a recipe without a serving override: {recipe_id}"
+                f"Yield note references a recipe without a serving override: {title}"
             )
         if not isinstance(note, str) or not note.strip():
             raise MealPlanError(f"Yield override note for {recipe_id} must be a non-empty string")
@@ -231,7 +242,7 @@ def validate_manifest(raw: Any) -> MenuManifest:
         duration_days=duration_days,
         target_servings=target_servings,
         menu=menu,
-        recipe_ids=recipe_ids,
+        recipes=recipes,
         recipe_links=recipe_links,
         serving_overrides=serving_overrides,
         yield_override_notes=yield_override_notes,
@@ -251,31 +262,95 @@ def load_manifest(path: Path) -> MenuManifest:
     return validate_manifest(raw)
 
 
-def load_selected_recipes(recipe_dir: Path, recipe_ids: list[str]) -> dict[str, dict[str, Any]]:
-    """Find recipes by their JSON id, rejecting missing or ambiguous matches."""
-    wanted = set(recipe_ids)
-    found: dict[str, dict[str, Any]] = {}
-    for path in Path(recipe_dir).rglob("*.json"):
+_SECTION_SUFFIX_RE = re.compile(r"^(.*?)\s*\[([^\[\]]+)\]\s*$")
+
+
+def _normalized(text: str) -> str:
+    return " ".join(text.split()).casefold()
+
+
+def split_recipe_entry(entry: str) -> tuple[str, str | None]:
+    """'Chickpea Crepes [Breakfasts]' -> ('Chickpea Crepes', 'Breakfasts')."""
+    match = _SECTION_SUFFIX_RE.match(entry)
+    if match:
+        return match.group(1).strip(), match.group(2).strip()
+    return entry.strip(), None
+
+
+def _entry_key(entry: str) -> str:
+    title, section = split_recipe_entry(entry)
+    return _normalized(title) + (f" [{_normalized(section)}]" if section else "")
+
+
+def load_recipes_by_title(
+    recipe_dir: Path,
+    entries: list[str],
+    hidden_sections: frozenset[str] = frozenset(),
+) -> tuple[dict[str, dict[str, Any]], list[str]]:
+    """
+    The recipe for each manifest entry, found by title, plus warnings.
+
+    Titles match ignoring case and extra spaces, so a menu keeps working when
+    the recipe folder is rebuilt and recipe ids change. "Title [Section]"
+    picks the copy in that section. When a title still matches several
+    recipes, a warning lists them and the copy in a section the app shows is
+    used (hidden sections such as Testing or Menus last), then the first by
+    section name.
+    """
+    wanted = {_entry_key(entry): split_recipe_entry(entry) for entry in entries}
+    titles = {_normalized(title) for title, _ in wanted.values()}
+    by_title: dict[str, list[dict[str, Any]]] = {}
+    for path in sorted(Path(recipe_dir).rglob("*.json")):
         try:
             recipe = json.loads(path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise MealPlanError(f"Invalid recipe JSON in {path}: {error}") from error
         except OSError as error:
             raise MealPlanError(f"Could not read recipe JSON {path}: {error}") from error
-        if not isinstance(recipe, dict):
+        if not isinstance(recipe, dict) or not isinstance(recipe.get("title"), str):
             continue
-        recipe_id = recipe.get("id")
-        if isinstance(recipe_id, str) and recipe_id in wanted:
-            if recipe_id in found:
-                raise MealPlanError(
-                    f"Recipe id is not unique in the recipe collection: {recipe_id}"
-                )
-            found[recipe_id] = recipe
+        key = _normalized(recipe["title"])
+        if key in titles:
+            by_title.setdefault(key, []).append(recipe)
 
-    missing = wanted - found.keys()
+    hidden = {_normalized(section) for section in hidden_sections}
+
+    def section_of(recipe: dict[str, Any]) -> str:
+        return str(recipe.get("meal_type") or "")
+
+    def preference(recipe: dict[str, Any]) -> tuple[bool, str, str]:
+        section = _normalized(section_of(recipe))
+        return (section in hidden, section, str(recipe.get("id", "")))
+
+    found: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
+    missing: list[str] = []
+    for entry in entries:
+        title, section = wanted[_entry_key(entry)]
+        matches = by_title.get(_normalized(title), [])
+        if section is not None:
+            matches = [r for r in matches if _normalized(section_of(r)) == _normalized(section)]
+        if not matches:
+            missing.append(entry)
+            continue
+        matches = sorted(matches, key=preference)
+        if len(matches) > 1:
+            listed = ", ".join(section_of(r) or "no section" for r in matches)
+            warnings.append(
+                f"'{entry}' matches {len(matches)} recipes ({listed}); using the one in "
+                f"{section_of(matches[0]) or 'no section'}. Write '{title} [Section]' to choose."
+            )
+        found[entry] = matches[0]
+
     if missing:
-        raise MealPlanError(f"Recipe id(s) not found: {', '.join(sorted(missing))}")
-    return found
+        raise MealPlanError(f"Recipe title(s) not found: {', '.join(missing)}")
+    chosen: dict[str, str] = {}
+    for entry, recipe in found.items():
+        recipe_id = str(recipe.get("id"))
+        if recipe_id in chosen:
+            raise MealPlanError(f"'{chosen[recipe_id]}' and '{entry}' are the same recipe")
+        chosen[recipe_id] = entry
+    return found, warnings
 
 
 def format_quantity(value: float | Decimal) -> str:

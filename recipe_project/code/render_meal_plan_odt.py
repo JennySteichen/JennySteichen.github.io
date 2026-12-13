@@ -159,8 +159,13 @@ def render_meal_plan_odt(
     groceries: list[GroceryItem],
     printed_date: date,
     output_path: Path,
+    recipe_links: dict[str, str] | None = None,
 ) -> None:
-    """Create the ODT output, including a two-column aggregated grocery list."""
+    """
+    Create the ODT output, including a two-column aggregated grocery list.
+    recipe_links maps menu item labels to the recipe ids they link to.
+    """
+    recipe_links = recipe_links or {}
     doc = OpenDocumentText()
     title_style = _styled_paragraph(doc, "MealPlanTitle", size="20pt", bold=True)
     body_style = _styled_paragraph(doc, "MealPlanBody", size="12pt", margin_bottom="0.04in")
@@ -289,7 +294,7 @@ def render_meal_plan_odt(
         for entry in entries:
             paragraph = P(stylename=menu_bullet_style)
             paragraph.addText("• ")
-            recipe_id = manifest.recipe_links.get(entry)
+            recipe_id = recipe_links.get(entry)
             if recipe_id:
                 link = A(href=f"#{recipe_id}")
                 link.addText(entry)
