@@ -38,12 +38,23 @@ Run from `recipe_project/`:
 - Create the environment: `python -m venv .venv`
 - Install runtime and development tools:
   `.venv\Scripts\python -m pip install -r requirements-dev.txt`
-- Copy `code/config.example.yaml` to `code/config.yaml`.
+- Copy `config/config.example.yaml` to `config/config.yaml`.
 - Copy `.env.example` to `.env`, then set `RECIPE_DIR` and `JSON_RECIPE_DIR`
   to local directories. Set `LIBREOFFICE_PATH` and `TESSERACT_PATH` if those
   programs are installed.
 
-`code/config.yaml` and `.env` are local-only and must not be committed.
+`config/config.yaml` and `.env` are local-only and must not be committed.
+
+All configuration is in `recipe_project/config/`:
+
+| File | What it holds |
+|---|---|
+| `config.yaml` | your local settings: folders, hidden sections (copy of `config.example.yaml`) |
+| `grocery_sections.yaml` | ingredient words for each store section on grocery lists |
+| `food_aliases.yaml` | reviewed matches of ingredient names to USDA foods |
+| `food_addendum.yaml` | nutrition for foods USDA doesn't have, with sources |
+
+Scripts find `config/config.yaml` on their own; `--config` chooses another file.
 
 ## Export a selected menu as ODT
 
@@ -122,7 +133,7 @@ under `Other`. The document has three parts: the menu on page one, the scaled
 recipes from page two, and the two-column grocery list on a new page. There is
 no batch-prep or daily-assembly section, since this program can't plan them.
 
-Run from `recipe_project/` with `code/config.yaml` configured:
+Run from `recipe_project/` with `config/config.yaml` configured:
 
 ```powershell
 .venv\Scripts\python code\generate_meal_plan.py --manifest path\to\menu.json

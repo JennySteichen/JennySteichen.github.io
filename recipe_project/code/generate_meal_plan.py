@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from config_utils import ConfigError, load_config
+from config_utils import DEFAULT_CONFIG_PATH, ConfigError, load_config
 from formatting_utils import hidden_sections
 from grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
 from logging_utils import configure_logging
@@ -59,8 +59,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--config",
         type=Path,
-        default=CODE_DIR / "config.yaml",
-        help="Project YAML configuration (default: code/config.yaml)",
+        default=DEFAULT_CONFIG_PATH,
+        help="Project YAML configuration (default: config/config.yaml)",
     )
     parser.add_argument(
         "--recipe-json-dir",
@@ -124,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         unsorted = sorted({item.name for item in groceries if item.category == OTHER})
         if unsorted:
             logger.warning(
-                "No store section for: %s. Add them to grocery_sections.yaml "
+                "No store section for: %s. Add them to config/grocery_sections.yaml "
                 "(or your own file, set as paths.grocery_sections in config.yaml).",
                 ", ".join(unsorted),
             )

@@ -2,7 +2,7 @@
 Store sections for grocery lists, and the grocery name of an ingredient.
 
 The map of ingredient words to store sections is global: the default is
-grocery_sections.yaml next to this file, and a personal file named by
+config/grocery_sections.yaml, and a personal file named by
 paths.grocery_sections in config.yaml can move words to other sections or add
 new ones. Menus and recipes never set sections.
 
@@ -18,9 +18,10 @@ from typing import Any
 
 import yaml
 
+from config_utils import CONFIG_DIR
 from ingredient_parsing import COSMETIC_PREP_WORDS, IDENTITY_PREP_WORDS, singularize
 
-DEFAULT_SECTIONS_FILE = Path(__file__).resolve().parent / "grocery_sections.yaml"
+DEFAULT_SECTIONS_FILE = CONFIG_DIR / "grocery_sections.yaml"
 OTHER = "Other"
 
 # Words that say how an ingredient is prepared; shown, but never part of the base.

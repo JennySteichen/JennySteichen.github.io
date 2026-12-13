@@ -77,7 +77,8 @@ The three checks above run automatically on staged Python files before each comm
 - Relative paths resolve from a fixed anchor (the config file's folder, or `Path(__file__)` in
   code), not from whatever directory the command happens to run in. ✅
 
-recipe_project: `config.yaml` paths are relative to `code/` or `${NAME}` variables, filled in by
+recipe_project: configuration lives in `config/`. `config/config.yaml` paths are relative to
+`config/` or `${NAME}` variables, filled in by
 `config_utils.load_config` from the environment or `recipe_project/.env`.
 
 ## 6. General

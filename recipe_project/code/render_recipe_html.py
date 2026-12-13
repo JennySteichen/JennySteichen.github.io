@@ -164,9 +164,9 @@ def format_quantity(q):
 
 
 if __name__ == "__main__":
-    from config_utils import load_config
+    from config_utils import DEFAULT_CONFIG_PATH, load_config
 
-    config = load_config(template_dir / "config.yaml")
+    config = load_config(DEFAULT_CONFIG_PATH)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
     render_all_recipes(
         Path(config["paths"]["json_recipe_dir"]),

@@ -1,6 +1,11 @@
 """
 Loading config.yaml.
 
+All configuration lives in recipe_project/config/: config.yaml (local,
+gitignored; copy config.example.yaml), and the reviewed data files
+grocery_sections.yaml, food_aliases.yaml and food_addendum.yaml. Scripts use
+DEFAULT_CONFIG_PATH, so they find config.yaml from whatever folder they run in.
+
 Per docs/CODE_STANDARDS.md "No local paths": committed config holds no
 absolute or user-specific paths. Under `paths`:
 - a relative path resolves from the config file's folder (not from wherever
@@ -19,6 +24,8 @@ import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
+CONFIG_DIR = PROJECT_ROOT / "config"
+DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.yaml"
 
 _VARIABLE_RE = re.compile(r"\$\{(\w+)\}")
 

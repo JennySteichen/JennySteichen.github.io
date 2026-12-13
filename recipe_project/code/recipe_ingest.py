@@ -18,7 +18,7 @@ from PIL import Image
 from slugify import slugify
 
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
 from ingredient_parsing import (
@@ -1012,9 +1012,11 @@ if __name__ == "__main__":
         description="Ingest recipes into JSON (config-driven with CLI overrides)"
     )
 
-    # Config file (optional; defaults to config.yaml alongside this script)
+    # Config file (optional; defaults to config/config.yaml)
     parser.add_argument(
-        "--config", default="config.yaml", help="Path to YAML config file (default: config.yaml)"
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="Path to YAML config file (default: config/config.yaml)",
     )
 
     # Optional overrides

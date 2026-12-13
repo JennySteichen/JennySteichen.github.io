@@ -205,7 +205,8 @@ def validate_manifest(raw: Any) -> MenuManifest:
     if "grocery_sections" in raw:
         raise MealPlanError(
             "grocery_sections is no longer used in a menu: store sections come from "
-            "grocery_sections.yaml (or your own file, set as paths.grocery_sections in config.yaml)"
+            "config/grocery_sections.yaml (or your own file, set as "
+            "paths.grocery_sections in config.yaml)"
         )
     recipes = _string_list(raw.get("recipes"), "recipes")
     by_key: dict[str, str] = {}

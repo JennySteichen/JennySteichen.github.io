@@ -34,11 +34,11 @@ import logging
 from pathlib import Path
 
 import webapp_db
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from formatting_utils import hidden_sections
 from logging_utils import configure_logging
 
-CONFIG_PATH = "config.yaml"
+CONFIG_PATH = DEFAULT_CONFIG_PATH
 logger = logging.getLogger(__name__)
 
 

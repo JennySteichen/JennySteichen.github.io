@@ -41,7 +41,7 @@ from spellchecker import SpellChecker
 
 import recipe_ingest
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from formatting_utils import SectionRules
 from logging_utils import configure_logging
 from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
@@ -1376,7 +1376,9 @@ if __name__ == "__main__":
         description="Report (and optionally consolidate) duplicate recipes in local source files."
     )
     parser.add_argument(
-        "--config", default="config.yaml", help="YAML config (default: config.yaml)"
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="YAML config (default: config/config.yaml)",
     )
     parser.add_argument("--recipe_dir", help="Override paths.recipe_dir from config")
     parser.add_argument("--report_dir", required=True, help="Where to write dedup_report.json/.md")
