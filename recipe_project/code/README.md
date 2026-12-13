@@ -18,7 +18,8 @@ recipes, and browsing the resulting collection.
 - Export a menu, or a single recipe, to ODT: scaled recipes and a two-column
   grocery list sorted by store section.
 
-See [Plan_Log.md](../docs/Plan_Log.md) for implementation status and known
+See [Project_Plan.md](../docs/Project_Plan.md) for the roadmap and
+[Plan_Log.md](../docs/Plan_Log.md) for implementation status and known
 limitations.
 
 ## Not included yet

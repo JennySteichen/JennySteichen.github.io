@@ -103,4 +103,4 @@ a short statement that all code standards hold, with the test count and coverage
 - No real user data (recipe collection files, USDA data files), credentials or `.env` included.
 - No local paths in committed code or config (section 5).
 - The project's progress log and plan are updated (recipe_project: `docs/Plan_Log.md` and
-  `code/Project_Plan.md`).
+  `docs/Project_Plan.md`).
