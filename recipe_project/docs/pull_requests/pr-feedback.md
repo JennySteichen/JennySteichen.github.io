@@ -13,9 +13,10 @@ Copilot raised 14 issues on the first PR.
 
 | Group | Issues |
 |---|---|
-| Fixed on this branch | 1, 2, 5, 6, 14 |
+| Fixed on this branch | 1, 5, 6, 14 |
+| Gone with the manual decisions feature | 2, 7 |
 | Fixed later, recorded on this branch | 3, 8, 12, 13 (step 4); 9, 10 (step 6); 11 (README note) |
-| No change | 4 (already fixed by the nutrition PR), 7 (no effect worth a change) |
+| No change | 4 (already fixed by the nutrition PR) |
 
 ## Phases, one commit each
 
@@ -33,12 +34,17 @@ Each code phase ends with pytest, ruff check, ruff format --check and ty passing
 - Tests: "1-2 tbsp" differs from "1/2 tbsp"; "1 (2 oz) can" differs from "1/2 oz can";
   "½" still matches "1/2".
 
-### 3. "Separate" decisions hold for a whole group (#2)
+### 3. Remove the manual decisions feature (#2, #7)
 
-- `code/recipe_dedup.py`, `analyze()`: after grouping, send any group that holds a "separate"
-  pair to review, and report why.
-- Tests: A and C, and B and C, are near-copies while A and B are marked separate; the same with
-  a "keep" decision.
+Merging is automatic only. To change a result, edit the source files.
+
+- `code/recipe_dedup.py`: remove the decisions file, the `--decisions` option and the
+  decision boxes in `review_list.md`.
+- `tests/recipe_dedup_test.py`: remove the decision tests.
+- `config/config.example.yaml`: remove `dedup_decisions`. Dedup policy: say there is no
+  override.
+- Effect on the current collection: 687 recipes instead of 674. Old versions, some junk and
+  poor titles come back until the source files are cleaned up.
 
 ### 4. Count recipes per source file (#6)
 
@@ -66,7 +72,7 @@ Each code phase ends with pytest, ruff check, ruff format --check and ty passing
     - #10: a recipe with no headings before a "Title:" line is merged into the next recipe.
 - `code/README.md`: rebuild into an empty folder to refresh calculated nutrition (#11) and to
   avoid old hashes (#3, #13).
-- `docs/Plan_Log.md`: session entry.
+- `docs/Plan_Log.md`: session entry. Remove the to-do items that use the decisions file.
 - This file: replace the plan with the change table, test count and coverage.
 
 ## Verification

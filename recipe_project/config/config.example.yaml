@@ -8,7 +8,6 @@ paths:
   nutritional_db_dir: "../nutritional_dbs/FoodData_Central_csv_2025-12-18/FoodData_Central_csv_2025-12-18"
   nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
   webapp_db: "../data/webapp.db"
-  dedup_decisions: "../data/dedup_decisions.json"
   # Optional: your own store sections, on top of config/grocery_sections.yaml.
   # List only the ingredient words you want to move or add.
   # grocery_sections: "my_grocery_sections.yaml"

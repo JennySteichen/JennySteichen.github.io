@@ -656,129 +656,9 @@ class Analysis:
     clusters: list[list[int]]  # representatives merged as richer copies
     cluster_canonical: dict[int, int]  # cluster's first rep -> canonical rep
     review_clusters: list[list[int]]  # richer links that could not be merged safely
-    resolved: list[ResolvedDecision] = field(default_factory=list)
-    decision_problems: list[str] = field(default_factory=list)
-
-    def decision_for_pair(self, i: int, j: int) -> str | None:
-        """Name of the review decision covering both recipes of a pair, if any."""
-        for d in self.resolved:
-            if i in d.reps.values() and j in d.reps.values():
-                return d.name
-        return None
-
-    @property
-    def ignored(self) -> set[int]:
-        return {rep for d in self.resolved if d.ignore for rep in d.reps.values()}
 
 
-# -------------------------
-# Review decisions
-# -------------------------
-#
-# A decisions file records what the user decided for recipes in the review
-# list, so later runs apply it. JSON:
-#   {"decisions": [{
-#       "name": "Coffee Cake",
-#       "versions": {"A": {"file": "Recipe Book 3/recipes201711.txt",
-#                          "title": "Coffee Cake"}, ...},
-#       "keep": "A",              # merge all versions into A; or "latest_file"
-#       "ignore": true,           # or: leave all versions out of the collection
-#       "separate": true,         # or: keep the versions apart, never merge
-#       "edits": {"B": {"title": "Aloo Gobi 2", "meal_type_like": "A"}},
-#       "note": "free text"
-#   }]}
-# "file" is relative to the recipe folder; "title" is the recipe's title as
-# parsed (case-insensitive).
-
-
-@dataclass
-class ResolvedDecision:
-    name: str
-    reps: dict[str, int]  # version label -> representative recipe index
-    keep: int | None = None  # representative to keep, merging the others into it
-    ignore: bool = False
-    separate: bool = False
-    edits: dict[int, dict] = field(default_factory=dict)  # rep -> {"title", "meal_type"}
-
-
-def load_decisions(path: Path) -> list[dict]:
-    with open(path, encoding="utf-8") as f:
-        return json.load(f).get("decisions", [])
-
-
-def _file_matches(file_path: str, relative: str) -> bool:
-    actual = file_path.replace("\\", "/").casefold()
-    wanted = relative.replace("\\", "/").strip("/").casefold()
-    return actual == wanted or actual.endswith("/" + wanted)
-
-
-def resolve_decisions(
-    decisions: list[dict], recipes: list[dict], representative: dict[int, int]
-) -> tuple[list[ResolvedDecision], list[str]]:
-    """Match each decision's versions to parsed recipes; report what can't be matched."""
-    resolved, problems = [], []
-    for d in decisions:
-        name = d.get("name", "?")
-        reps: dict[str, int] = {}
-        for label, version in d.get("versions", {}).items():
-            title = version.get("title", "").strip().casefold()
-            match = next(
-                (
-                    i
-                    for i, r in enumerate(recipes)
-                    if _file_matches(r["source"]["file_path"], version.get("file", ""))
-                    and r["title"].strip().casefold() == title
-                ),
-                None,
-            )
-            if match is None:
-                problems.append(f"{name}: version {label} not found ({version})")
-            else:
-                reps[label] = representative.get(match, match)
-        if len(reps) != len(d.get("versions", {})):
-            continue  # don't half-apply a decision
-
-        rd = ResolvedDecision(
-            name=name,
-            reps=reps,
-            ignore=bool(d.get("ignore")),
-            separate=bool(d.get("separate")),
-        )
-        keep = d.get("keep")
-        if keep == "latest_file":
-            rd.keep = _latest_file_rep(reps, recipes)
-        elif keep is not None:
-            if keep not in reps:
-                problems.append(f"{name}: keep names unknown version {keep!r}")
-                continue
-            rd.keep = reps[keep]
-        for label, edit in d.get("edits", {}).items():
-            if label not in reps:
-                problems.append(f"{name}: edit names unknown version {label!r}")
-                continue
-            applied = {}
-            if "title" in edit:
-                applied["title"] = edit["title"]
-            if "meal_type_like" in edit:
-                applied["meal_type"] = recipes[reps[edit["meal_type_like"]]]["meal_type"]
-            if "meal_type" in edit:
-                applied["meal_type"] = edit["meal_type"]
-            rd.edits[reps[label]] = applied
-        resolved.append(rd)
-    return resolved, problems
-
-
-def _latest_file_rep(reps: dict[str, int], recipes: list[dict]) -> int:
-    """The version whose source file was modified most recently (first on ties)."""
-
-    def mtime(i: int) -> float:
-        path = Path(recipes[i]["source"]["file_path"])
-        return path.stat().st_mtime if path.exists() else float("-inf")
-
-    return max(reps.values(), key=mtime)
-
-
-def analyze(recipes: list[dict], decisions: list[dict] | None = None) -> Analysis:
+def analyze(recipes: list[dict]) -> Analysis:
     features = [recipe_features(i, r) for i, r in enumerate(recipes)]
     comparable = [f for f in features if f.comparable]
 
@@ -789,19 +669,9 @@ def analyze(recipes: list[dict], decisions: list[dict] | None = None) -> Analysi
     exact_groups = [members for members in by_signature.values() if len(members) > 1]
 
     # Recipes too thin to compare still count as their own representative,
-    # so a decision can name them (e.g. to ignore them).
+    # so they stay in the collection.
     for f in features:
         representative.setdefault(f.index, f.index)
-    resolved, problems = resolve_decisions(decisions or [], recipes, representative)
-    ignored = {rep for d in resolved if d.ignore for rep in d.reps.values()}
-    kept_apart = {
-        frozenset((x, y))
-        for d in resolved
-        if d.separate
-        for x in d.reps.values()
-        for y in d.reps.values()
-        if x != y
-    }
 
     reps = [features[i] for i in sorted(set(representative.values())) if features[i].comparable]
     pairs = []
@@ -828,41 +698,19 @@ def analyze(recipes: list[dict], decisions: list[dict] | None = None) -> Analysi
         return x
 
     for i, j, result in pairs:
-        if i in ignored or j in ignored or frozenset((i, j)) in kept_apart:
-            continue
         if result.category in (RICHER, SPELLING):
             parent[find(i)] = find(j)
-    # The user's "keep" decisions merge their versions, whatever the analysis said.
-    forced: set[int] = set()  # reps the user chose to keep
-    for d in resolved:
-        if d.keep is None or d.ignore:
-            continue
-        for rep in d.reps.values():
-            parent.setdefault(rep, rep)
-            parent[find(rep)] = find(d.keep)
-        forced.add(d.keep)
     grouped: dict[int, list[int]] = defaultdict(list)
     for rep in parent:
-        if rep not in ignored:
-            grouped[find(rep)].append(rep)
+        grouped[find(rep)].append(rep)
 
     clusters, review_clusters, cluster_canonical = [], [], {}
     for members in grouped.values():
         if len(members) < 2:
             continue
-        chosen = [m for m in members if m in forced]
-        if len(chosen) > 1:
-            names = sorted(d.name for d in resolved if d.keep in chosen)
-            problems.append(f"conflicting keep decisions in one group: {', '.join(names)}")
-            review_clusters.append(sorted(members))
-            continue
-        canonical = (
-            chosen[0]
-            if chosen
-            else next(
-                (c for c in members if all(at_least_as_good(c, m) for m in members)),
-                None,
-            )
+        canonical = next(
+            (c for c in members if all(at_least_as_good(c, m) for m in members)),
+            None,
         )
         if canonical is None:
             review_clusters.append(sorted(members))
@@ -879,8 +727,6 @@ def analyze(recipes: list[dict], decisions: list[dict] | None = None) -> Analysi
         clusters=clusters,
         cluster_canonical=cluster_canonical,
         review_clusters=review_clusters,
-        resolved=resolved,
-        decision_problems=problems,
     )
 
 
@@ -912,12 +758,9 @@ def consolidate(
     for i, rep in analysis.representative.items():
         members_of_rep[rep].append(i)
 
-    ignored = analysis.ignored
-    edits = {rep: edit for d in analysis.resolved for rep, edit in d.edits.items()}
-
     # Each output record: (canonical index, contributing recipe indexes,
-    # base rep or None, the representatives it covers)
-    records: list[tuple[int, list[int], int | None, list[int]]] = []
+    # base rep or None)
+    records: list[tuple[int, list[int], int | None]] = []
     merged_reps: set[int] = set()
     for cluster in analysis.clusters:
         canonical = analysis.cluster_canonical[min(cluster)]
@@ -926,14 +769,14 @@ def consolidate(
             cluster,
             key=lambda r: (sum(features[r].ingredient_lines.values()), len(features[r].words)),
         )
-        records.append((canonical, indexes, base, cluster))
+        records.append((canonical, indexes, base))
         merged_reps.update(cluster)
     for rep, members in members_of_rep.items():
-        if rep not in merged_reps and rep not in ignored:
-            records.append((rep, sorted(members), None, [rep]))
+        if rep not in merged_reps:
+            records.append((rep, sorted(members), None))
 
     out = []
-    for canonical, indexes, base, reps in sorted(records):
+    for canonical, indexes, base in sorted(records):
         recipe = copy.deepcopy(recipes[canonical])
         sources = []
         for i in indexes:
@@ -949,8 +792,6 @@ def consolidate(
                 (recipes[i]["meal_type"] for i in indexes if recipes[i]["meal_type"] not in hidden),
                 recipe["meal_type"],
             )
-        for rep in reps:
-            recipe.update(edits.get(rep, {}))  # the user's title / meal type changes
 
         # Only a richer copy has additions; a spelling fix ("coriander" for
         # "corriander") is a correction, not an added ingredient.
@@ -972,8 +813,8 @@ def consolidate(
                     recipe["tags"].append(a["tag"])
 
         # Nutrition the recipe states itself is trusted as given (the kept copy's,
-        # else another copy's); otherwise it is calculated after merging and
-        # edits, so it reflects the final ingredient list.
+        # else another copy's); otherwise it is calculated after merging, so
+        # it reflects the final ingredient list.
         stated = next(
             (
                 recipes[i]["nutrition"]
@@ -1102,8 +943,6 @@ def summarize(analysis: Analysis, files_read: int, read_failures: list[dict]) ->
         "materially_different_same_name_pairs": counts[DIFFERENT],
         "ambiguous_pairs": counts[AMBIGUOUS],
         "ambiguous_pairs_almost_identical": near,
-        "review_decisions_applied": len(analysis.resolved),
-        "review_decision_problems": len(analysis.decision_problems),
     }
 
 
@@ -1141,11 +980,9 @@ def build_report(analysis: Analysis, files_read: int, read_failures: list[dict])
                 "ingredients_only_in_a": r.only_in_a,
                 "ingredients_only_in_b": r.only_in_b,
                 "spelling_fixes": [list(fix) for fix in r.spelling_fixes],
-                "decided": analysis.decision_for_pair(i, j),
             }
             for i, j, r in analysis.pairs
         ],
-        "decision_problems": analysis.decision_problems,
         "richer_clusters_sent_to_review": [
             [_describe(recipes[i]) for i in cluster] for cluster in analysis.review_clusters
         ],
@@ -1183,8 +1020,6 @@ def report_markdown(report: dict) -> str:
             if p["category"] != category:
                 continue
             flag = " (almost identical)" if p["almost_identical"] else ""
-            if p["decided"]:
-                flag += f" — decided: see '{p['decided']}'"
             out.append(f"- **{p['a']['title']}** ↔ **{p['b']['title']}**{flag} — {p['reason']}")
             out.append(f"  - A: `{p['a']['file']}`")
             out.append(f"  - B: `{p['b']['file']}`")
@@ -1204,9 +1039,6 @@ def report_markdown(report: dict) -> str:
         out += ["", "## Richer-copy groups sent to review (no copy contains all others)", ""]
         for cluster in report["richer_clusters_sent_to_review"]:
             out.append("- " + "; ".join(f"{d['title']} (`{d['file']}`)" for d in cluster))
-    if report["decision_problems"]:
-        out += ["", "## Review decisions that could not be applied", ""]
-        out += [f"- {problem}" for problem in report["decision_problems"]]
     if report["unreadable_files"]:
         out += ["", "## Unreadable files", ""]
         out += [f"- `{f['file']}` — {f['error']}" for f in report["unreadable_files"]]
@@ -1215,32 +1047,27 @@ def report_markdown(report: dict) -> str:
 
 _REVIEW_SECTIONS = {
     1: (
-        "Almost identical — quick decisions",
-        "Same recipe with small differences (an amount, a word, a parsing slip). "
-        "Usually: pick the right version.",
+        "Almost identical",
+        "Same recipe with small differences (an amount, a word, a parsing slip).",
     ),
     2: (
         "Versions of the same recipe — compare",
-        "Related copies whose ingredients or method conflict. Decide: one recipe "
-        "(which version?), or keep them as separate variations.",
+        "Related copies whose ingredients or method conflict.",
     ),
     3: (
-        "Same name, probably different recipes — confirm",
-        "The tool kept these separate. Just confirm they really are different dishes.",
+        "Same name, probably different recipes",
+        "Check that these really are different dishes.",
     ),
 }
 
 
 def review_list_markdown(report: dict, recipe_dir: Path | None = None) -> str:
     """
-    The pairs still needing a human decision, grouped so each recipe appears
-    once with all its versions. Recipes already covered by a review decision
-    are left out.
+    The pairs that were not merged, grouped so each recipe appears once with
+    all its versions. To change the result, edit the source files.
     """
     prefix = str(recipe_dir.resolve()) + "\\" if recipe_dir else ""
-    pairs = [
-        p for p in report["pairs"] if p["category"] in (AMBIGUOUS, DIFFERENT) and not p["decided"]
-    ]
+    pairs = [p for p in report["pairs"] if p["category"] in (AMBIGUOUS, DIFFERENT)]
 
     def key(d: dict) -> tuple[str, str]:
         return (d["title"], d["file"])
@@ -1284,8 +1111,7 @@ def review_list_markdown(report: dict, recipe_dir: Path | None = None) -> str:
         "# Recipes to review",
         "",
         f"{len(ordered)} recipes ({len(pairs)} flagged pairs), grouped so each recipe appears "
-        "once. Recipes you have already decided (decisions file) are not listed. "
-        "Write your decision in the box.",
+        "once. These were all kept separate. To change that, edit the source files.",
         "",
         "Overlap: **ingredients** = share of identical ingredient lines, "
         "**method** = how similar the instructions read (100% = same wording).",
@@ -1302,7 +1128,6 @@ def review_list_markdown(report: dict, recipe_dir: Path | None = None) -> str:
             number += 1
             labels = {v: chr(ord("A") + i) for i, v in enumerate(fam["versions"])}
             out += [f"### {number}. {name(fam)}  ({len(fam['versions'])} versions)", ""]
-            out += ["- [ ] Decision: ", ""]
             for (title, file), label in labels.items():
                 out.append(f"  - **{label}** — {title} — `{file.removeprefix(prefix)}`")
             out.append("")
@@ -1375,15 +1200,13 @@ def run(
     supported_extensions,
     consolidated_dir: Path | None = None,
     skip_dirs: tuple[Path, ...] = (),
-    decisions_path: Path | None = None,
     nutrition_index: dict | None = None,
     sections: SectionRules | None = None,
 ) -> dict:
     sections = sections or SectionRules()
     recipes, files_read, failures = parse_collection(recipe_dir, supported_extensions, skip_dirs)
     assign_sections(recipes, recipe_dir, sections)
-    decisions = load_decisions(decisions_path) if decisions_path else []
-    analysis = analyze(recipes, decisions)
+    analysis = analyze(recipes)
     report = build_report(analysis, files_read, failures)
     report_dir.mkdir(parents=True, exist_ok=True)
     with open(report_dir / "dedup_report.json", "w", encoding="utf-8") as f:
@@ -1414,10 +1237,6 @@ if __name__ == "__main__":
         "--consolidated_dir",
         help="Write the consolidated collection here (must be new or empty). Omit for report only.",
     )
-    parser.add_argument(
-        "--decisions",
-        help="Review decisions JSON (default: paths.dedup_decisions from config, if it exists)",
-    )
     args = parser.parse_args()
 
     config = load_config(args.config)
@@ -1433,13 +1252,6 @@ if __name__ == "__main__":
     )
     # Generated JSON may live inside the recipe folder; it is output, not a source.
     skip = tuple(Path(p) for p in [config["paths"].get("json_recipe_dir")] if p)
-    decisions_file = args.decisions or config["paths"].get("dedup_decisions")
-    decisions_path = Path(decisions_file) if decisions_file else None
-    if decisions_path and not decisions_path.exists():
-        if args.decisions:
-            raise FileNotFoundError(f"decisions file does not exist: {decisions_path}")
-        decisions_path = None  # the configured default just hasn't been created yet
-    logger.info("Review decisions: %s", decisions_path or "none")
     # Nutrition for consolidated records, same source and cache as recipe_ingest.py.
     # Optional: without the FDC data, records keep nutrition: null.
     nutrition_index = None
@@ -1457,7 +1269,6 @@ if __name__ == "__main__":
         extensions,
         Path(args.consolidated_dir) if args.consolidated_dir else None,
         skip_dirs=skip,
-        decisions_path=decisions_path,
         nutrition_index=nutrition_index,
         sections=SectionRules.from_config(config),
     )
