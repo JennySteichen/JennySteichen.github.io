@@ -43,7 +43,8 @@ def test_variables_come_from_the_env_file(tmp_path, monkeypatch):
     monkeypatch.delenv("RECIPE_TEST_TOOL")
     (tmp_path / "Recipes").mkdir()
     env_path = tmp_path / ".env"
-    env_path.write_text('# tools\n\nRECIPE_TEST_TOOL="C:/Tools/tool.exe"\n', encoding="utf-8")
+    tool = tmp_path / "Tools" / "tool.exe"  # absolute on every operating system
+    env_path.write_text(f'# tools\n\nRECIPE_TEST_TOOL="{tool}"\n', encoding="utf-8")
     config_path = write_config(
         tmp_path,
         {"recipe_dir": "Recipes", "json_recipe_dir": "json", "tool": "${RECIPE_TEST_TOOL}"},
@@ -51,7 +52,7 @@ def test_variables_come_from_the_env_file(tmp_path, monkeypatch):
 
     config = load_config(config_path, env_path=env_path)
 
-    assert Path(config["paths"]["tool"]) == Path("C:/Tools/tool.exe")
+    assert Path(config["paths"]["tool"]) == tool
 
 
 def test_environment_wins_over_the_env_file(tmp_path, monkeypatch):
