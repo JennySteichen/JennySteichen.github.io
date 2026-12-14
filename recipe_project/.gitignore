@@ -14,3 +14,4 @@ data/
 .venv/
 .vscode/
 config/config.yaml
+docs/tmp/
