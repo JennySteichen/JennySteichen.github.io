@@ -135,6 +135,7 @@ def test_exact_duplicate_ignores_formatting_differences():
         ("1 (2 oz) can chilies", "1/2 oz can chilies"),
         ("1.5 cups milk", "1-5 cups milk"),
         (".5 tsp salt", "5 tsp salt"),
+        ("1 T salt", "1 t salt"),
     ],
 )
 def test_different_amounts_stay_different(first, second):
@@ -150,6 +151,8 @@ def test_different_amounts_stay_different(first, second):
         ("2 – 3 cloves garlic", "2-3 cloves garlic"),
         (".5 tsp salt", "0.5 tsp salt"),
         ("2tbsp oil", "2 Tbsp oil"),
+        ("2 T oil", "2 tbsp oil"),
+        ("½T. oil", "1/2 Tbsp oil"),
     ],
 )
 def test_same_amount_written_differently_matches(first, second):

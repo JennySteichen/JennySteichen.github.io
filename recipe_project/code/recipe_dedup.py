@@ -141,6 +141,8 @@ PREP_WORDS = {
 # Where a fraction character directly follows a whole number ("1½").
 _GLUED_FRACTION_RE = re.compile(r"(?<=\d)(?=[¼-¾⅐-⅞])")
 _HYPHENATED_MIXED_RE = re.compile(r"(?<![\d/.])(\d+)-(\d+/\d+)")  # "1-1/2"
+# Capital "T" after an amount is a tablespoon; "t" is a teaspoon.
+_TABLESPOON_T_RE = re.compile(r"(?<=[\d¼-¾⅐-⅞])(\s*)T(?![A-Za-z-])")
 # A number with its fraction, decimal or range parts; ".5"; or a word.
 _AMOUNT_TOKEN_RE = re.compile(r"\d+(?:(?:\.|\s*[-–—/]\s*)\d+)*|(?<![\w.])\.\d+|[a-z][a-z0-9]*")
 
@@ -195,6 +197,7 @@ def _amount_tokens(text: str) -> list[str]:
     "1 2" all differ. The same amount written another way still matches:
     "1½" and "1-1/2" read as "1 1/2", and ".5" as "0.5".
     """
+    text = _TABLESPOON_T_RE.sub(r"\1 tbsp", text)  # before lowercasing loses it
     text = _GLUED_FRACTION_RE.sub(" ", text)  # NFKC alone turns "1½" into "11/2"
     text = _clean_text(text).replace("⁄", "/")
     text = _HYPHENATED_MIXED_RE.sub(r"\1 \2", text)
