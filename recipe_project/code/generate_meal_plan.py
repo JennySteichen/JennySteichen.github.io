@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from config_utils import DEFAULT_CONFIG_PATH, ConfigError, load_config
+from config_utils import DEFAULT_CONFIG_PATH, ConfigError, load_config, require_dir
 from formatting_utils import hidden_sections
 from grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
 from logging_utils import configure_logging
@@ -79,21 +79,16 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.config)
         configure_logging(config.get("logging", {}).get("level", "INFO"))
-        recipe_dir = args.recipe_json_dir or config["paths"].get("json_recipe_dir")
-        if recipe_dir is None:
-            raise MealPlanError(
-                "Recipe JSON directory is not configured; set paths.json_recipe_dir "
-                "or pass --recipe-json-dir"
-            )
+        recipe_dir = require_dir(config, "json_recipe_dir", args.recipe_json_dir)
         if args.recipe:
             manifest, selected, warnings, as_written = _single_recipe(
-                args.recipe, args.servings, args.recipe_yield, Path(recipe_dir), config
+                args.recipe, args.servings, args.recipe_yield, recipe_dir, config
             )
         else:
             manifest = load_manifest(args.manifest)
             # Recipes you already have get no page and add nothing to the grocery list.
             selected, warnings = load_recipes_by_title(
-                Path(recipe_dir), manifest.printed_recipes, hidden_sections(config)
+                recipe_dir, manifest.printed_recipes, hidden_sections(config)
             )
             as_written = False
         for warning in [*manifest.warnings, *warnings]:

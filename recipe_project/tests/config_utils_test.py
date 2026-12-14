@@ -9,7 +9,14 @@ from pathlib import Path
 
 import pytest
 
-from config_utils import ConfigError, load_config, load_env_file, resolve_path
+from config_utils import (
+    ConfigError,
+    load_config,
+    load_env_file,
+    require_dir,
+    require_path,
+    resolve_path,
+)
 
 
 def write_config(folder, paths):
@@ -34,7 +41,6 @@ def test_relative_paths_resolve_from_the_config_folder(tmp_path, monkeypatch):
     assert Path(config["paths"]["recipe_dir"]) == (tmp_path / "Recipes").resolve()
     json_dir = Path(config["paths"]["json_recipe_dir"])
     assert json_dir == (tmp_path / "project" / "data" / "json").resolve()
-    assert json_dir.is_dir()  # created when missing
 
 
 def test_variables_come_from_the_env_file(tmp_path, monkeypatch):
@@ -76,13 +82,28 @@ def test_missing_config_file_is_an_error(tmp_path):
         load_config(tmp_path / "missing.yaml")
 
 
-def test_missing_recipe_dir_is_an_error(tmp_path):
+def test_loading_checks_no_folders_and_creates_none(tmp_path):
     config_path = write_config(tmp_path, {"recipe_dir": "nowhere", "json_recipe_dir": "json"})
+
+    load_config(config_path, env_path=tmp_path / "no.env")
+
+    assert not (tmp_path / "json").exists()
+
+
+def test_a_needed_folder_must_exist(tmp_path):
+    config = {"paths": {"recipe_dir": str(tmp_path / "nowhere")}}
+
     with pytest.raises(ConfigError, match="recipe_dir does not exist"):
-        load_config(config_path, env_path=tmp_path / "no.env")
+        require_dir(config, "recipe_dir")
 
 
-def test_missing_paths_key_is_an_error(tmp_path):
-    config_path = write_config(tmp_path, {"recipe_dir": "."})
-    with pytest.raises(ConfigError, match="Missing required config key"):
-        load_config(config_path, env_path=tmp_path / "no.env")
+@pytest.mark.parametrize("paths", [{}, {"json_recipe_dir": None}])
+def test_a_needed_path_must_be_configured(paths):
+    with pytest.raises(ConfigError, match="paths.json_recipe_dir is not configured"):
+        require_path({"paths": paths}, "json_recipe_dir")
+
+
+def test_an_override_replaces_the_configured_path(tmp_path):
+    config = {"paths": {"recipe_dir": "nowhere"}}
+
+    assert require_dir(config, "recipe_dir", str(tmp_path)) == tmp_path

@@ -41,7 +41,7 @@ from spellchecker import SpellChecker
 
 import recipe_ingest
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import DEFAULT_CONFIG_PATH, load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
 from formatting_utils import SectionRules
 from logging_utils import configure_logging
 from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
@@ -1247,9 +1247,7 @@ if __name__ == "__main__":
     config = load_config(args.config)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
     recipe_ingest.config = config
-    recipe_dir = Path(args.recipe_dir or config["paths"]["recipe_dir"])
-    if not recipe_dir.exists():
-        raise FileNotFoundError(f"recipe_dir does not exist: {recipe_dir}")
+    recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     extensions = set(
         config.get("processing", {}).get(
             "supported_extensions", recipe_ingest.DEFAULT_SUPPORTED_EXTENSIONS

@@ -18,7 +18,7 @@ from PIL import Image
 from slugify import slugify
 
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import DEFAULT_CONFIG_PATH, load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir, require_path
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
 from ingredient_parsing import (
@@ -1036,20 +1036,8 @@ if __name__ == "__main__":
     config = load_config(args.config)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
 
-    # Apply overrides (if provided)
-    if args.recipe_dir:
-        config["paths"]["recipe_dir"] = args.recipe_dir
-
-    if args.json_recipe_dir:
-        config["paths"]["json_recipe_dir"] = args.json_recipe_dir
-
-    # Final validation (important after overrides)
-    recipe_dir = Path(config["paths"]["recipe_dir"])
-    json_recipe_dir = Path(config["paths"]["json_recipe_dir"])
-
-    if not recipe_dir.exists():
-        raise FileNotFoundError(f"recipe_dir does not exist: {recipe_dir}")
-
+    recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
+    json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
 
     # Nutrition calculation is optional: if the FDC dump isn't configured

@@ -14,6 +14,9 @@ absolute or user-specific paths. Under `paths`:
   values such as where LibreOffice is installed. Variables may also come from
   a gitignored `.env` file in recipe_project/ (see `.env.example`). A path
   whose variable isn't set is None: that tool or folder isn't configured.
+
+Loading checks no paths and creates nothing. Each script asks for the paths it
+needs with require_path() or require_dir().
 """
 
 import os
@@ -69,26 +72,28 @@ def load_config(config_path, env_path=DEFAULT_ENV_FILE):
 
     load_env_file(env_path)
     with open(config_path, encoding="utf-8") as f:
-        config = yaml.safe_load(f)
+        config = yaml.safe_load(f) or {}
 
     base_dir = config_path.resolve().parent
     paths = config.get("paths") or {}
     config["paths"] = {key: resolve_path(value, base_dir) for key, value in paths.items()}
-
-    validate_config(config)
     return config
 
 
-def validate_config(config):
-    try:
-        paths = config["paths"]
-        recipe_dir = Path(paths["recipe_dir"])
-        json_recipe_dir = Path(paths["json_recipe_dir"])
-    except (KeyError, TypeError) as e:
-        raise ConfigError(f"Missing required config key: {e}") from e
+def require_path(config, key, override=None) -> Path:
+    """
+    The path a script needs: `override` when given, else `paths.<key>`.
+    Raises ConfigError when neither is set.
+    """
+    value = override or config["paths"].get(key)
+    if not value:
+        raise ConfigError(f"paths.{key} is not configured")
+    return Path(value)
 
-    if not recipe_dir.exists():
-        raise ConfigError(f"recipe_dir does not exist: {recipe_dir}")
 
-    if not json_recipe_dir.exists():
-        json_recipe_dir.mkdir(parents=True, exist_ok=True)
+def require_dir(config, key, override=None) -> Path:
+    """Like require_path(), for a folder that must already exist."""
+    path = require_path(config, key, override)
+    if not path.is_dir():
+        raise ConfigError(f"{key} does not exist: {path}")
+    return path

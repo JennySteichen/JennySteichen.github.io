@@ -164,12 +164,12 @@ def format_quantity(q):
 
 
 if __name__ == "__main__":
-    from config_utils import DEFAULT_CONFIG_PATH, load_config
+    from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
 
     config = load_config(DEFAULT_CONFIG_PATH)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
     render_all_recipes(
-        Path(config["paths"]["json_recipe_dir"]),
+        require_dir(config, "json_recipe_dir"),
         template_dir,
         all_recipes_html_path,
     )

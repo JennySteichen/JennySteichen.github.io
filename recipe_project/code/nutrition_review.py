@@ -31,7 +31,7 @@ from calculate_nutrition import (
     load_or_build_index,
     match_name,
 )
-from config_utils import DEFAULT_CONFIG_PATH, load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
 from ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
@@ -244,7 +244,7 @@ def main(argv=None):
         Path(fdc_dir) if fdc_dir else None,
         Path(paths.get("nutrition_index_cache", "nutrition_index.json")),
     )
-    recipes = load_recipes(args.json_recipe_dir or paths["json_recipe_dir"])
+    recipes = load_recipes(require_dir(config, "json_recipe_dir", args.json_recipe_dir))
     result = review(recipes, index)
 
     output = Path(args.output)

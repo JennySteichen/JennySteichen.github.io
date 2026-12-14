@@ -34,7 +34,7 @@ import logging
 from pathlib import Path
 
 import webapp_db
-from config_utils import DEFAULT_CONFIG_PATH, load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
 from formatting_utils import hidden_sections
 from logging_utils import configure_logging
 
@@ -61,9 +61,7 @@ def main():
 
     config = load_config(CONFIG_PATH)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
-    json_recipe_dir = Path(args.json_dir or config["paths"]["json_recipe_dir"])
-    if not json_recipe_dir.exists():
-        raise FileNotFoundError(f"JSON folder does not exist: {json_recipe_dir}")
+    json_recipe_dir = require_dir(config, "json_recipe_dir", args.json_dir)
     db_path = Path(config["paths"].get("webapp_db", "../data/webapp.db"))
 
     conn = webapp_db.init_db(db_path)
