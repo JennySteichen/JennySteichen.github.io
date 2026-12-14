@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-13. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-14. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 567 tests, coverage 88.2% (floor 80%); ruff and ty clean. No CI.
+(`*_test.py`), 581 tests, coverage 88.9% (floor 80%); ruff and ty clean. No CI.
 
 ---
 
@@ -65,7 +65,7 @@ copies or scratch output first; the real folder is only ever read.
 **App follow-ups** (found in the 2026-12-09 app check, see Session Log):
 - **43 recipe-book recipes aren't listed:** they're in `Collections` with no
   `Category:` line, or category Menu (e.g. Thanksgiving Menu). Give them a
-  section (a decision, or a guess from the title) or leave them out.
+  section (a `Category:` line, or a guess from the title) or leave them out.
 - **Whole guides read as one recipe:** "Recapping What To Eat" (Vegan Keto,
   800+ lines), "Food" (Raw). A size limit (say over 60 steps) could flag them.
 - ~~Mixed numbers split wrongly~~ and ~~nutrition stored but not shown~~:
@@ -134,16 +134,13 @@ copies or scratch output first; the real folder is only ever read.
     them out of the app (they shouldn't be hosted); moving them out of
     `Menus` would be simplest.
   - `Ideas and Menus` (4 pieces, none recipes) needs the same treatment.
-- **Review the remaining duplicate recipes.** 76 recipes are left in
-  `review_list.md`, which `recipe_dedup.py` writes next to its report. Record
-  each decision in `data/dedup_decisions.json` (format: the "Review decisions"
-  comment in `recipe_dedup.py`); the first 13 are done. When there's no
-  deliberate choice: keep the Sulakshna Devi version, else the newest file.
+- **Clean up duplicate recipes in the source files.** `recipe_dedup.py` lists
+  the ones it can't decide in `review_list.md`. `data/dedup_decisions.json` (no
+  longer read by the program) records the earlier choices.
 - Dedup follow-ups found while reviewing:
   - Ignore section labels ("Notes", "Serving suggestion") when comparing
     copies, so pairs like Amaranth Granola differ only by real content.
-  - Parse `Source:` lines into `author`, so the Sulakshna Devi rule can be
-    applied automatically.
+  - Parse `Source:` lines into `author`.
   - Other "Meat Free Keto" meal-plan blocks remain
     (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
     `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
@@ -173,6 +170,21 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-14 — Review feedback fixes (`fix/pr-feedback`)
+
+Copilot raised 14 issues on the foundation PR. Description and the full list:
+`docs/pull_requests/pr-feedback.md`.
+
+- **Fixed:** amounts stay distinct when recipes are compared (also "T" and "t");
+  recipes are counted per source file; scripts check only the folders they use;
+  a path test no longer assumes Windows.
+- **Removed:** the manual deduplication decisions. Merging is automatic only,
+  and results are changed by editing the source files. A rebuild of the current
+  collection gives 687 recipes instead of 674 until those files are cleaned up.
+  `data/dedup_decisions.json` is kept as a list of what to clean up.
+- **Deferred:** threading, record ids and content hashes to roadmap step 4;
+  side-by-side Word tables and heading-free recipes to step 6.
 
 ### 2026-12-13 — Menu lines, single recipes, store sections, roadmap
 
@@ -318,9 +330,6 @@ Fixes found by the run, each with tests:
   cubes") move to the notes, so the food matches.
 
 Open, deferred:
-- The "Apple Cinnamon Pancakes (Cronometer printout)" entry in
-  `data/dedup_decisions.json` is stale (`review_decision_problems: 1`): the
-  Cronometer page is now read as the pancakes' stated nutrition. Remove it.
 - Recipe-splitting leftovers: meal-plan pieces in Menus titled "Calories:
   540" or "Salt"; "Lasagna" (To Try) holds another recipe's ingredients; a
   line with an unclosed parenthesis isn't split (Kitchiri's "(regular green

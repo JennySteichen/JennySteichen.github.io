@@ -12,7 +12,7 @@ recipes, and browsing the resulting collection.
   from the local USDA FoodData Central index for every counted ingredient;
   otherwise the recipe says nutrition information is not available.
 - Compare recipes across supported local files, report likely duplicates, and
-  consolidate approved matches while preserving source references.
+  merge the confident matches automatically while preserving source references.
 - Import recipe JSON into SQLite and browse recipe lists and details with a
   read-only local FastAPI application.
 - Export a menu, or a single recipe, to ODT: scaled recipes and a two-column
@@ -56,6 +56,24 @@ All configuration is in `recipe_project/config/`:
 | `food_addendum.yaml` | nutrition for foods USDA doesn't have, with sources |
 
 Scripts find `config/config.yaml` on their own; `--config` chooses another file.
+
+## Duplicates and rebuilding
+
+From `recipe_project/code/`:
+
+```powershell
+..\.venv\Scripts\python.exe recipe_dedup.py --report_dir <dir> --consolidated_dir <new empty dir>
+```
+
+Identical copies, richer copies and spelling variants are merged automatically
+([the policy](../docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)). Everything
+else is kept apart and listed in `review_list.md`. There is no override: to
+change a result, edit the source files and run again.
+
+After changing source files, food aliases or researched foods, rebuild into a
+new empty folder and load it with `import_recipes_to_db.py --reset`. Updating an
+existing folder or database in place can keep old calculated nutrition and old
+content hashes.
 
 ## Menu and recipe documents (ODT)
 

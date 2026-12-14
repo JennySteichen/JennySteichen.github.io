@@ -103,6 +103,18 @@ blocks anyone. A one-page "How to add and share a recipe" help page in the app.
   everything" shows only recipes with none missing. To-taste and optional
   items and water never count as missing.
 
+**Fix first: the database must be safe to build on.** These are harmless while
+the database is rebuilt from the recipe files, and stop being harmless once it
+holds edits and uploads:
+
+- A SQLite connection can be opened on one thread and used or closed on
+  another (`webapp.get_db`).
+- Consolidation gives every recipe a new random id on each run, so a record
+  can't be followed from one rebuild to the next.
+- After a recipe is updated, its old content hash stays in use and, in the
+  database import, its new one isn't recorded. A different recipe can then be
+  skipped or overwrite it (`import_json_recipes`, `process_recipe_dir`).
+
 **Schedule** (tight):
 
 | Dates | Work |
@@ -140,7 +152,13 @@ in the Plan_Log follow-up lists):
 - One recipe per dish: merge numbered versions such as "Tortilla Soup" and
   "Tortilla Soup 2" by hand, with the differences as variations.
 - Junk titles and ingredients (page headers, comment-form text, plan headings),
-  recipe-book recipes without a section, the remaining duplicate review.
+  recipe-book recipes without a section.
+- Duplicates the tool can't decide (listed in `review_list.md`): fixed by editing
+  the source files; there is no manual override.
+- Word tables with ingredients and steps side by side are read row by row, so
+  the two columns come out mixed.
+- A recipe with no headings that is followed by a "Title:" line is merged into
+  that next recipe.
 - Reading `.htm`/`.html` and `.rtf` files.
 
 ## 7. Later
