@@ -23,6 +23,7 @@ from recipe_dedup import (
     build_report,
     consolidate,
     find_adaptations,
+    normalize_ingredient_line,
     normalize_title,
     number_same_name_recipes,
     review_list_markdown,
@@ -125,6 +126,41 @@ def test_exact_duplicate_ignores_formatting_differences():
         "Recipes/OatBake.odt",
         "Pamphlet/ArtofFlavor.pdf",
     ]
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("1-2 tbsp oil", "1/2 tbsp oil"),
+        ("1 (2 oz) can chilies", "1/2 oz can chilies"),
+        ("1.5 cups milk", "1-5 cups milk"),
+        (".5 tsp salt", "5 tsp salt"),
+    ],
+)
+def test_different_amounts_stay_different(first, second):
+    assert normalize_ingredient_line(first) != normalize_ingredient_line(second)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("½ cup oats", "1/2 cup oats"),
+        ("1½ cups oats", "1 1/2 cups oats"),
+        ("1-1/2 cups oats", "1 ½ cups oats"),
+        ("2 – 3 cloves garlic", "2-3 cloves garlic"),
+        (".5 tsp salt", "0.5 tsp salt"),
+        ("2tbsp oil", "2 Tbsp oil"),
+    ],
+)
+def test_same_amount_written_differently_matches(first, second):
+    assert normalize_ingredient_line(first) == normalize_ingredient_line(second)
+
+
+def test_instructions_with_different_amounts_are_not_exact_duplicates():
+    long = make_recipe("Oat Bake", OATS, ["1) Bake for 1-2 hours."], "a.txt")
+    short = make_recipe("Oat Bake", OATS, ["1) Bake for 1/2 hours."], "b.txt")
+
+    assert analyze([long, short]).exact_groups == []
 
 
 def test_report_names_exact_group_by_a_real_title():

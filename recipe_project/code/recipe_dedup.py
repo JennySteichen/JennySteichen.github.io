@@ -138,6 +138,12 @@ PREP_WORDS = {
     "about",
 }
 
+# Where a fraction character directly follows a whole number ("1½").
+_GLUED_FRACTION_RE = re.compile(r"(?<=\d)(?=[¼-¾⅐-⅞])")
+_HYPHENATED_MIXED_RE = re.compile(r"(?<![\d/.])(\d+)-(\d+/\d+)")  # "1-1/2"
+# A number with its fraction, decimal or range parts; ".5"; or a word.
+_AMOUNT_TOKEN_RE = re.compile(r"\d+(?:(?:\.|\s*[-–—/]\s*)\d+)*|(?<![\w.])\.\d+|[a-z][a-z0-9]*")
+
 # Titles that are section labels or template fields, not recipe names.
 _JUNK_TITLE_RE = re.compile(
     r"^(?:category\b.*|ingredients?|instructions|directions|method|notes?|"
@@ -174,9 +180,28 @@ _OPTIONAL_RE = re.compile(r"\boptional\b|\bto taste\b|\bfor (?:garnish|serving)\
 # -------------------------
 
 
-def _tokens(text: str) -> list[str]:
+def _clean_text(text: str) -> str:
     text = unicodedata.normalize("NFKC", text).replace("­", "-").replace("﻿", "")
-    return re.findall(r"[a-z0-9]+", text.lower())
+    return text.lower()
+
+
+def _tokens(text: str) -> list[str]:
+    return re.findall(r"[a-z0-9]+", _clean_text(text))
+
+
+def _amount_tokens(text: str) -> list[str]:
+    """
+    Like _tokens, but each amount stays one token, so "1/2", "1-2", "1.5" and
+    "1 2" all differ. The same amount written another way still matches:
+    "1½" and "1-1/2" read as "1 1/2", and ".5" as "0.5".
+    """
+    text = _GLUED_FRACTION_RE.sub(" ", text)  # NFKC alone turns "1½" into "11/2"
+    text = _clean_text(text).replace("⁄", "/")
+    text = _HYPHENATED_MIXED_RE.sub(r"\1 \2", text)
+    return [
+        "0" + t if t.startswith(".") else re.sub(r"\s", "", re.sub(r"[–—]", "-", t))
+        for t in _AMOUNT_TOKEN_RE.findall(text)
+    ]
 
 
 def normalize_title(title: str) -> str:
@@ -202,7 +227,7 @@ def normalize_ingredient_line(raw: str) -> str:
     """Formatting-insensitive form of an ingredient line ('' for separators and page footers)."""
     if _PAGE_FOOTER_RE.search(raw):
         return ""
-    return " ".join(UNIT_ALIASES.get(t, t) for t in _tokens(raw))
+    return " ".join(UNIT_ALIASES.get(t, t) for t in _amount_tokens(raw))
 
 
 def ingredient_name(raw: str) -> str:
@@ -225,7 +250,7 @@ def instruction_words(lines: list[str]) -> tuple[str, ...]:
     for line in lines:
         if _PAGE_FOOTER_RE.search(line):
             continue
-        words.extend(_tokens(_STEP_NUMBER_RE.sub("", line)))
+        words.extend(_amount_tokens(_STEP_NUMBER_RE.sub("", line)))
     return tuple(words)
 
 
