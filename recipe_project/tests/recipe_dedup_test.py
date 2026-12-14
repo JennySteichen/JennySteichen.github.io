@@ -475,6 +475,25 @@ def test_review_list_names_pairs_kept_separate():
     assert "Decision" not in text
 
 
+def test_one_recipe_files_with_the_same_name_are_compared():
+    a = make_recipe("Pot Roast", ["2 lb beef", "1 onion"], ["Roast it."], "Meals/PotRoast.txt")
+    b = make_recipe("Sunday Dinner", ["3 lb pork", "2 carrots"], ["Braise."], "Old/PotRoast.txt")
+
+    assert len(analyze([a, b]).pairs) == 1
+
+
+def test_filename_is_ignored_for_a_file_with_several_recipes():
+    soup = ["1 cup lentils", "4 cups water"]
+    # One of the two recipes in Book/dinner.txt is also copied elsewhere, so
+    # only the other one is compared from that file.
+    copy = make_recipe("Soup", soup, ["Simmer."], "Meals/soup.txt")
+    first = make_recipe("Soup", soup, ["Simmer."], "Book/dinner.txt")
+    second = make_recipe("Rice", ["1 cup rice", "2 cups water"], ["Boil."], "Book/dinner.txt")
+    other = make_recipe("Pie", ["3 apples", "1 crust"], ["Bake."], "Old/dinner.txt")
+
+    assert analyze([copy, first, second, other]).pairs == []
+
+
 # -------------------------
 # Files on disk
 # -------------------------

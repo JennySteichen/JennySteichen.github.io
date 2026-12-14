@@ -305,6 +305,7 @@ class Features:
     # Ingredient lines (in order) then instructions, as one word sequence;
     # used to spot copies that differ only by spelling.
     body_words: tuple[str, ...] = ()
+    file_path: str = ""
 
 
 def _ingredient_counter(raw_lines: list[str]) -> tuple[Counter[str], dict[str, str]]:
@@ -352,6 +353,7 @@ def recipe_features(index: int, recipe: dict) -> Features:
         core_lines=core_lines,
         core_words=core_words,
         body_words=body_words,
+        file_path=recipe["source"]["file_path"],
     )
 
 
@@ -600,7 +602,9 @@ def classify_pair(a: Features, b: Features) -> PairResult:
 # -------------------------
 
 
-def find_candidate_pairs(features: list[Features]) -> set[tuple[int, int]]:
+def find_candidate_pairs(
+    features: list[Features], recipes_per_file: Counter[str]
+) -> set[tuple[int, int]]:
     """Index pairs worth comparing. Titles and filenames only nominate; content decides."""
     pairs: set[tuple[int, int]] = set()
 
@@ -610,12 +614,11 @@ def find_candidate_pairs(features: list[Features]) -> set[tuple[int, int]]:
 
     by_title: dict[str, list[int]] = defaultdict(list)
     by_stem: dict[str, list[int]] = defaultdict(list)
-    per_file: Counter[str] = Counter(f.stem_key for f in features)
     for f in features:
         if f.title_key:
             by_title[f.title_key].append(f.index)
         # Filenames only identify a recipe when the file holds just one.
-        if f.stem_key and per_file[f.stem_key] == 1:
+        if f.stem_key and recipes_per_file[f.file_path] == 1:
             by_stem[f.stem_key].append(f.index)
     for members in list(by_title.values()) + list(by_stem.values()):
         add_group(members)
@@ -675,7 +678,9 @@ def analyze(recipes: list[dict]) -> Analysis:
 
     reps = [features[i] for i in sorted(set(representative.values())) if features[i].comparable]
     pairs = []
-    for i, j in sorted(find_candidate_pairs(reps)):
+    # Count every parsed recipe, not just the representatives compared here.
+    recipes_per_file = Counter(f.file_path for f in features)
+    for i, j in sorted(find_candidate_pairs(reps, recipes_per_file)):
         pairs.append((i, j, classify_pair(features[i], features[j])))
 
     # Union richer and spelling-variant pairs, then merge a cluster only if one
