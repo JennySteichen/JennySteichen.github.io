@@ -19,8 +19,8 @@ explicitly pass --reset (see docs/recipe_app_aws_hosting_plan.md
 "Canonical Recipe Storage": once a recipe is in the database, it's
 canonical, so deleting it is never a routine/automatic thing).
 
-Re-run this (without --reset) whenever json_files/ has changed and you
-want the web app to pick up the update:
+Re-run this (without --reset) whenever the recipe JSON folder (paths.json_recipe_dir) has
+changed and you want the web app to pick up the update:
 
     python -m astras_recipe_app.import_recipes_to_db
 
@@ -68,7 +68,7 @@ def main():
     conn = webapp_db.init_db(db_path)
 
     if args.reset:
-        existing = conn.execute("SELECT COUNT(*) AS n FROM recipes").fetchone()["n"]
+        existing = webapp_db.count_recipes(conn)
         logger.warning(
             "--reset passed: permanently deleting %s existing recipe(s) from %s",
             existing,

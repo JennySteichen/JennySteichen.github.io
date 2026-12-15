@@ -45,6 +45,18 @@ def test_consolidated_recipe_fields_survive_import(tmp_path):
     conn.close()
 
 
+def test_count_recipes_counts_what_was_imported(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    assert webapp_db.count_recipes(conn) == 0
+
+    write_recipe(tmp_path / "recipes", recipe("oat-bake-1", "Oat Bake"))
+    write_recipe(tmp_path / "recipes", recipe("granola-1", "Granola"))
+    webapp_db.import_json_recipes(conn, tmp_path / "recipes")
+
+    assert webapp_db.count_recipes(conn) == 2
+    conn.close()
+
+
 def test_reset_then_import_replaces_old_recipes(tmp_path):
     conn = webapp_db.init_db(tmp_path / "app.db")
     write_recipe(tmp_path / "old", recipe("directions-1", "Directions"))

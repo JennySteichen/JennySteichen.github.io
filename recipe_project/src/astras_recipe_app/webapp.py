@@ -30,7 +30,6 @@ current Python interpreter to run the module it just installed)
 Then open http://127.0.0.1:8000/
 """
 
-import sqlite3
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -65,7 +64,7 @@ def get_db(request: Request):
 
 
 # FastAPI's recommended form for dependencies (avoids a function call in a default argument).
-DbConn = Annotated[sqlite3.Connection, Depends(get_db)]
+DbConn = Annotated[webapp_db.Connection, Depends(get_db)]
 
 
 @router.get("/")

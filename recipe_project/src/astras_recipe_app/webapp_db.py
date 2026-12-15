@@ -27,6 +27,9 @@ from astras_recipe_app.recipe_ingest import compute_content_hash
 
 logger = logging.getLogger(__name__)
 
+# The connection type callers use, so they need not import sqlite3 themselves.
+Connection = sqlite3.Connection
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (
     id TEXT PRIMARY KEY,
@@ -185,6 +188,11 @@ def reset_db(conn):
     """
     conn.execute("DELETE FROM recipes")
     conn.commit()
+
+
+def count_recipes(conn):
+    """How many recipes are in the database."""
+    return conn.execute("SELECT COUNT(*) AS n FROM recipes").fetchone()["n"]
 
 
 def list_recipes(conn):
