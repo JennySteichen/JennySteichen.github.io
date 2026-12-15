@@ -5,7 +5,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from generate_meal_plan import main
+from astras_recipe_app.generate_meal_plan import main
 
 
 class FixedDate(date):
@@ -63,8 +63,10 @@ def create_inputs(tmp_path, *, servings=8):
 
 def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
     manifest_path, config_path, _ = create_inputs(tmp_path)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
-    monkeypatch.setattr("generate_meal_plan.date", FixedDate)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
+    monkeypatch.setattr("astras_recipe_app.generate_meal_plan.date", FixedDate)
     output = tmp_path / "4-day-meal-plan.odt"
 
     result = main(
@@ -91,7 +93,9 @@ def test_cli_exports_selected_manifest_to_odt(tmp_path, monkeypatch):
 
 def test_cli_requires_explicit_override_for_missing_recipe_yield(tmp_path, monkeypatch):
     manifest_path, config_path, recipe_dir = create_inputs(tmp_path, servings=None)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
     (recipe_dir / "oat-bake.json").write_text(
         json.dumps(
             {
@@ -113,7 +117,9 @@ def test_cli_requires_explicit_override_for_missing_recipe_yield(tmp_path, monke
 
 def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
     manifest_path, config_path, recipe_dir = create_inputs(tmp_path, servings=None)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
     recipe_path = recipe_dir / "oat-bake.json"
     recipe_data = json.loads(recipe_path.read_text(encoding="utf-8"))
     recipe_data["servings"] = None
@@ -145,7 +151,9 @@ def test_cli_uses_explicit_yield_override(tmp_path, monkeypatch):
 
 def test_cli_leaves_out_a_recipe_you_already_have(tmp_path, monkeypatch):
     manifest_path, config_path, _ = create_inputs(tmp_path)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
     manifest_data = json.loads(manifest_path.read_text(encoding="utf-8"))
     manifest_data["menu"] = {
         "Breakfast": ["Oat Bake (already have)", "1 cup almond milk per serving"]
@@ -171,7 +179,9 @@ def test_cli_leaves_out_a_recipe_you_already_have(tmp_path, monkeypatch):
 
 def test_cli_does_not_overwrite_existing_output(tmp_path, monkeypatch):
     manifest_path, config_path, _ = create_inputs(tmp_path)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
     output = tmp_path / "existing.odt"
     output.write_text("keep this file", encoding="utf-8")
 
@@ -195,9 +205,11 @@ def run_single(tmp_path, monkeypatch, *args, servings=8):
     """Run --recipe Oat Bake; the default output goes under tmp_path."""
     tmp_path.mkdir(exist_ok=True)
     _, config_path, _ = create_inputs(tmp_path, servings=servings)
-    monkeypatch.setattr("generate_meal_plan.configure_logging", lambda _level: None)
-    monkeypatch.setattr("generate_meal_plan.date", FixedDate)
-    monkeypatch.setattr("generate_meal_plan.PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(
+        "astras_recipe_app.generate_meal_plan.configure_logging", lambda _level: None
+    )
+    monkeypatch.setattr("astras_recipe_app.generate_meal_plan.date", FixedDate)
+    monkeypatch.setattr("astras_recipe_app.generate_meal_plan.PROJECT_ROOT", tmp_path)
     return main(["--recipe", "oat bake", "--config", str(config_path), *args])
 
 

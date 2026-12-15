@@ -16,3 +16,4 @@ data/
 config/config.yaml
 docs/tmp/
 CLAUDE.local.md
+*.egg-info/

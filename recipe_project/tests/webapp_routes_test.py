@@ -4,8 +4,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-import webapp
-import webapp_db
+from astras_recipe_app import webapp, webapp_db
 
 
 def test_recipe_list_detail_and_unknown_recipe_routes(

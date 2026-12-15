@@ -2,7 +2,7 @@ import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_LOG_FILE = PROJECT_ROOT / "data" / "logs" / "recipe_project.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 3

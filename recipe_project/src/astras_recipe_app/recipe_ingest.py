@@ -17,27 +17,27 @@ from odf.opendocument import load as load_odt
 from PIL import Image
 from slugify import slugify
 
-from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import (
+from astras_recipe_app.calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
+from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
     load_config,
     require_contributor,
     require_dir,
     require_path,
 )
-from dietary_rules import infer_dietary_tags
-from formatting_utils import normalize_meal_type
-from ingredient_parsing import (
+from astras_recipe_app.dietary_rules import infer_dietary_tags
+from astras_recipe_app.formatting_utils import normalize_meal_type
+from astras_recipe_app.ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
     parse_ingredient_heading,
     parse_ingredient_line,
     split_ingredient_line,
 )
-from logging_utils import configure_logging
-from read_file_utils import convert_doc_to_text, read_text_file_safely
-from schema_validator import validate_recipe
-from stated_nutrition import (
+from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.read_file_utils import convert_doc_to_text, read_text_file_safely
+from astras_recipe_app.schema_validator import validate_recipe
+from astras_recipe_app.stated_nutrition import (
     is_continuation_line,
     is_nutrition_heading,
     is_nutrition_line,

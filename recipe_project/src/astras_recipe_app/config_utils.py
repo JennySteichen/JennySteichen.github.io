@@ -26,7 +26,7 @@ from pathlib import Path
 
 import yaml
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
+PROJECT_ROOT = Path(__file__).resolve().parents[2]  # src/astras_recipe_app/ -> src/ -> project
 DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
 CONFIG_DIR = PROJECT_ROOT / "config"
 DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.yaml"

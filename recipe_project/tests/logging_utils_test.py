@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging
 
 
 def test_configure_logging_writes_once_to_console_and_file(

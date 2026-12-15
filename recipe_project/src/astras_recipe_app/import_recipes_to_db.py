@@ -22,21 +22,21 @@ canonical, so deleting it is never a routine/automatic thing).
 Re-run this (without --reset) whenever json_files/ has changed and you
 want the web app to pick up the update:
 
-    python import_recipes_to_db.py
+    python -m astras_recipe_app.import_recipes_to_db
 
 To wipe the database during testing, pass --reset explicitly:
 
-    python import_recipes_to_db.py --reset
+    python -m astras_recipe_app.import_recipes_to_db --reset
 """
 
 import argparse
 import logging
 from pathlib import Path
 
-import webapp_db
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
-from formatting_utils import hidden_sections
-from logging_utils import configure_logging
+from astras_recipe_app import webapp_db
+from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+from astras_recipe_app.formatting_utils import hidden_sections
+from astras_recipe_app.logging_utils import configure_logging
 
 CONFIG_PATH = DEFAULT_CONFIG_PATH
 logger = logging.getLogger(__name__)

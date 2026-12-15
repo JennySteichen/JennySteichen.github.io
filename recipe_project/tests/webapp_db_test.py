@@ -6,7 +6,7 @@ Run from recipe_project/:  python -m pytest
 
 import json
 
-import webapp_db
+from astras_recipe_app import webapp_db
 
 
 def write_recipe(folder, recipe):

@@ -35,14 +35,12 @@ jobs:
         with:
           python-version: "3.14"
           cache: pip
-          cache-dependency-path: |
-            recipe_project/requirements-dev.txt
-            recipe_project/code/requirements.txt
+          cache-dependency-path: recipe_project/pyproject.toml
 
       - name: Install the project tools
         run: |
           python -m venv .venv
-          .venv/bin/python -m pip install -r requirements-dev.txt
+          .venv/bin/python -m pip install -e ".[dev]"
 
       - name: Tests and coverage
         run: .venv/bin/python -m pytest

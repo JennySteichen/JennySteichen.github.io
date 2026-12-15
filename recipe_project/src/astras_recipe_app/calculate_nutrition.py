@@ -31,7 +31,7 @@ from pathlib import Path
 
 import yaml
 
-from config_utils import CONFIG_DIR
+from astras_recipe_app.config_utils import CONFIG_DIR
 
 # -------------------------
 # FDC nutrient IDs we care about, mapped to this project's schema field

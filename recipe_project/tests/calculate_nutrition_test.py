@@ -7,8 +7,8 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-import calculate_nutrition
-from calculate_nutrition import (
+from astras_recipe_app import calculate_nutrition
+from astras_recipe_app.calculate_nutrition import (
     ADDENDUM_PREFIX,
     INDEX_VERSION,
     _portions,
@@ -26,7 +26,7 @@ from calculate_nutrition import (
     match_name,
     portion_unit,
 )
-from schema_validator import validate_recipe
+from astras_recipe_app.schema_validator import validate_recipe
 
 ALL_FIELDS = {
     "calories_kcal": 0,

@@ -18,8 +18,8 @@ Implements docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md:
 Source files are never modified. This module does not touch the app or its
 database.
 
-Run from recipe_project/code:
-    python recipe_dedup.py --report_dir <dir> [--consolidated_dir <new empty dir>]
+Run from recipe_project/:
+    python -m astras_recipe_app.recipe_dedup --report_dir <dir> [--consolidated_dir <new empty dir>]
 """
 
 from __future__ import annotations
@@ -39,13 +39,13 @@ from pathlib import Path
 
 from spellchecker import SpellChecker
 
-import recipe_ingest
-from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
-from formatting_utils import SectionRules
-from logging_utils import configure_logging
-from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
-from schema_validator import validate_recipe
+from astras_recipe_app import recipe_ingest
+from astras_recipe_app.calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
+from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+from astras_recipe_app.formatting_utils import SectionRules
+from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id, is_source_candidate
+from astras_recipe_app.schema_validator import validate_recipe
 
 logger = logging.getLogger(__name__)
 

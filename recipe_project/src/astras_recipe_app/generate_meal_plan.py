@@ -7,11 +7,16 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from config_utils import DEFAULT_CONFIG_PATH, ConfigError, load_config, require_dir
-from formatting_utils import hidden_sections
-from grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
-from logging_utils import configure_logging
-from meal_plan import (
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    load_config,
+    require_dir,
+)
+from astras_recipe_app.formatting_utils import hidden_sections
+from astras_recipe_app.grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
+from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.meal_plan import (
     MealPlanError,
     MenuManifest,
     aggregate_groceries,
@@ -21,11 +26,10 @@ from meal_plan import (
     scale_recipe,
     validate_manifest,
 )
-from render_meal_plan_odt import render_meal_plan_odt
+from astras_recipe_app.render_meal_plan_odt import render_meal_plan_odt
 
 logger = logging.getLogger(__name__)
-CODE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = CODE_DIR.parent
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def main(argv: list[str] | None = None) -> int:

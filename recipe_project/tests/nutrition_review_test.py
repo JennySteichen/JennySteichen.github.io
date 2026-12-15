@@ -7,9 +7,14 @@ Run from recipe_project/:  python -m pytest
 
 import json
 
-import nutrition_review
-from calculate_nutrition import _tokenize
-from nutrition_review import load_recipes, reparse_ingredients, report_markdown, review
+from astras_recipe_app import nutrition_review
+from astras_recipe_app.calculate_nutrition import _tokenize
+from astras_recipe_app.nutrition_review import (
+    load_recipes,
+    reparse_ingredients,
+    report_markdown,
+    review,
+)
 
 
 def food(fdc_id, description, calories, portions):

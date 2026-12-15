@@ -16,12 +16,12 @@ Adding recipes and running the web app are deliberately two separate
 steps. This file only ever *reads* from data/webapp.db -- it never
 imports or rewrites it. Populate/refresh the database with:
 
-    python import_recipes_to_db.py
+    python -m astras_recipe_app.import_recipes_to_db
 
 Then run the app (its database persists between runs; it is not rebuilt
 on every server start):
 
-    python -m uvicorn webapp:app --reload --host 127.0.0.1
+    python -m uvicorn astras_recipe_app.webapp:app --reload --host 127.0.0.1
 
 (the plain `uvicorn` command may not be on PATH depending on how it was
 installed -- `python -m uvicorn` always works since it just asks the
@@ -40,10 +40,10 @@ from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-import webapp_db
-from config_utils import DEFAULT_CONFIG_PATH, load_config
-from logging_utils import configure_logging
-from render_recipe_html import build_instruction_blocks, format_quantity
+from astras_recipe_app import webapp_db
+from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config
+from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
 
 CONFIG_PATH = DEFAULT_CONFIG_PATH
 TEMPLATE_DIR = Path(__file__).resolve().parent

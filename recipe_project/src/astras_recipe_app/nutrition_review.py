@@ -2,7 +2,8 @@
 Nutrition review report: what keeps recipes from having nutrition, across
 the whole collection, so name matches can be reviewed and approved.
 
-    python nutrition_review.py [--config config.yaml] [--json_recipe_dir DIR] [--output FILE]
+    python -m astras_recipe_app.nutrition_review [--config config.yaml] [--json_recipe_dir DIR]
+        [--output FILE]
 
 Writes `data/nutrition_review.md` (gitignored) by default:
 - how many recipes have stated, calculated or unavailable nutrition;
@@ -23,7 +24,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from calculate_nutrition import (
+from astras_recipe_app.calculate_nutrition import (
     _tokenize,
     alias_problems,
     calculate_recipe_nutrition,
@@ -31,19 +32,19 @@ from calculate_nutrition import (
     load_or_build_index,
     match_name,
 )
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
-from ingredient_parsing import (
+from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+from astras_recipe_app.ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
     parse_ingredient_heading,
     parse_ingredient_line,
     split_ingredient_line,
 )
-from logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent / "data" / "nutrition_review.md"
+DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "data" / "nutrition_review.md"
 
 # Problems that a reviewed alias can fix, as opposed to amounts.
 MATCH_REASONS = {"no match", "no exact match", "ambiguous"}

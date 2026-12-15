@@ -13,8 +13,8 @@ from docx.oxml import OxmlElement
 from odf.opendocument import OpenDocumentText
 from odf.text import H, P
 
-import recipe_ingest
-from recipe_ingest import (
+from astras_recipe_app import recipe_ingest
+from astras_recipe_app.recipe_ingest import (
     clean_lines,
     clean_title,
     detect_section_headers,
@@ -27,7 +27,7 @@ from recipe_ingest import (
     read_odt,
     split_into_recipes,
 )
-from schema_validator import validate_recipe
+from astras_recipe_app.schema_validator import validate_recipe
 
 FIXTURE_DIR = Path(__file__).resolve().parents[1] / "input_files" / "FormatTests"
 

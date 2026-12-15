@@ -7,7 +7,7 @@ recipes, and browsing the resulting collection.
 
 - Read recipe formats enabled in `config/config.yaml`.
 - Parse one or more recipes per source file, normalize ingredients, infer
-  dietary tags, and validate recipe JSON against `code/recipe_schema.json`.
+  dietary tags, and validate recipe JSON against `src/astras_recipe_app/recipe_schema.json`.
 - Show nutrition only when it is stated in the recipe or can be calculated
   from the local USDA FoodData Central index for every counted ingredient;
   otherwise the recipe says nutrition information is not available.
@@ -18,8 +18,8 @@ recipes, and browsing the resulting collection.
 - Export a menu, or a single recipe, to ODT: scaled recipes and a two-column
   grocery list sorted by store section.
 
-See [Project_Plan.md](../docs/Project_Plan.md) for the roadmap and
-[Plan_Log.md](../docs/Plan_Log.md) for implementation status and known
+See [Project_Plan.md](docs/Project_Plan.md) for the roadmap and
+[Plan_Log.md](docs/Plan_Log.md) for implementation status and known
 limitations.
 
 ## Not included yet
@@ -37,8 +37,8 @@ limitations.
 Run from `recipe_project/`:
 
 - Create the environment: `python -m venv .venv`
-- Install runtime and development tools:
-  `.venv\Scripts\python -m pip install -r requirements-dev.txt`
+- Install the project and its development tools:
+  `.venv\Scripts\python -m pip install -e ".[dev]"`
 - Copy `config/config.example.yaml` to `config/config.yaml`.
 - Copy `.env.example` to `.env`, then set `RECIPE_DIR` and `JSON_RECIPE_DIR`
   to local directories. Set `LIBREOFFICE_PATH` and `TESSERACT_PATH` if those
@@ -63,14 +63,14 @@ with an error. A recipe that is already ingested and unchanged keeps its old con
 
 ## Duplicates and rebuilding
 
-From `recipe_project/code/`:
+From `recipe_project/`:
 
 ```powershell
-..\.venv\Scripts\python.exe recipe_dedup.py --report_dir <dir> --consolidated_dir <new empty dir>
+.venv\Scripts\python -m astras_recipe_app.recipe_dedup --report_dir <dir> --consolidated_dir <new empty dir>
 ```
 
 Identical copies, richer copies and spelling variants are merged automatically
-([the policy](../docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)). Everything
+([the policy](docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)). Everything
 else is kept apart and listed in `review_list.md`. There is no override: to
 change a result, edit the source files and run again.
 
@@ -87,7 +87,7 @@ recipe. Run it from `recipe_project/` with `config/config.yaml` configured.
 ### One recipe
 
 ```powershell
-.venv\Scripts\python code\generate_meal_plan.py --recipe "Black Soybean Fudge Brownies" --servings 24
+.venv\Scripts\python -m astras_recipe_app.generate_meal_plan --recipe "Black Soybean Fudge Brownies" --servings 24
 ```
 
 The document is the scaled recipe, then its grocery list on a new page. There
@@ -154,7 +154,7 @@ menu that has them is refused with a message. Write extra groceries as menu
 lines, and set store sections in `config/grocery_sections.yaml`.
 
 ```powershell
-.venv\Scripts\python code\generate_meal_plan.py --manifest path\to\menu.json
+.venv\Scripts\python -m astras_recipe_app.generate_meal_plan --manifest path\to\menu.json
 ```
 
 The document has three parts: the menu on page one, the scaled recipes from
@@ -217,8 +217,8 @@ include local file paths, so keep them local and do not commit them.
 ## Tests and checks
 
 Run from `recipe_project/`. Standards:
-[docs/CODE_STANDARDS.md](../docs/CODE_STANDARDS.md). How to work on the project:
-[CONTRIBUTING.md](../docs/CONTRIBUTING.md).
+[docs/CODE_STANDARDS.md](docs/CODE_STANDARDS.md). How to work on the project:
+[CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ```powershell
 .venv\Scripts\python -m pytest
@@ -229,10 +229,10 @@ Run from `recipe_project/`. Standards:
 
 ## Run locally
 
-From `recipe_project/code/`, with the project environment and local config set:
+From `recipe_project/`, with the project environment and local config set:
 
 ```powershell
-..\.venv\Scripts\python.exe -m uvicorn webapp:app --reload --host 127.0.0.1
+.venv\Scripts\python -m uvicorn astras_recipe_app.webapp:app --reload --host 127.0.0.1
 ```
 
 Open `http://127.0.0.1:8000/`. The web app is read-only and unauthenticated;

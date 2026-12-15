@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-import recipe_dedup
-from formatting_utils import SectionRules
-from recipe_dedup import (
+from astras_recipe_app import recipe_dedup
+from astras_recipe_app.formatting_utils import SectionRules
+from astras_recipe_app.recipe_dedup import (
     ADAPTATION,
     AMBIGUOUS,
     DIFFERENT,
@@ -29,8 +29,8 @@ from recipe_dedup import (
     run,
     write_consolidated,
 )
-from recipe_ingest import parse_recipe_block
-from schema_validator import validate_recipe
+from astras_recipe_app.recipe_ingest import parse_recipe_block
+from astras_recipe_app.schema_validator import validate_recipe
 
 OATS = ["1/2 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"]
 OATS_STEPS = [

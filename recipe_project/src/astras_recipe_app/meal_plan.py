@@ -9,14 +9,14 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from grocery_sections import (
+from astras_recipe_app.grocery_sections import (
     GroceryName,
     GrocerySections,
     grocery_name,
     load_grocery_sections,
     sort_key,
 )
-from ingredient_parsing import parse_ingredient_line
+from astras_recipe_app.ingredient_parsing import parse_ingredient_line
 
 # ScaledRecipe.yield_source for a recipe printed unscaled because it gives no servings.
 AS_WRITTEN = "as written"

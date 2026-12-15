@@ -23,7 +23,7 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recipe_ingest import compute_content_hash
+from astras_recipe_app.recipe_ingest import compute_content_hash
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from config_utils import (
+from astras_recipe_app.config_utils import (
     ConfigError,
     load_config,
     load_env_file,

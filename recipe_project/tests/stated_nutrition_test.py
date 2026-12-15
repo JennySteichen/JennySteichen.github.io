@@ -7,7 +7,7 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-from stated_nutrition import (
+from astras_recipe_app.stated_nutrition import (
     find_amounts,
     is_continuation_line,
     is_nutrition_heading,
