@@ -345,10 +345,16 @@ def test_the_addendum_file_is_well_formed():
         assert food["source"]
 
 
+def test_building_the_index_without_the_usda_folder_is_a_clear_error(tmp_path):
+    with pytest.raises(ValueError, match="nutritional_db_dir"):
+        load_or_build_index(None, tmp_path / "no_cache.json")
+
+
 def test_sea_salt_comes_from_the_addendum():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods)
     match = find_food("sea salt", index)
+    assert match.food is not None
     assert match.food["fdc_id"] == "addendum:sea-salt"
     recipe = recipe_with([ingredient("1 tsp sea salt", "sea salt", 1, "tsp")])
     nutrition = calculate_recipe_nutrition(recipe, index)
@@ -359,9 +365,9 @@ def test_sea_salt_comes_from_the_addendum():
 def test_nutritional_yeast_is_the_bragg_label():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods)
-    assert (
-        find_food("nutritional yeast", index).food["fdc_id"] == "addendum:nutritional-yeast-bragg"
-    )
+    yeast = find_food("nutritional yeast", index).food
+    assert yeast is not None
+    assert yeast["fdc_id"] == "addendum:nutritional-yeast-bragg"
     recipe = recipe_with([ingredient("2 tbsp nutritional yeast", "nutritional yeast", 2, "tbsp")])
     amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
     # The label's 2 Tbsp (10 g) serving.
@@ -385,8 +391,10 @@ def test_plain_hemp_milk_is_tempt_original_unless_unsweetened():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods, aliases=load_aliases())
     plain = find_food("hemp milk", index)
+    assert plain.food is not None
     assert (plain.food["fdc_id"], plain.reason) == ("addendum:hemp-milk-original-tempt", "alias")
     unsweetened = find_food("unsweetened hemp milk", index)
+    assert unsweetened.food is not None
     assert unsweetened.food["fdc_id"] == "addendum:hemp-milk-unsweetened"
     recipe = recipe_with([ingredient("1 cup hemp milk", "hemp milk", 1, "cup")])
     amounts = calculate_recipe_nutrition(recipe, index)["amounts"]

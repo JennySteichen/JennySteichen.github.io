@@ -26,12 +26,18 @@ the cook decides ("salt to taste") are left out on purpose and listed in
 import csv
 import json
 import re
+from collections.abc import Container
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 import yaml
 
 from astras_recipe_app.config_utils import CONFIG_DIR
+
+# One food in the index, and the whole index, as the JSON cache stores them.
+Food = dict[str, Any]
+NutritionIndex = dict[str, Any]
 
 # -------------------------
 # FDC nutrient IDs we care about, mapped to this project's schema field
@@ -62,7 +68,7 @@ CALCULATED_FIELDS = (*FDC_NUTRIENT_IDS.values(), "net_carbs_g")
 #   carbohydrate, so it must be 0 too (oils, most meats, eggs).
 
 
-def _per_100g(food_entry, field):
+def _per_100g(food_entry: Food, field: str) -> float | None:
     """The food's amount of `field` per 100 g, or None when it isn't known."""
     value = food_entry["per_100g"].get(field)
     if value is not None:
@@ -170,7 +176,7 @@ _PORTION_UNIT_NAMES = {
 }
 
 
-def portion_unit(text):
+def portion_unit(text: str | None) -> tuple[str | None, bool]:
     """
     This project's unit for an FDC portion name or modifier, or None:
     "cup, chopped" -> "cup", "medium (2-1/2\" dia)" -> "medium", "cloves" ->
@@ -219,7 +225,7 @@ STOPWORDS = {"and", "with", "of", "the", "a", "in", "or"}
 _IRREGULAR_PLURALS = {"leaves": "leaf", "leave": "leaf", "halves": "half", "loaves": "loaf"}
 
 
-def _tokenize(text):
+def _tokenize(text: str) -> set[str]:
     """
     Lowercase word tokens with a light, deliberately crude singularization
     (strip one trailing 's' on words > 3 letters) so "raisins" and "raisin"
@@ -245,7 +251,7 @@ def _tokenize(text):
 # -------------------------
 
 
-def _wanted_fdc_ids(fdc_dir):
+def _wanted_fdc_ids(fdc_dir: Path) -> dict[str, str]:
     """fdc_id -> data_type for SR Legacy + Foundation foods (generic,
     unbranded reference data -- not Branded Food products)."""
     wanted = {}
@@ -261,7 +267,7 @@ def _wanted_fdc_ids(fdc_dir):
     return wanted
 
 
-def _descriptions(fdc_dir, wanted_ids):
+def _descriptions(fdc_dir: Path, wanted_ids: Container[str]) -> dict[str, tuple[str, int | None]]:
     """fdc_id -> (description, category_id), streamed from the large food.csv."""
     descriptions = {}
     with open(fdc_dir / "food.csv", encoding="utf-8", newline="") as f:
@@ -275,7 +281,7 @@ def _descriptions(fdc_dir, wanted_ids):
     return descriptions
 
 
-def _portions(fdc_dir, wanted_ids):
+def _portions(fdc_dir: Path, wanted_ids: Container[str]) -> dict[str, dict[str, float]]:
     """
     fdc_id -> {unit: grams per unit}, from the per-food portion weights FDC
     recorded ("1 cup, chopped" = 160 g of onion, "1 clove" = 3 g of garlic).
@@ -323,7 +329,7 @@ def _portions(fdc_dir, wanted_ids):
     return portions
 
 
-def _nutrients_per_100g(fdc_dir, wanted_ids):
+def _nutrients_per_100g(fdc_dir: Path, wanted_ids: Container[str]) -> dict[str, dict[str, float]]:
     """fdc_id -> {schema_field_name: amount_per_100g}, streamed from the
     very large food_nutrient.csv (millions of rows across all FDC foods)."""
     nutrients = {}
@@ -348,7 +354,7 @@ def _nutrients_per_100g(fdc_dir, wanted_ids):
     return nutrients
 
 
-def build_nutrition_index(fdc_dir):
+def build_nutrition_index(fdc_dir: str | Path) -> NutritionIndex:
     """
     Build the in-memory nutrition index from the raw FDC CSV export.
     Slow (streams a couple GB of CSV) -- callers should use
@@ -382,19 +388,20 @@ def build_nutrition_index(fdc_dir):
 
 
 def load_or_build_index(
-    fdc_dir,
-    cache_path,
-    force_rebuild=False,
-    alias_path=DEFAULT_ALIAS_PATH,
-    addendum_path=DEFAULT_ADDENDUM_PATH,
-):
+    fdc_dir: str | Path | None,
+    cache_path: str | Path,
+    force_rebuild: bool = False,
+    alias_path: str | Path = DEFAULT_ALIAS_PATH,
+    addendum_path: str | Path = DEFAULT_ADDENDUM_PATH,
+) -> NutritionIndex:
     """Load the nutrition index from its cache, or build and cache it.
 
     The cache is rebuilt when `force_rebuild` is set, the file is missing, or it was
     written by an older INDEX_VERSION.
 
     Args:
-        fdc_dir: Folder with the USDA FoodData Central CSV files.
+        fdc_dir: Folder with the USDA FoodData Central CSV files; may be None while a usable
+            cache exists.
         cache_path: Where the built index is stored as JSON.
         force_rebuild: Ignore any existing cache.
         alias_path: Reviewed ingredient-to-food matches (YAML).
@@ -402,6 +409,9 @@ def load_or_build_index(
 
     Returns:
         The index: the foods, their nutrients and portions, and the aliases.
+
+    Raises:
+        ValueError: The cache has to be built but `fdc_dir` is None.
     """
     cache_path = Path(cache_path)
 
@@ -412,6 +422,10 @@ def load_or_build_index(
         if index.get("version") != INDEX_VERSION:
             index = None  # built by older code (fewer nutrients or portions): rebuild
     if index is None:
+        if fdc_dir is None:
+            raise ValueError(
+                "No usable nutrition cache and no USDA folder: set paths.nutritional_db_dir"
+            )
         index = build_nutrition_index(fdc_dir)
         cache_path.parent.mkdir(parents=True, exist_ok=True)
         with open(cache_path, "w", encoding="utf-8") as f:
@@ -465,12 +479,12 @@ AMBIGUITY_TOLERANCE = 0.10
 class FoodMatch:
     """How an ingredient name matched the index (see find_food)."""
 
-    food: dict | None
+    food: Food | None
     reason: str  # "alias", "exact", "ambiguous", "no exact match", "no match"
-    candidates: list = field(default_factory=list)  # closest foods, best first
+    candidates: list[Food] = field(default_factory=list)  # closest foods, best first
 
 
-def load_addendum(path=DEFAULT_ADDENDUM_PATH):
+def load_addendum(path: str | Path = DEFAULT_ADDENDUM_PATH) -> list[Food]:
     """
     The addendum foods as index entries. Every entry needs a description, a
     value for each USDA nutrient (FDC_NUTRIENT_IDS) -- null when the source
@@ -515,7 +529,7 @@ def load_addendum(path=DEFAULT_ADDENDUM_PATH):
     return foods
 
 
-def load_aliases(path=DEFAULT_ALIAS_PATH):
+def load_aliases(path: str | Path = DEFAULT_ALIAS_PATH) -> dict[frozenset[str], dict[str, Any]]:
     """
     The reviewed name -> USDA food table: {token set of the name: entry}.
     Each entry pins one fdc_id; its description is kept alongside so a
@@ -530,7 +544,9 @@ def load_aliases(path=DEFAULT_ALIAS_PATH):
     return {frozenset(_tokenize(name)): {"name": name, **entry} for name, entry in raw.items()}
 
 
-def alias_problems(aliases, index):
+def alias_problems(
+    aliases: dict[frozenset[str], dict[str, Any]], index: NutritionIndex
+) -> list[str]:
     """Alias entries whose fdc_id isn't in the index or names a different food."""
     by_id = {food["fdc_id"]: food for food in index["foods"]}
     problems = []
@@ -546,15 +562,15 @@ def alias_problems(aliases, index):
     return problems
 
 
-def _extra_words(food, query_tokens):
+def _extra_words(food: Food, query_tokens: set[str]) -> set[str]:
     return food["_tokens"] - query_tokens - NEUTRAL_WORDS
 
 
-def _missing_core(food):
+def _missing_core(food: Food) -> int:
     return sum(food["per_100g"].get(name) is None for name in AMBIGUITY_FIELDS)
 
 
-def _tie_break(food):
+def _tie_break(food: Food) -> tuple[int, bool, int, str]:
     """Plainest first: a food with all core nutrients, a plain-ingredient
     category, then the fewest words."""
     return (
@@ -565,7 +581,7 @@ def _tie_break(food):
     )
 
 
-def _differ(foods):
+def _differ(foods: list[Food]) -> bool:
     """True if the foods disagree on calories or a macronutrient per 100 g
     (comparing the values they record; a missing value is not a disagreement)."""
     for name, floor in AMBIGUITY_FIELDS.items():
@@ -577,7 +593,7 @@ def _differ(foods):
     return False
 
 
-def find_food(normalized_name, index):
+def find_food(normalized_name: str | None, index: NutritionIndex) -> FoodMatch:
     """
     The USDA food for an ingredient name, or why there isn't one. Never the
     closest-sounding food: an ingredient that doesn't match exactly is left
@@ -616,7 +632,7 @@ def find_food(normalized_name, index):
     return FoodMatch(min(exact, key=_tie_break), "exact", candidates[:5])
 
 
-def match_food(normalized_name, index):
+def match_food(normalized_name: str | None, index: NutritionIndex) -> tuple[Food | None, int]:
     """(food or None, number of candidates considered) -- see find_food()."""
     match = find_food(normalized_name, index)
     return match.food, len(match.candidates)
@@ -645,19 +661,19 @@ _PLAIN_WATER_WORDS = {
 }
 
 
-def is_plain_water(name):
+def is_plain_water(name: str | None) -> bool:
     """'water', 'warm water', 'water (approximately)' -- not 'coconut water'."""
     tokens = _tokenize(name or "")
     return "water" in tokens and tokens <= _PLAIN_WATER_WORDS
 
 
-def _default_count_size(food_entry):
+def _default_count_size(food_entry: Food) -> str:
     first_word = re.match(r"[a-z]+", food_entry["description"].lower())
     key = first_word.group(0) if first_word else ""
     return DEFAULT_COUNT_SIZE_BY_FOOD.get(key, DEFAULT_COUNT_SIZE)
 
 
-def convert_to_grams(quantity, unit, food_entry):
+def convert_to_grams(quantity: float | None, unit: str | None, food_entry: Food) -> float | None:
     """
     Grams of the matched food for a parsed quantity/unit, or None when it
     can't be converted reliably:
@@ -694,11 +710,17 @@ def convert_to_grams(quantity, unit, food_entry):
     return None
 
 
-def _round_or_none(value):
+def _round_or_none(value: float | None) -> float | None:
     return None if value is None else round(value, 2)
 
 
-def _record(status, servings, amounts, excluded, unmatched):
+def _record(
+    status: str,
+    servings: float | None,
+    amounts: dict[str, float | None] | None,
+    excluded: list[str],
+    unmatched: list[str],
+) -> dict[str, Any]:
     basis = None if status == "unavailable" else "serving" if servings else "recipe"
     return {
         "status": status,
@@ -718,13 +740,13 @@ class IngredientCheck:
     """What one ingredient contributes, or why it can't (see check_ingredient)."""
 
     status: str  # "not counted", "excluded", "zero", "ok", "unknown"
-    food: dict | None = None
+    food: Food | None = None
     grams: float | None = None
     reason: str | None = None  # for "unknown": why, in words for the review report
     match: FoodMatch | None = None
 
 
-def match_name(ingredient):
+def match_name(ingredient: dict) -> str:
     """The name to look up: the normalized name plus any IDENTITY_WORDS the
     parser moved out of it ("1 tsp dried basil" -> "dried basil")."""
     name = ingredient.get("normalized_name") or ingredient.get("name") or ""
@@ -734,7 +756,7 @@ def match_name(ingredient):
     return " ".join([*extra, name]) if extra else name
 
 
-def check_ingredient(ingredient, index):
+def check_ingredient(ingredient: dict, index: NutritionIndex) -> IngredientCheck:
     """
     How one ingredient counts toward a recipe's nutrition: not at all (a list
     heading), left out on purpose (to taste), known to add nothing (water, or
@@ -768,7 +790,7 @@ def check_ingredient(ingredient, index):
     return IngredientCheck("ok", food=match.food, grams=grams, match=match)
 
 
-def calculate_recipe_nutrition(recipe, index):
+def calculate_recipe_nutrition(recipe: dict, index: NutritionIndex) -> dict[str, Any]:
     """
     The recipe's calculated nutrition record (see the module docstring):
     status "calculated" with amounts per serving -- or per whole recipe when
