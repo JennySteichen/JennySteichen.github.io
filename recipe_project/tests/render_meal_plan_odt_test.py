@@ -101,10 +101,10 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
     assert "7-day menu · 10 servings · Printed: December 11, 2026" in visible_text
     assert "3 1/3 cups raspberries" in visible_text
     assert "10 cups almond milk" in visible_text
-    assert "2 1/2 avocados" in visible_text
+    assert "3 avocados" in visible_text
     assert "Lentil Cheelas (already have)" in visible_text
     assert "Original: 8 servings | Planned: 10 servings | Scale factor: 1.25x" in visible_text
-    assert "rounded from 1 1/4 to 1" in visible_text
+    assert "1 1/4 apple" in visible_text
     assert "Batch Prep" not in visible_text
     assert "Daily Assembly" not in visible_text
     assert "1. Mix and bake." in visible_text
@@ -204,7 +204,7 @@ def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_grocerie
 
 def test_a_note_already_in_the_name_is_not_repeated():
     def text(name, notes):
-        return _ingredient_text(ScaledIngredient(name, name, 0.5, "cup", notes, None, None))
+        return _ingredient_text(ScaledIngredient(name, name, 0.5, "cup", notes, None))
 
     assert text("chopped pecans", "chopped") == "1/2 cup chopped pecans"
     assert text("tempeh, sliced thick", "sliced, thick") == "1/2 cup tempeh, sliced thick"

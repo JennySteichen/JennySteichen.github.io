@@ -8,6 +8,7 @@ from meal_plan import (
     format_quantity,
     load_manifest,
     load_recipes_by_title,
+    recipe_as_written,
     scale_recipe,
     validate_manifest,
 )
@@ -97,7 +98,7 @@ def test_load_manifest_reports_invalid_json(tmp_path):
         load_manifest(path)
 
 
-def test_scale_recipe_calculates_factor_rounds_countable_items_and_preserves_input():
+def test_scale_recipe_calculates_factor_keeps_fractions_and_preserves_input():
     source = recipe()
 
     scaled = scale_recipe(source, 10)
@@ -106,11 +107,48 @@ def test_scale_recipe_calculates_factor_rounds_countable_items_and_preserves_inp
     assert scaled.target_servings == 10
     assert scaled.scale_factor == 1.25
     assert scaled.ingredients[0].quantity == 5
-    assert scaled.ingredients[1].quantity == 1
-    assert scaled.ingredients[1].adjustment == "rounded from 1 1/4 to 1"
+    assert scaled.ingredients[1].quantity == 1.25
     assert scaled.ingredients[2].quantity == 1.875
     assert source["ingredients"][0]["quantity"] == 4
     assert source["ingredients"][1]["quantity"] == 1
+
+
+def test_fractions_of_a_count_are_not_rounded_in_a_recipe():
+    source = recipe(
+        ingredients=[ingredient("onion", 0.25), ingredient("lemon", 0.5), ingredient("egg", 1.5)]
+    )
+
+    quantities = [
+        [i.quantity for i in scaled.ingredients]
+        for scaled in (recipe_as_written(source), scale_recipe(source, 8))
+    ]
+
+    assert quantities == [[0.25, 0.5, 1.5], [0.25, 0.5, 1.5]]
+    assert [i.quantity for i in scale_recipe(source, 2).ingredients] == [0.0625, 0.125, 0.375]
+
+
+def test_the_grocery_list_rounds_a_total_count_up_but_not_a_measured_amount():
+    first = recipe_as_written(
+        recipe(ingredients=[ingredient("onion", 0.25), ingredient("milk", 0.25, "cup")])
+    )
+    second = recipe_as_written(
+        recipe(
+            recipe_id="oat-bake-2",
+            ingredients=[
+                ingredient("onions", 0.5),
+                ingredient("milk", 0.25, "cup"),
+                ingredient("tomato", 1.5, "can"),
+            ],
+        )
+    )
+
+    groceries = aggregate_groceries([first, second])
+
+    assert sorted((item.name, item.quantity, item.unit) for item in groceries) == [
+        ("milk", 0.5, "cup"),
+        ("onion", 1, None),
+        ("tomato", 2, "can"),
+    ]
 
 
 def test_scale_recipe_requires_a_valid_original_yield():
@@ -244,7 +282,7 @@ def test_grocery_list_scales_menu_lines_per_serving():
 
     # Per serving or per person: times 10 servings. No 'per serving': bought once.
     assert [(item.category, item.name, item.quantity, item.unit) for item in groceries] == [
-        ("Produce", "avocado", pytest.approx(2.5), None),
+        ("Produce", "avocado", 3, None),  # 2.5, rounded up
         ("Produce", "avocado", None, None),
         ("Produce", "lemons", 2, None),
         ("Produce", "raspberries", pytest.approx(10 / 3), "cup"),

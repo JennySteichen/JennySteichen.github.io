@@ -4,7 +4,7 @@ import json
 import math
 import re
 from dataclasses import dataclass, replace
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import Decimal
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -81,7 +81,6 @@ class ScaledIngredient:
     unit: str | None
     notes: str | None
     kind: str | None
-    adjustment: str | None
 
 
 @dataclass(frozen=True)
@@ -432,6 +431,11 @@ def load_recipes_by_title(
     return found, warnings
 
 
+def _is_countable(unit: str | None) -> bool:
+    """Whole items (2 onions, 1 can) are bought whole, so a total is rounded up."""
+    return unit is None or unit.casefold() in _DISCRETE_UNITS
+
+
 def format_quantity(value: float | Decimal) -> str:
     """Format a quantity as a readable fraction when it is close to one."""
     decimal_value = Decimal(str(value))
@@ -443,10 +447,6 @@ def format_quantity(value: float | Decimal) -> str:
     if remainder:
         return f"{reduced.numerator}/{reduced.denominator}"
     return str(whole)
-
-
-def _format_decimal(value: Decimal) -> str:
-    return format_quantity(value)
 
 
 def scale_recipe(
@@ -506,7 +506,7 @@ def scale_recipe(
             if kind != "heading":
                 scale_notes.append(f"{name}: amount unspecified; left as written")
             scaled_ingredients.append(
-                ScaledIngredient(name, normalized_name, None, unit, notes, kind, None)
+                ScaledIngredient(name, normalized_name, None, unit, notes, kind)
             )
             continue
         if isinstance(quantity, bool) or not isinstance(quantity, (int, float)):
@@ -514,25 +514,11 @@ def scale_recipe(
         if not math.isfinite(quantity):
             raise MealPlanError(f"{title} has a non-finite quantity for {name}")
 
+        # Counts keep their fractions here ("1/4 onion"); the grocery list rounds
+        # the total up, where whole items are bought.
         calculated = Decimal(str(quantity)) * factor
-        adjustment = None
-        if unit is None or unit.casefold() in _DISCRETE_UNITS:
-            practical = calculated.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
-            if practical != calculated:
-                adjustment = (
-                    f"rounded from {_format_decimal(calculated)} to {_format_decimal(practical)}"
-                )
-            calculated = practical
         scaled_ingredients.append(
-            ScaledIngredient(
-                name,
-                normalized_name,
-                float(calculated),
-                unit,
-                notes,
-                kind,
-                adjustment,
-            )
+            ScaledIngredient(name, normalized_name, float(calculated), unit, notes, kind)
         )
 
     return ScaledRecipe(
@@ -564,7 +550,8 @@ def aggregate_groceries(
     added up; a line without an amount ('avocado, sliced (optional)') is never
     added into one with an amount, but is listed next to it. Unit conversions
     are never guessed. Menu groceries marked per serving are multiplied by
-    target_servings.
+    target_servings. A total in whole items (onions, cans) is rounded up: 1/4 +
+    1/2 onion is 1 onion.
     """
     target_servings = _positive_integer(target_servings, "target_servings")
     sections = sections or load_grocery_sections()
@@ -622,4 +609,7 @@ def aggregate_groceries(
             item["details"],
         ),
     )
+    for item in items:
+        if item["quantity"] is not None and _is_countable(item["unit"]):
+            item["quantity"] = float(math.ceil(round(item["quantity"], 6)))
     return [GroceryItem(**{k: v for k, v in item.items() if k != "key"}) for item in items]

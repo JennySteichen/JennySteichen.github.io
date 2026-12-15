@@ -89,8 +89,6 @@ def _ingredient_text(ingredient: ScaledIngredient) -> str:
         notes = ", ".join(filter(None, ["to taste", notes]))
     if notes:
         text += f" ({notes})"
-    if ingredient.adjustment:
-        text += f" ({ingredient.adjustment})"
     return text
 
 
