@@ -33,8 +33,9 @@ python -m venv .venv
   `<module>_<area>_test.py`. ✅
 - **Test naming:** `test_<behavior>` — describe what should happen, e.g.
   `test_instructions_header_is_not_a_new_recipe`. ✅
-- **Shared fixtures** go in `tests/conftest.py`; small test data files in `tests/fixtures/`. ⏳
-  (recipe_project's fixtures still live in `input_files/FormatTests/`.)
+- **Test data:** small data files go in `tests/fixtures/` (recipe_project: `format_tests/`, three
+  made-up recipes in `.docx`, `.pdf` and `.odt`). Shared fixtures go in `tests/conftest.py` once
+  more than one test file needs them. ✅
 - **Imports:** pytest's `pythonpath` setting makes source modules importable. No `sys.path`
   edits in test code. ✅
 - **Isolation:** tests never read or write real user data. Anything a test writes goes into
@@ -134,7 +135,8 @@ astras-recipe-app/
 - Each module has one clear responsibility. 🟡
 - Recipe validation and transformations work without SQLite or the UI. ✅
 - SQL stays in the storage layer (`webapp_db.py` today), so callers work with recipes and menus
-  without knowing the schema. 🟡 (`webapp.py` still opens connections itself.)
+  without knowing the schema. ✅ (`webapp.py` gets its connection from `webapp_db` and does not
+  import `sqlite3`.)
 
 ## 9. Configuration
 

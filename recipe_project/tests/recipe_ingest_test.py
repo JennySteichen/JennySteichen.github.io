@@ -29,7 +29,7 @@ from astras_recipe_app.recipe_ingest import (
 )
 from astras_recipe_app.schema_validator import validate_recipe
 
-FIXTURE_DIR = Path(__file__).resolve().parents[1] / "input_files" / "FormatTests"
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "format_tests"
 
 
 # -------------------------

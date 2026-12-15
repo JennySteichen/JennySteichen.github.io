@@ -232,6 +232,10 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   `python -m astras_recipe_app.<module>`. No function changed; tests, coverage
   and the checks are the same. `CONTRIBUTING.md` moved to `docs/`, and
   `CLAUDE.md` became an ignored local file.
+- **Test data moved.** The three made-up format test recipes moved from
+  `input_files/FormatTests/` to `tests/fixtures/format_tests/`, and the now empty
+  `input_files/` is gone (with the unused `json_files/` and `pdf_files/` ignore
+  lines).
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 
