@@ -5,11 +5,14 @@ import logging
 import re
 import uuid
 import zipfile
+from collections.abc import Iterable
 from pathlib import Path
+from typing import Any
 
 import pdfplumber
 import pytesseract
 from docx import Document
+from docx.opc.exceptions import PackageNotFoundError
 from docx.oxml.ns import qn
 from docx.table import Table
 from odf import teletype
@@ -18,7 +21,11 @@ from odf.opendocument import load as load_odt
 from PIL import Image
 from slugify import slugify
 
-from astras_recipe_app.calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
+from astras_recipe_app.calculate_nutrition import (
+    NutritionIndex,
+    calculate_recipe_nutrition,
+    load_or_build_index,
+)
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
     load_config,
@@ -53,6 +60,12 @@ DEFAULT_SUPPORTED_EXTENSIONS = {".docx", ".doc", ".txt", ".odt", ".pdf", ".png",
 # Loaded config. The CLI below sets it; other entry points that call read_file()
 # (e.g. recipe_dedup.py) must set it too, since .doc and image readers need
 # paths.libreoffice / paths.tesseract from it.
+# One parsed recipe, and the records of recipes already written (see load_existing_index).
+Recipe = dict[str, Any]
+ExistingRecord = dict[str, Any]
+SourceIndex = dict[tuple[str, str], ExistingRecord]
+HashIndex = dict[str, ExistingRecord]
+
 config: dict = {}
 
 
@@ -61,12 +74,12 @@ config: dict = {}
 # -------------------------
 
 
-def generate_id(title):
+def generate_id(title: str) -> str:
     """A new recipe id: the title as a slug plus a random suffix."""
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
 
-def compute_content_hash(recipe):
+def compute_content_hash(recipe: Recipe) -> str:
     """
     Stable fingerprint of a recipe's *parsed* content, used to tell whether
     two recipes are the same, one is an edited version of the other, or
@@ -95,7 +108,7 @@ def compute_content_hash(recipe):
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 
 
-def load_existing_index(json_recipe_dir):
+def load_existing_index(json_recipe_dir: str | Path) -> tuple[SourceIndex, HashIndex]:
     """
     Scan already-ingested recipe JSONs and index them two ways:
     - by_source: (resolved source file path, title) -> record
@@ -144,7 +157,7 @@ def load_existing_index(json_recipe_dir):
     return by_source, by_hash
 
 
-def clean_lines(text):
+def clean_lines(text: str) -> list[str]:
     """The non-blank lines of a text, stripped, without any byte-order mark."""
     # "﻿" is a byte-order mark some editors put at the start of a file;
     # it's invisible but isn't whitespace, so strip() alone keeps it.
@@ -220,7 +233,7 @@ _STEP_VERBS = {
 }
 
 
-def _looks_like_step(line):
+def _looks_like_step(line: str) -> bool:
     """
     For a recipe with no headings or numbered steps: does this line read like
     the start of the method rather than an ingredient? An amount at the start
@@ -232,7 +245,7 @@ def _looks_like_step(line):
     return first_word in _STEP_VERBS or line.rstrip().endswith((".", "!")) or len(line.split()) >= 8
 
 
-def _is_step_sentence(line):
+def _is_step_sentence(line: str) -> bool:
     """
     'Pour the wet mixture into the dry ingredients.' -- a full sentence that
     starts with a cooking verb: the method has begun, even with no heading.
@@ -247,7 +260,7 @@ def _is_step_sentence(line):
     )
 
 
-def _amount_follows(lines):
+def _amount_follows(lines: list[str]) -> bool:
     """True if a line starting with an amount comes before the next section
     heading: the ingredient list isn't over yet ("Soak the beans overnight."
     as a note in the middle of a list)."""
@@ -259,7 +272,7 @@ def _amount_follows(lines):
     return False
 
 
-def _continues_previous_line(previous, line):
+def _continues_previous_line(previous: str, line: str) -> bool:
     """
     True when a step was hard-wrapped onto the next line ("Soak in a large
     bowl" / "for at least 5 hours."): the earlier line has no closing
@@ -268,7 +281,7 @@ def _continues_previous_line(previous, line):
     return not re.search(r"[.!?:;)]\s*$", previous) and line[:1].islower()
 
 
-def is_labeled_title(line):
+def is_labeled_title(line: str) -> bool:
     """True for a line that labels its title, such as `Title: Almond Milk` or `RECIPE: Mush`."""
     return bool(_TITLE_LABEL_RE.match(line))
 
@@ -284,7 +297,7 @@ _URL_RE = re.compile(r"https?://\S+|www\.\S+", re.IGNORECASE)
 _SMALL_WORDS = {"a", "an", "and", "as", "at", "for", "in", "of", "on", "or", "the", "to", "with"}
 
 
-def _title_from_url(url):
+def _title_from_url(url: str) -> str:
     """'http://site.com/8945/natural-ginger-ale/' -> 'Natural Ginger Ale'."""
     segments = [s for s in re.split(r"[/?#]", url.split("://", 1)[-1])[1:] if s]
     words = [s for s in segments if re.search(r"[A-Za-z]", s)]
@@ -293,7 +306,7 @@ def _title_from_url(url):
     return " ".join(w.capitalize() for w in re.split(r"[-_+]+", words[-1]) if w)
 
 
-def _recapitalize(title):
+def _recapitalize(title: str) -> str:
     """'KETO CHOCOLATE ECLAIRS WITH LOW CARB' -> 'Keto Chocolate Eclairs with Low Carb'."""
     words = title.lower().split()
     return " ".join(
@@ -301,7 +314,7 @@ def _recapitalize(title):
     )
 
 
-def clean_title(line):
+def clean_title(line: str) -> str:
     """
     The recipe name as it should be shown:
     - no 'Title:'/'RECIPE:' label or glued-on date field
@@ -342,7 +355,7 @@ _PREPARATION_HEADING_RE = re.compile(
 _NUMBERED_STEP_RE = re.compile(r"^\(?\d{1,2}[.)]\s+[A-Za-z]")
 
 
-def is_preparation_heading(line):
+def is_preparation_heading(line: str) -> bool:
     """True for a line that is a preparation heading, such as `Preparation` or `Steps`."""
     return bool(_PREPARATION_HEADING_RE.match(line))
 
@@ -356,7 +369,7 @@ _METHOD_HEADING_RE = re.compile(
 )
 
 
-def detect_section_headers(line):
+def detect_section_headers(line: str) -> str | None:
     """
     "ingredients", "instructions", "nutrition" (a nutrition estimate: not
     recipe content) or None. A leading symbol is ignored: emoji headings like
@@ -397,7 +410,7 @@ _YIELD_RE = re.compile(
 )
 
 
-def parse_servings(line):
+def parse_servings(line: str) -> int | None:
     """
     Return the number of servings a line declares, or None if it isn't a
     servings line. For a range ("Serves 4-6") the lower number is used --
@@ -416,7 +429,7 @@ def parse_servings(line):
 # -------------------------
 
 
-def _docx_paragraph_text(p):
+def _docx_paragraph_text(p: Any) -> str:
     """A paragraph's text, including runs inside content controls and links."""
     parts = []
     for node in p.iter(qn("w:t"), qn("w:tab"), qn("w:br")):
@@ -427,17 +440,17 @@ def _docx_paragraph_text(p):
     return "".join(parts)
 
 
-def read_docx(path):
+def read_docx(path: str | Path) -> str:
     """
     Text of every paragraph, table cell and content control, in document
     order. Some recipe templates keep the ingredients and steps in a table
     or in fill-in content controls, so reading top-level paragraphs alone
     loses the whole recipe.
     """
-    doc = Document(path)
+    doc = Document(str(path))
     lines = []
 
-    def walk(container):
+    def walk(container: Any) -> None:
         for child in container.iterchildren():
             if child.tag == qn("w:p"):
                 lines.append(_docx_paragraph_text(child))
@@ -460,7 +473,7 @@ def read_docx(path):
 _ODT_TEXT_BLOCKS = {(TEXTNS, "p"), (TEXTNS, "h")}
 
 
-def read_odt(path):
+def read_odt(path: str | Path) -> str:
     """
     Text of every paragraph *and heading*, in document order. Recipe titles
     are usually headings, so reading paragraphs alone loses the title.
@@ -468,7 +481,7 @@ def read_odt(path):
     doc = load_odt(path)
     lines = []
 
-    def walk(node):
+    def walk(node: Any) -> None:
         for child in node.childNodes:
             if getattr(child, "qname", None) in _ODT_TEXT_BLOCKS:
                 lines.append(teletype.extractText(child))
@@ -479,14 +492,14 @@ def read_odt(path):
     return "\n".join(lines)
 
 
-def read_pdf(path):
+def read_pdf(path: str | Path) -> str:
     """The text of every page of a PDF."""
     with pdfplumber.open(path) as pdf:
         pages = [page.extract_text() or "" for page in pdf.pages]
     return "\n".join(pages)
 
 
-def read_image(path):
+def read_image(path: str | Path) -> str:
     """
     OCR a photographed/scanned recipe-text image (e.g. a photo of a recipe
     card) into plain text, same role as the other readers below -- the
@@ -501,7 +514,7 @@ def read_image(path):
         return pytesseract.image_to_string(img)
 
 
-def _libreoffice_path():
+def _libreoffice_path() -> Path:
     """Where LibreOffice is (config paths.libreoffice, from LIBREOFFICE_PATH)."""
     soffice = config.get("paths", {}).get("libreoffice")
     if not soffice:
@@ -509,7 +522,7 @@ def _libreoffice_path():
     return Path(soffice)
 
 
-def read_file(path):
+def read_file(path: Path) -> str:
     """The text of a recipe file, read the way its type needs.
 
     Args:
@@ -529,10 +542,11 @@ def read_file(path):
     if ext == ".docx":
         try:
             return read_docx(path)
-        except (zipfile.BadZipFile, KeyError, SyntaxError) as e:
-            # Not a zip file, a zip without the Word parts, or broken XML (lxml's XMLSyntaxError
-            # is a SyntaxError): the errors a damaged or mislabeled .docx raised when tried.
-            # LibreOffice can sometimes still read it.
+        except (PackageNotFoundError, zipfile.BadZipFile, KeyError, SyntaxError) as e:
+            # Not a Word file (python-docx's PackageNotFoundError, or a bad zip), a zip without
+            # the Word parts, or broken XML (lxml's XMLSyntaxError is a SyntaxError): the errors
+            # a damaged or mislabeled .docx raised when tried. LibreOffice can sometimes still
+            # read it.
             logger.warning(
                 "Failed to parse DOCX normally; falling back to text conversion: %s (%s)",
                 path,
@@ -608,7 +622,7 @@ _LOWERCASE_TITLE_PARTICLES = {
 }
 
 
-def split_into_recipes(lines):
+def split_into_recipes(lines: list[str]) -> list[list[str]]:
     """
     Heuristic:
     - New recipe starts at a title-like line
@@ -637,7 +651,7 @@ def split_into_recipes(lines):
             for index, word in enumerate(words)
         )
 
-    def looks_like_title(line):
+    def looks_like_title(line: str) -> bool:
         return (
             len(line) < 80
             and any(c.isalpha() for c in line)  # not a "---" separator
@@ -664,7 +678,7 @@ def split_into_recipes(lines):
             and parse_servings(line) is None
         )
 
-    def has_instructions_section(block):
+    def has_instructions_section(block: list[str]) -> bool:
         # True once the block has an instructions header followed by at
         # least one actual instruction line (a "---" separator isn't one).
         seen_header = False
@@ -675,7 +689,7 @@ def split_into_recipes(lines):
                 return True
         return False
 
-    def has_any_section(block):
+    def has_any_section(block: list[str]) -> bool:
         return any(detect_section_headers(line) for line in block)
 
     for line in lines:
@@ -702,7 +716,13 @@ def split_into_recipes(lines):
     return recipes
 
 
-def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutrition_index=None):
+def parse_recipe_block(
+    block: list[str],
+    meal_type: str,
+    source_path: Path,
+    resolved_source_path: str,
+    nutrition_index: NutritionIndex | None = None,
+) -> Recipe:
     """Parse one recipe's lines into a recipe dict.
 
     The id is left as None; the caller decides the recipe's identity.
@@ -850,8 +870,13 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
 
 
 def resolve_recipe_identity(
-    recipe, resolved_source_path, meal_type, json_recipe_dir, by_source, by_hash
-):
+    recipe: Recipe,
+    resolved_source_path: str,
+    meal_type: str,
+    json_recipe_dir: Path,
+    by_source: SourceIndex,
+    by_hash: HashIndex,
+) -> tuple[str, str, Path]:
     """
     Decide whether this parsed recipe is new, an update to an existing
     recipe (same source file + title, content changed), or a move/duplicate
@@ -904,7 +929,9 @@ def is_bundle_folder(name: str) -> bool:
     return lower.endswith(_BUNDLE_FOLDER_SUFFIXES) or lower.endswith("_files")
 
 
-def is_source_candidate(file_path: Path, supported_extensions, root: Path | None = None) -> bool:
+def is_source_candidate(
+    file_path: Path, supported_extensions: Iterable[str], root: Path | None = None
+) -> bool:
     """
     True for a file ingest should read: a supported type, not an editor lock
     file, and (given the recipe folder as root) not inside an application's
@@ -928,7 +955,9 @@ def title_from_file_name(file_path: Path) -> str:
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", stem).strip()
 
 
-def parse_source_file(file_path: Path, nutrition_index=None) -> list[dict]:
+def parse_source_file(
+    file_path: Path, nutrition_index: NutritionIndex | None = None
+) -> list[Recipe]:
     """
     Read one source file (read-only) and return its parsed recipes, one per
     recipe block. Ids are left as None -- the caller decides identity.
@@ -954,7 +983,7 @@ def parse_source_file(file_path: Path, nutrition_index=None) -> list[dict]:
     return [r for r in recipes if (r["ingredients"] or r["instructions"]) and _is_recipe_name(r)]
 
 
-def _is_recipe_name(recipe):
+def _is_recipe_name(recipe: Recipe) -> bool:
     """
     False for a title that can't be a recipe's name:
     - "M(cid:603)(cid:565)..." -- PDF text whose font has no readable mapping
@@ -965,13 +994,18 @@ def _is_recipe_name(recipe):
     return "(cid:" not in title and not title.rstrip().endswith(":")
 
 
-def _has_structure(block):
+def _has_structure(block: list[str]) -> bool:
     return any(detect_section_headers(line) or _NUMBERED_STEP_RE.match(line) for line in block[1:])
 
 
 def process_recipe_dir(
-    recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None, *, contributor
-):
+    recipe_dir: str | Path,
+    json_recipe_dir: str | Path,
+    nutrition_index: NutritionIndex | None = None,
+    supported_extensions: Iterable[str] | None = None,
+    *,
+    contributor: str,
+) -> None:
     """Ingest every recipe file under a folder into JSON files.
 
     Recipes are matched to those already written by source file and title or by
