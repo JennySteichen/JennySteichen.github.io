@@ -18,7 +18,7 @@ from PIL import Image
 from slugify import slugify
 
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
 from ingredient_parsing import (
@@ -150,6 +150,11 @@ _TITLE_LABEL_RE = re.compile(r"^(?:title|recipe)\s*:\s*(?=\S)", re.IGNORECASE)
 
 # "Page 6", "Page 3 of 47" -- page numbers from PDFs, never titles.
 _PAGE_LINE_RE = re.compile(r"^page\s+\d+\b", re.IGNORECASE)
+# A PDF page header or footer: "The Art of Flavor July 10, 2007 Page 38 of 47".
+_PAGE_OF_RE = re.compile(r"\bpage\s+\d+\s+of\s+\d+\b", re.IGNORECASE)
+# Two sentences run together: "... in San Francisco and Sacramento. She".
+# Not "2. Kadhi", "B. Carrot Sabzi" or "(Approx. 2000 kcal/day)".
+_SENTENCE_BREAK_RE = re.compile(r"[a-z]{3,}\.\s+[A-Z]")
 
 
 # "---", "***", "====" -- section separators in the Recipe Book exports.
@@ -557,14 +562,36 @@ _SUBSECTION_WORDS = {
     "topping",
     "toppings",
 }
+_LOWERCASE_TITLE_PARTICLES = {
+    "a",
+    "an",
+    "and",
+    "as",
+    "at",
+    "but",
+    "by",
+    "for",
+    "from",
+    "in",
+    "into",
+    "nor",
+    "of",
+    "on",
+    "or",
+    "over",
+    "the",
+    "to",
+    "with",
+}
 
 
 def split_into_recipes(lines):
     """
     Heuristic:
     - New recipe starts at a title-like line
-    - Title = short line, title case, and not a section header / servings /
-      metadata label (e.g. "Instructions" is never a title)
+    - Title = short line with title capitalization (allowing common lowercase
+      particles), not a section header, servings line, or metadata label
+      ("Instructions" is never a title)
     - A split only happens once the current block has reached its
       instructions section, so a Title-Case line inside an ingredient list
       can't cut a recipe in half.
@@ -575,14 +602,28 @@ def split_into_recipes(lines):
     recipes = []
     current = []
 
+    def is_title_case(line: str) -> bool:
+        if line == line.title():
+            return True
+        words = line.split()
+        return bool(words) and all(
+            word == word.title()
+            or (
+                index > 0 and word.casefold() in _LOWERCASE_TITLE_PARTICLES and word == word.lower()
+            )
+            for index, word in enumerate(words)
+        )
+
     def looks_like_title(line):
         return (
             len(line) < 80
             and any(c.isalpha() for c in line)  # not a "---" separator
-            and line == line.title()
+            and is_title_case(line)
             and line.casefold() not in _SUBSECTION_WORDS
             and not line.endswith((".", ":"))  # "Main Preparation:" is a label
             and not _PAGE_LINE_RE.match(line)
+            and not _PAGE_OF_RE.search(line)
+            and not _SENTENCE_BREAK_RE.search(line)
             and not line.lower().startswith(
                 (
                     "author:",
@@ -971,9 +1012,11 @@ if __name__ == "__main__":
         description="Ingest recipes into JSON (config-driven with CLI overrides)"
     )
 
-    # Config file (optional; defaults to config.yaml alongside this script)
+    # Config file (optional; defaults to config/config.yaml)
     parser.add_argument(
-        "--config", default="config.yaml", help="Path to YAML config file (default: config.yaml)"
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="Path to YAML config file (default: config/config.yaml)",
     )
 
     # Optional overrides

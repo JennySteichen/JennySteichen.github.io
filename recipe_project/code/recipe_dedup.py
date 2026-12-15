@@ -41,7 +41,7 @@ from spellchecker import SpellChecker
 
 import recipe_ingest
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from formatting_utils import SectionRules
 from logging_utils import configure_logging
 from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
@@ -980,8 +980,10 @@ def dish_key(title: str) -> str:
 def number_same_name_recipes(recipes: list[dict], hidden: frozenset[str] = frozenset()) -> None:
     """
     Give recipes in one section that are still separate but name the same
-    dish a number: "Kitchiri", "Kitchiri 2", "Kitchiri (Lentil Stew) 3". The
-    fullest one (most ingredients and steps) keeps the plain name. Recipes in
+    dish a number: "Kitchiri", "Kitchiri 2", "Kitchiri (Lentil Stew) 3".
+    Numbers follow the source file path (then the order recipes were read),
+    not the recipe's size, so editing a recipe never swaps the names and a
+    menu that names "Tortilla Soup" keeps getting the same recipe. Recipes in
     hidden sections don't take part -- the app doesn't list them.
     """
     groups: dict[tuple[str, str], list[dict]] = defaultdict(list)
@@ -992,7 +994,7 @@ def number_same_name_recipes(recipes: list[dict], hidden: frozenset[str] = froze
     for (section, _), members in list(groups.items()):
         if len(members) < 2:
             continue
-        members.sort(key=lambda r: (-(len(r["ingredients"]) + len(r["instructions"])), r["title"]))
+        members.sort(key=lambda r: str(r.get("source", {}).get("file_path", "")).casefold())
         number = 1
         for recipe in members[1:]:
             number += 1
@@ -1374,7 +1376,9 @@ if __name__ == "__main__":
         description="Report (and optionally consolidate) duplicate recipes in local source files."
     )
     parser.add_argument(
-        "--config", default="config.yaml", help="YAML config (default: config.yaml)"
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="YAML config (default: config/config.yaml)",
     )
     parser.add_argument("--recipe_dir", help="Override paths.recipe_dir from config")
     parser.add_argument("--report_dir", required=True, help="Where to write dedup_report.json/.md")

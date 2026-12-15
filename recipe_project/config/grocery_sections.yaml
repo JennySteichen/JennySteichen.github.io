@@ -1,0 +1,367 @@
+# Default store sections for grocery lists, in the order they are printed.
+#
+# Each section lists ingredient words. An ingredient goes to the section of the
+# longest word found in its name, so "garlic powder" (Spices) wins over
+# "garlic" (Produce), and "coconut milk" over "milk". Words match whole words,
+# singular or plural, ignoring case. "canned" and "frozen" decide first:
+# "whole corn kernels, frozen" goes to Frozen.
+#
+# To change sections for yourself, make your own file with only the words you
+# want to move or add, and set paths.grocery_sections in config.yaml to it.
+# Ingredients that match no word are listed under Other, and the program
+# names them so they can be added here.
+
+Produce:
+  - apple
+  - arugula
+  - avocado
+  - banana
+  - basil
+  - beet
+  - bell pepper
+  - berry
+  - blackberry
+  - blueberry
+  - broccoli
+  - brussels sprout
+  - butternut squash
+  - cabbage
+  - carrot
+  - cauliflower
+  - celery
+  - chard
+  - cherry
+  - cherry tomato
+  - chili
+  - chili pepper
+  - chilli
+  - chilly
+  - cilantro
+  - collard
+  - cranberry
+  - cucumber
+  - curry leaf
+  - curry leave
+  - dill
+  - dill weed
+  - eggplant
+  - fennel
+  - fenugreek leaf
+  - fruit
+  - garlic
+  - ginger
+  - ginger root
+  - grape
+  - grapefruit
+  - green
+  - green bean
+  - green onion
+  - herb
+  - jalapeno
+  - jalapeño
+  - kale
+  - karela
+  - leek
+  - lemon
+  - lettuce
+  - lime
+  - mango
+  - mint
+  - mixed green
+  - mushroom
+  - okra
+  - onion
+  - orange
+  - parsley
+  - parsnip
+  - pea
+  - pear
+  - pineapple
+  - potato
+  - pumpkin
+  - radish
+  - raspberry
+  - red pepper
+  - rosemary
+  - sage
+  - salad
+  - scallion
+  - shallot
+  - snow pea
+  - spinach
+  - spring onion
+  - sprout
+  - squash
+  - strawberry
+  - sweet potato
+  - thyme
+  - tomato
+  - vegetable
+  - veggie
+  - veggy
+  - yam
+  - zucchini
+
+Refrigerated & Dairy:
+  - almond milk
+  - butter
+  - buttermilk
+  - cashew milk
+  - cheddar
+  - cheese
+  - coconut yogurt
+  - cottage cheese
+  - cream
+  - cream cheese
+  - egg
+  - egg white
+  - feta
+  - ghee
+  - half and half
+  - hemp milk
+  - hummus
+  - kombucha
+  - milk
+  - mozerella
+  - mozzarella
+  - oat milk
+  - paneer
+  - parmesan
+  - pesto
+  - rice milk
+  - ricotta
+  - sour cream
+  - soy milk
+  - tempeh
+  - tofu
+  - tortilla
+  - whipped cream
+  - yogurt
+
+Frozen:
+  - frozen
+  - ice cream
+
+Grains & Dried Beans:
+  - amaranth
+  - barley
+  - bean
+  - black bean
+  - bread
+  - brown rice
+  - buckwheat
+  - bulgur
+  - chana daal
+  - chana dal
+  - chickpea
+  - couscous
+  - cracker
+  - daal
+  - dal
+  - granola
+  - kidney bean
+  - lentil
+  - millet
+  - mung bean
+  - noodle
+  - oat
+  - oat bran
+  - pasta
+  - pizza crust
+  - poha
+  - quinoa
+  - quinoa flake
+  - rice
+  - rolled oat
+  - soybean
+  - spaghetti
+  - tortilla chip
+  - split pea
+  - urad dal
+  - wild rice
+
+Canned & Jarred:
+  - almond butter
+  - applesauce
+  - can
+  - canned
+  - cashew butter
+  - coconut milk
+  - jam
+  - jar
+  - olive
+  - pasta sauce
+  - peanut butter
+  - pizza sauce
+  - pumpkin puree
+  - refried bean
+  - salsa
+  - sunflower butter
+  - tahini
+  - tapenade
+  - tomato paste
+  - tomato sauce
+  - vegetable broth
+  - vegetable stock
+  - broth
+  - stock
+
+Baking:
+  - agave
+  - agave syrup
+  - almond extract
+  - almond flour
+  - almond meal
+  - arrowroot
+  - baking powder
+  - baking soda
+  - brown sugar
+  - cacao
+  - cacao powder
+  - carob
+  - chickpea flour
+  - chocolate
+  - chocolate chip
+  - cocoa
+  - cocoa powder
+  - coconut flour
+  - cornstarch
+  - date
+  - dried fruit
+  - erythritol
+  - flour
+  - gelatin
+  - golden raisin
+  - honey
+  - lakanto
+  - maple syrup
+  - medjool date
+  - molasses
+  - monk fruit
+  - oat flour
+  - powdered sugar
+  - psyllium
+  - psyllium husk
+  - raisin
+  - rice flour
+  - shortening
+  - stevia
+  - sugar
+  - sweetener
+  - swerve
+  - tapioca
+  - vanilla
+  - vanilla extract
+  - xanthan gum
+  - yeast
+
+Spices:
+  - ajwain
+  - allspice
+  - amchur
+  - asafoetida
+  - bay leaf
+  - bay leave
+  - black pepper
+  - black salt
+  - cardamom
+  - cardamon
+  - cayenne
+  - chili flake
+  - chili powder
+  - cinnamon
+  - clove
+  - clove powder
+  - coriander
+  - coriander powder
+  - corriander
+  - corriander powder
+  - cumin
+  - curry powder
+  - fenugreek
+  - fenugreek seed
+  - garam masala
+  - garlic powder
+  - ginger powder
+  - ground black pepper
+  - ground cardamom
+  - ground cinnamon
+  - ground clove
+  - ground coriander
+  - ground cumin
+  - ground ginger
+  - ground nutmeg
+  - hing
+  - mango powder
+  - masala
+  - mustard seed
+  - nutmeg
+  - nutritional yeast
+  - onion powder
+  - oregano
+  - paprika
+  - pepper
+  - red pepper flake
+  - saffron
+  - salt
+  - sambar powder
+  - sea salt
+  - smoked paprika
+  - spice
+  - tumeric
+  - turmeric
+
+Nuts & Seeds:
+  - almond
+  - brazil nut
+  - cashew
+  - chia
+  - chia seed
+  - coconut
+  - coconut flake
+  - flax
+  - flax seed
+  - flaxseed
+  - ground flax
+  - ground flaxseed
+  - ground flax seed
+  - hazelnut
+  - hemp heart
+  - hemp seed
+  - macadamia
+  - nut
+  - peanut
+  - pecan
+  - pepita
+  - pine nut
+  - pistachio
+  - pumpkin seed
+  - seed
+  - sesame seed
+  - sunflower seed
+  - walnut
+
+Oils & Condiments:
+  - avocado oil
+  - balsamic vinegar
+  - canola oil
+  - catsup
+  - coconut aminos
+  - coconut oil
+  - dijon mustard
+  - hot sauce
+  - ketchup
+  - liquid amino
+  - liquid smoke
+  - mayonnaise
+  - mustard
+  - oil
+  - olive oil
+  - sesame oil
+  - soy sauce
+  - sriracha
+  - tamari
+  - tamarind
+  - vegetable oil
+  - vinegar
+  - worcestershire
