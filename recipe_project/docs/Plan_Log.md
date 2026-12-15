@@ -129,8 +129,7 @@ copies or scratch output first; the real folder is only ever read.
   code was moved into it on 2026-12-15 (same PR). The top folder is still
   `recipe_project`; rename it when the project gets its own repository.
 - **Other standards still open** (marked 🟡 or ⏳ in the standards): type hints
-  on every public function, tests that never touch the clock or the network, and
-  versioned database migrations.
+  on every public function, and versioned database migrations.
 
 **Medium priority:**
 - **Add menus to the app** (roadmap step 5). Meal plans as their own kind of
@@ -247,6 +246,10 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   `.odt` files rejected by the XML library for an external reference (131 read)
   and 6 `.pdf` files pdfminer could not read (40 read). Those 15 files are skipped
   with a warning today; they are listed under the recipe data follow-ups.
+- **Test order.** 10 random orders, each test file on its own and reversed file
+  order all pass (601 tests), and no test uses the clock, random values or the
+  network. `pytest-randomly` is now a dev tool, so every run, CI included, uses a
+  new order and prints its seed.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

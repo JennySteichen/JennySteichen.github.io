@@ -47,8 +47,10 @@ python -m venv .venv
 - **What to test:** important behavior directly, including valid imports, malformed input,
   duplicate imports and failed writes. ✅
 - **Database tests** use a temporary SQLite database, never the real one. ✅
-- **Reliable tests:** no network, no real clock, a fixed seed for any random values, and no test
-  depends on the order tests run in. 🟡
+- **Reliable tests:** no network, no real clock, and no test depends on the order tests run in. ✅
+  `pytest-randomly` (a dev tool) shuffles the tests on every run, including CI, and reseeds
+  `random` for each test. It prints the seed; repeat a failing order with
+  `pytest -p randomly --randomly-seed=<seed>`. Turn the shuffle off with `-p no:randomly`.
 
 Run: `python -m pytest` from the project root (coverage report included).
 
