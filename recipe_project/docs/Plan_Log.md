@@ -201,15 +201,17 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
 
 - **Contributor comes from the config.** A required `contributor` in
   `config/config.yaml` replaces a hard-coded name. When it is missing or
-  blank, ingest asks for a name at the terminal (for that run only), and stops
-  with an error when nobody can answer. The example config has a `User 1`
+  blank, ingest (and `recipe_dedup` when it writes a consolidated collection)
+  asks for a name at the terminal (for that run only), and stops with an error
+  when nobody can answer. Found in review: dedup output had no contributor at
+  all after the name was removed from the parser; fixed the same day. The example config has a `User 1`
   placeholder.
 - **No real names anywhere.** Besides the contributor, the names of a recipe
   author, a blog and a meal-plan author were in a code comment, two tests and
   this log; they are now made-up names (and `example.com`). The standards say
   no contributors, users or recipe authors.
 - **Docstrings are checked.** Ruff's D101, D102 and D103 are on, with the
-  google convention and tests exempt; 43 docstrings written in 13 modules, no
+  google convention and tests exempt; 43 docstrings written in 14 modules, no
   code changes.
 - **Standards extended.** Layout (the target, nothing moves yet), code
   organization, configuration, types and docstrings, errors and logging, data

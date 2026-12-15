@@ -57,9 +57,27 @@ All configuration is in `recipe_project/config/`:
 
 Scripts find `config/config.yaml` on their own; `--config` chooses another file.
 
-Set `contributor` in `config.yaml` to the name credited on the recipes you ingest. If it is
-missing, ingest asks for a name and uses it for that run only; with no terminal to ask on, it stops
-with an error. A recipe that is already ingested and unchanged keeps its old contributor.
+Set `contributor` in `config.yaml` to the name credited on the recipes you ingest or consolidate.
+If it is missing, the command asks for a name and uses it for that run only; with no terminal to
+ask on, it stops with an error. A recipe that is already ingested and unchanged keeps its old
+contributor.
+
+The project must be installed in editable mode (`pip install -e`, as above): it finds `config/`
+and `data/` relative to the source files, so a regular install would look in the wrong place.
+
+## Ingest recipes
+
+From `recipe_project/`, read the recipe files in `RECIPE_DIR` into recipe JSON in
+`JSON_RECIPE_DIR`:
+
+```powershell
+.venv\Scripts\python -m astras_recipe_app.recipe_ingest
+```
+
+`--recipe_dir` and `--json_recipe_dir` override the two folders, and `--config` chooses another
+config file. Source files are only read. Running it again updates, moves or skips recipes it has
+already written instead of duplicating them. To clean up a whole collection of copies, use the
+next section.
 
 ## Duplicates and rebuilding
 

@@ -87,7 +87,7 @@ def reparse_ingredients(recipe: dict) -> list[dict]:
 
 
 def review(recipes: list[dict], index: dict) -> dict:
-    """Counts and examples for the report, from (path label, recipe) pairs."""
+    """Counts and examples for the report, from the recipe dicts and the nutrition index."""
     statuses = Counter()
     names = defaultdict(Problem)
     amounts = defaultdict(Problem)

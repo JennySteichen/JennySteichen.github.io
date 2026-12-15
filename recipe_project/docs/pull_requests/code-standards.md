@@ -13,9 +13,9 @@ listed under "Behavior that changes", no function behaves differently.
 
 | Area | What | Commits |
 |---|---|---|
-| Contributor | `contributor` is a required setting in `config/config.yaml`, not a name written in the code. If it is missing, ingest asks for a name; with nobody to ask, it stops with an error | a7befce |
+| Contributor | `contributor` is a required setting in `config/config.yaml`, not a name written in the code. If it is missing, the command asks for a name; with nobody to ask, it stops with an error. `recipe_ingest` uses it, and so does `recipe_dedup` when it writes a consolidated collection (a final commit fixes dedup, which had lost the name) | a7befce, (this commit) |
 | Real names | Names of a recipe author, a blog, a chocolatier and a meal-plan author are replaced by made-up names in a code comment, two tests and the Plan_Log; a real blog address in a test becomes `example.com`. Nothing else in the tests changes | db97df5 |
-| Docstrings | Ruff checks that public classes, methods and functions have a docstring (tests are exempt). The 43 missing docstrings are written in 13 modules | d261311 |
+| Docstrings | Ruff checks that public classes, methods and functions have a docstring (tests are exempt). The 43 missing docstrings are written in 14 modules | d261311 |
 | Standards | `CODE_STANDARDS.md` gets the target project layout, code organization, configuration, types and docstrings, errors and logging, data integrity, naming and visibility, branches and PRs, and CI. Coverage is defined as line coverage and quoted as a whole percentage | 81d2a4a |
 | Contributing | New `CONTRIBUTING.md` (setup, the working loop, the PR description and review) that links to the standards instead of repeating them; moved into `docs/` next to them | e7181ab, f62a344 |
 | Docs | Plan_Log entry, to-do lists, and the first version of this description | 6aa3e8f |
@@ -27,7 +27,7 @@ listed under "Behavior that changes", no function behaves differently.
 | Exceptions | The `.docx` fallback catches only the errors a damaged file raises. Ruff's `BLE001` now allows a broad `except Exception` only where one file or recipe is isolated from a batch, with a reason beside it | 4d89a0f |
 | Test order | `pytest-randomly` shuffles the tests on every run. Ten random orders and each test file on its own pass | ee7cfab |
 | Type hints | All functions in `src/` (about 275 hints in nine modules) are typed, and ruff's `ANN` rules require it from now on | e387316, b7389b9, cd8d25d, 2f8fae1, 42e41b7 |
-| Docs | The final version of this description | (this commit) |
+| Docs | README gets an "Ingest recipes" section and a note that the install must be editable; two docstrings corrected; the final version of this description | (this commit) |
 
 ## Reviewing
 
@@ -43,8 +43,9 @@ before it was committed.
   example `python -m astras_recipe_app.recipe_ingest` and
   `python -m uvicorn astras_recipe_app.webapp:app`. The README has each command. The top folder is
   still `recipe_project`; the rename waits for the project's own repository.
-- **Add `contributor` to your `config/config.yaml`.** Without it, ingest asks for a name each time
-  it runs, and stops with an error when it is run without a terminal. The example file has a
+- **Add `contributor` to your `config/config.yaml`.** Without it, ingest (and `recipe_dedup` when
+  you pass `--consolidated_dir`) asks for a name each time it runs, and stops with an error when it
+  is run without a terminal. The example file has a
   `User 1` placeholder to replace. Recipes already ingested and unchanged keep their old
   contributor until the collection is rebuilt.
 - **Tests run in a random order.** Each run prints its seed; repeat an order with
@@ -60,6 +61,10 @@ before it was committed.
 
 Everything else is moves, hints and docstrings. These few places behave differently:
 
+- **Consolidated recipes now carry the contributor.** The name used to be fixed in the parser, so
+  every recipe the deduplication step wrote had it. With the name moved to the config, a
+  consolidated collection would have had none; `recipe_dedup --consolidated_dir` now asks for or
+  reads the configured name and writes it on each record. A report-only run needs no name.
 - **No USDA folder and no cache.** `load_or_build_index` used to fail with an unclear `TypeError`
   when it had to build the nutrition cache but no USDA folder was configured. It now raises a
   `ValueError` that says to set `paths.nutritional_db_dir`. A test covers it.
@@ -72,7 +77,8 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## How it was checked
 
-- **Tests:** 602 pass, with 89% coverage (80% floor). New tests cover the contributor paths, the
+- **Tests:** 604 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
+  and consolidated output), the
   three damaged-file cases and an unexpected reader error, a run that continues past an unreadable
   file, the record count, and the missing-folder error.
 - **Test order:** ten random orders, each test file on its own, and reversed file order all pass.
@@ -98,7 +104,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 602 tests pass with 89%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 604 tests pass with 89%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
