@@ -69,7 +69,16 @@ The only location the code works out for itself is where `config.yaml` is: the f
 environment variable `ASTRAS_RECIPE_CONFIG` when it is set, otherwise `config/config.yaml` next to
 `src/`. The default is right for the editable install above. If you install the project another
 way (a regular `pip install`), set `ASTRAS_RECIPE_CONFIG` to the full path of your `config.yaml`;
-every other folder comes from that file.
+every other folder comes from that file. Two things are found by fixed name instead:
+
+- **The reviewed data files** `food_aliases.yaml`, `food_addendum.yaml` and
+  `grocery_sections.yaml` are expected in the same folder as `config.yaml`, under exactly those
+  names (they rarely change, so they are not settings). A command that needs one that is missing
+  stops with a message naming it, instead of quietly losing every reviewed match. If your
+  `config.yaml` is somewhere else, copy the three files beside it.
+- **`.env`** is read from the folder that holds the `config/` folder, next to it. For a config file
+  kept elsewhere, put `config.yaml` in a folder and `.env` beside that folder, or set real
+  environment variables, which `.env` only supplements.
 
 ## Ingest recipes
 

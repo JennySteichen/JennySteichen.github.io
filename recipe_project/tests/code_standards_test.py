@@ -1,4 +1,8 @@
-"""Checks of the code standards that ruff cannot make (see docs/CODE_STANDARDS.md)."""
+"""Checks of the code standards that ruff cannot make (see docs/CODE_STANDARDS.md).
+
+These are heuristics: they catch the common ways a location gets written in code, and review
+catches the rest.
+"""
 
 import re
 from pathlib import Path

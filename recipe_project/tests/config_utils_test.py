@@ -17,6 +17,7 @@ from astras_recipe_app.config_utils import (
     load_env_file,
     require_contributor,
     require_dir,
+    require_existing_files,
     require_path,
     resolve_path,
 )
@@ -168,3 +169,24 @@ def test_the_config_location_defaults_to_the_projects_own_config(monkeypatch):
 
     assert default.parts[-2:] == ("config", "config.yaml")
     assert (default.parent.parent / "src" / "astras_recipe_app").is_dir()
+
+
+def test_required_files_that_exist_pass(tmp_path):
+    present = tmp_path / "food_aliases.yaml"
+    present.write_text("{}", encoding="utf-8")
+
+    require_existing_files(present)
+
+
+def test_every_missing_required_file_is_named(tmp_path):
+    present = tmp_path / "food_aliases.yaml"
+    present.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as caught:
+        require_existing_files(present, tmp_path / "food_addendum.yaml", tmp_path / "other.yaml")
+
+    message = str(caught.value)
+    assert "food_addendum.yaml" in message
+    assert "other.yaml" in message
+    assert "food_aliases.yaml" not in message
+    assert CONFIG_ENV_VAR in message

@@ -33,7 +33,7 @@ from typing import Any
 
 import yaml
 
-from astras_recipe_app.config_utils import CONFIG_DIR
+from astras_recipe_app.config_utils import CONFIG_DIR, require_existing_files
 
 # One food in the index, and the whole index, as the JSON cache stores them.
 Food = dict[str, Any]
@@ -385,6 +385,16 @@ def build_nutrition_index(fdc_dir: str | Path) -> NutritionIndex:
         )
 
     return {"version": INDEX_VERSION, "foods": foods}
+
+
+def require_reviewed_food_files() -> None:
+    """Stop if the reviewed food aliases or the addendum are missing from beside config.yaml.
+
+    Raises:
+        ConfigError: A file is missing. Left out silently, every reviewed match would be lost
+            and recipes would quietly lose their nutrition.
+    """
+    require_existing_files(DEFAULT_ALIAS_PATH, DEFAULT_ADDENDUM_PATH)
 
 
 def load_or_build_index(

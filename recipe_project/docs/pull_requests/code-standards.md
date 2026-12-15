@@ -54,6 +54,10 @@ before it was committed.
   contributor until the collection is rebuilt.
 - **Tests run in a random order.** Each run prints its seed; repeat an order with
   `pytest -p randomly --randomly-seed=<seed>`, or turn the shuffle off with `-p no:randomly`.
+- **Keep `food_aliases.yaml`, `food_addendum.yaml` and `grocery_sections.yaml` beside your
+  `config.yaml`**, under those names (an install with the config elsewhere must copy them there).
+  A command that needs one now stops with a message naming it; before, a missing alias or addendum
+  file was skipped silently. `.env` is read from the folder that holds the `config/` folder.
 - **Add the new `paths` settings to your `config/config.yaml`:** `log_file` (optional; without it
   only the console is used), `meal_plan_dir`, `nutrition_review_file` and `html_dir`, each relative
   to the `config/` folder. Copy them from `config/config.example.yaml`; a command that needs one
@@ -76,6 +80,10 @@ Everything else is moves, hints and docstrings. These few places behave differen
   every recipe the deduplication step wrote had it. With the name moved to the config, a
   consolidated collection would have had none; `recipe_dedup --consolidated_dir` now asks for or
   reads the configured name and writes it on each record. A report-only run needs no name.
+- **A missing reviewed data file is an error** (see above), where aliases and addendum foods used
+  to be dropped without a word.
+- **Consolidating needs a contributor.** `recipe_dedup.run` and `consolidate` refuse to write
+  recipes without one (the command asks for it), so no recipe is written with none.
 - **No USDA folder and no cache.** `load_or_build_index` used to fail with an unclear `TypeError`
   when it had to build the nutrition cache but no USDA folder was configured. It now raises a
   `ValueError` that says to set `paths.nutritional_db_dir`. A test covers it.
@@ -88,7 +96,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## How it was checked
 
-- **Tests:** 612 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
+- **Tests:** 617 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
   and consolidated output), the
   three damaged-file cases and an unexpected reader error, a run that continues past an unreadable
   file, the record count, and the missing-folder error.
@@ -122,7 +130,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 612 tests pass with 89%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 617 tests pass with 89%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

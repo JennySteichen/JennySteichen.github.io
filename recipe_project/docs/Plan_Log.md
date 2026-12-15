@@ -274,9 +274,17 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   only). The only location the code works out is where `config.yaml` is: the
   `ASTRAS_RECIPE_CONFIG` variable, else the project's own `config/config.yaml`,
   in `config_utils` alone. A regular install now works once that variable is set.
-  `tests/code_standards_test.py` fails if a module finds a folder from its own
-  location (apart from four that ship templates or the schema) or writes a
-  location in code. The standards add the rule and a PR checklist item.
+  `tests/code_standards_test.py` fails if a module finds a file from its own
+  location, apart from `config_utils` (which finds the config file) and three
+  modules that find their templates or the schema beside them, or if a data, log
+  or output folder name is written in code. It is a heuristic and misses some
+  cases. The standards add the rule and a PR checklist item. Fixed names stay
+  by design and are documented: `.env`, `config.yaml` and the three reviewed
+  data files (`food_aliases.yaml`, `food_addendum.yaml`, `grocery_sections.yaml`)
+  beside it; a missing reviewed file now stops the command instead of quietly
+  dropping every reviewed match. Found in a second review of the PR: the config
+  path now has one name (`DEFAULT_CONFIG_PATH`), and a consolidated recipe always
+  gets a contributor (`recipe_dedup` refuses to write one without).
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

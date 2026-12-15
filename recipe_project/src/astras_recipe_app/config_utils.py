@@ -124,6 +124,24 @@ def load_config(config_path: str | Path, env_path: str | Path = DEFAULT_ENV_FILE
     return config
 
 
+def require_existing_files(*paths: Path) -> None:
+    """Stop with a message naming every file in `paths` that does not exist.
+
+    For the reviewed data files (food aliases, food addendum, grocery sections) that the program
+    expects beside config.yaml: without them results change quietly, so a missing one is an error.
+
+    Raises:
+        ConfigError: One or more of the files are missing.
+    """
+    missing = [str(path) for path in paths if not Path(path).is_file()]
+    if missing:
+        raise ConfigError(
+            "Missing file(s) expected beside config.yaml: " + ", ".join(missing) + ". Copy them "
+            f"from the project's config/ folder, or point {CONFIG_ENV_VAR} at a config.yaml "
+            "that has them beside it."
+        )
+
+
 def require_path(config: dict[str, Any], key: str, override: str | Path | None = None) -> Path:
     """
     The path a script needs: `override` when given, else `paths.<key>`.

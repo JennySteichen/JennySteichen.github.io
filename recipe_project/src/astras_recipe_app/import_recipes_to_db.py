@@ -42,7 +42,6 @@ from astras_recipe_app.config_utils import (
 from astras_recipe_app.formatting_utils import hidden_sections
 from astras_recipe_app.logging_utils import configure_logging_from_config
 
-CONFIG_PATH = DEFAULT_CONFIG_PATH
 logger = logging.getLogger(__name__)
 
 
@@ -64,7 +63,7 @@ def main():
     )
     args = parser.parse_args()
 
-    config = load_config(CONFIG_PATH)
+    config = load_config(DEFAULT_CONFIG_PATH)
     configure_logging_from_config(config)
     json_recipe_dir = require_dir(config, "json_recipe_dir", args.json_dir)
     db_path = require_path(config, "webapp_db")

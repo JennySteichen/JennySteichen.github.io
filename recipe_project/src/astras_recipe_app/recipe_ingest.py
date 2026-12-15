@@ -25,6 +25,7 @@ from astras_recipe_app.calculate_nutrition import (
     NutritionIndex,
     calculate_recipe_nutrition,
     load_or_build_index,
+    require_reviewed_food_files,
 )
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
@@ -1136,6 +1137,7 @@ if __name__ == "__main__":
     if nutritional_db_dir:
         nutritional_db_dir = Path(nutritional_db_dir)
         if nutritional_db_dir.exists():
+            require_reviewed_food_files()
             cache_path = require_path(config, "nutrition_index_cache")
             logger.info("Loading nutrition index (cached at %s)...", cache_path)
             nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)

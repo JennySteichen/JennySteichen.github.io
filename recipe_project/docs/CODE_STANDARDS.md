@@ -157,12 +157,15 @@ astras-recipe-app/
   (`config.example.yaml`). ✅
 - Settings are loaded in one place (`config_utils.load_config`) and checked where they are used:
   each script asks for the folders and settings it needs. 🟡
-- **No hard-coded places or names.** Folders, file names and the names of things the program
-  reads or writes (logs, outputs, databases, caches) come from `paths` in the config, never from
-  a string or a `__file__` lookup in the code. The one exception is where the config file is
-  (`ASTRAS_RECIPE_CONFIG`, else the project's own `config/config.yaml`, in `config_utils` only), and
-  files that ship beside a module (templates, the schema). `tests/code_standards_test.py` checks
-  this. ✅
+- **No hard-coded places.** The folders and files the program reads or writes (logs, outputs,
+  databases, caches) come from `paths` in the config, never from a string or a `__file__` lookup
+  in the code. `tests/code_standards_test.py` checks this heuristically. ✅
+- **Fixed names, written down.** These are assumed by name and documented in the README: where the
+  config file is (`ASTRAS_RECIPE_CONFIG`, else the project's own `config/config.yaml`, in
+  `config_utils` only), `.env` next to the `config/` folder, the reviewed data files
+  `food_aliases.yaml`, `food_addendum.yaml` and `grocery_sections.yaml` beside `config.yaml`, and
+  the files that ship beside a module (templates, the schema). A missing reviewed data file stops
+  the command with a message; it is never skipped silently. ✅
 - Settings and fixed tables that are not places (similarity thresholds, unit and keyword tables)
   are named constants at the top of a module, with a comment saying what they are. Move one into
   the config when someone needs to change it without editing code; tables a person edits (store

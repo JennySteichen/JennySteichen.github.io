@@ -44,7 +44,6 @@ from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, req
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
 
-CONFIG_PATH = DEFAULT_CONFIG_PATH
 TEMPLATE_DIR = Path(__file__).resolve().parent
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
@@ -123,7 +122,7 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
-        app_config = config if config is not None else load_config(CONFIG_PATH)
+        app_config = config if config is not None else load_config(DEFAULT_CONFIG_PATH)
         configure_logging_from_config(app_config)
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path

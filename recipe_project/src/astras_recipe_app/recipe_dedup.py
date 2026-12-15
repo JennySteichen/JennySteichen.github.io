@@ -41,7 +41,11 @@ from pathlib import Path
 from spellchecker import SpellChecker
 
 from astras_recipe_app import recipe_ingest
-from astras_recipe_app.calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
+from astras_recipe_app.calculate_nutrition import (
+    calculate_recipe_nutrition,
+    load_or_build_index,
+    require_reviewed_food_files,
+)
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
     load_config,
@@ -774,7 +778,8 @@ def consolidate(
     analysis: Analysis,
     nutrition_index: dict | None = None,
     hidden: frozenset[str] = frozenset(),
-    contributor: str | None = None,
+    *,
+    contributor: str,
 ) -> list[dict]:
     """
     Build the consolidated local collection: one record per exact-duplicate
@@ -782,8 +787,7 @@ def consolidate(
     record lists all contributing source files and its explicit dietary
     adaptations (whose tags are added to `tags`, so they are searchable).
 
-    `contributor`, when given, is credited on every record; otherwise each keeps the
-    contributor of the copy it came from (None for a recipe parsed from a source file).
+    `contributor` is the name credited on every record; a recipe always has one.
     """
     recipes, features = analysis.recipes, analysis.features
     members_of_rep: dict[int, list[int]] = defaultdict(list)
@@ -810,8 +814,7 @@ def consolidate(
     out = []
     for canonical, indexes, base in sorted(records):
         recipe = copy.deepcopy(recipes[canonical])
-        if contributor is not None:
-            recipe["contributor"] = contributor
+        recipe["contributor"] = contributor
         sources = []
         for i in indexes:
             ref = _source_ref(recipes[i])
@@ -1255,11 +1258,17 @@ def run(
         skip_dirs: Folders inside `recipe_dir` to leave out.
         nutrition_index: When given, nutrition is calculated for the merged recipes.
         sections: How recipes get their section.
-        contributor: The name credited on the consolidated recipes.
+        contributor: The name credited on the consolidated recipes; required when
+            `consolidated_dir` is given, since a recipe always has a contributor.
 
     Returns:
         The report dict.
+
+    Raises:
+        ValueError: `consolidated_dir` is given but `contributor` is not.
     """
+    if consolidated_dir is not None and not contributor:
+        raise ValueError("A contributor name is required to write consolidated recipes")
     sections = sections or SectionRules()
     recipes, files_read, failures = parse_collection(recipe_dir, supported_extensions, skip_dirs)
     assign_sections(recipes, recipe_dir, sections)
@@ -1272,8 +1281,10 @@ def run(
     (report_dir / "review_list.md").write_text(
         review_list_markdown(report, recipe_dir), encoding="utf-8"
     )
-    if consolidated_dir is not None:
-        consolidated = consolidate(analysis, nutrition_index, sections.hidden, contributor)
+    if consolidated_dir is not None and contributor:  # always set here: checked above
+        consolidated = consolidate(
+            analysis, nutrition_index, sections.hidden, contributor=contributor
+        )
         write_consolidated(consolidated, consolidated_dir)
         report["summary"]["recipes_after_consolidation"] = len(consolidated)
     return report
@@ -1320,6 +1331,7 @@ if __name__ == "__main__":
         and cache is not None
         and (cache.exists() or (fdc_dir and Path(fdc_dir).exists()))
     ):
+        require_reviewed_food_files()
         nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
     logger.info(
         "Nutrition: %s",

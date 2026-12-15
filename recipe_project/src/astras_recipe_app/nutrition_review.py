@@ -31,6 +31,7 @@ from astras_recipe_app.calculate_nutrition import (
     check_ingredient,
     load_or_build_index,
     match_name,
+    require_reviewed_food_files,
 )
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
@@ -260,6 +261,7 @@ def main(argv: list[str] | None = None) -> dict:
     configure_logging_from_config(config)
     paths = config["paths"]
     fdc_dir = paths.get("nutritional_db_dir")
+    require_reviewed_food_files()
     index = load_or_build_index(
         Path(fdc_dir) if fdc_dir else None,
         require_path(config, "nutrition_index_cache"),

@@ -26,6 +26,7 @@ from astras_recipe_app.calculate_nutrition import (
     match_name,
     portion_unit,
 )
+from astras_recipe_app.config_utils import ConfigError
 from astras_recipe_app.schema_validator import validate_recipe
 
 ALL_FIELDS = {
@@ -666,3 +667,15 @@ def test_water_adds_nothing_whatever_the_amount():
     )
     assert nutrition["status"] == "calculated"
     assert nutrition["amounts"]["calories_kcal"] == 304
+
+
+def test_missing_reviewed_food_files_are_an_error_not_silence(tmp_path, monkeypatch):
+    aliases = tmp_path / "food_aliases.yaml"
+    aliases.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(calculate_nutrition, "DEFAULT_ALIAS_PATH", aliases)
+    monkeypatch.setattr(
+        calculate_nutrition, "DEFAULT_ADDENDUM_PATH", tmp_path / "food_addendum.yaml"
+    )
+
+    with pytest.raises(ConfigError, match="food_addendum.yaml"):
+        calculate_nutrition.require_reviewed_food_files()
