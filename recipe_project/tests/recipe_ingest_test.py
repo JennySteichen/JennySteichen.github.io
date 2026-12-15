@@ -361,7 +361,7 @@ def test_recipe_without_headings_and_wrapped_steps():
     recipe = _parse(
         [
             "RECIPE: Dosa Crepe Pancakes",
-            "SOURCE: Jenny Steichen",
+            "SOURCE: Pat Example",
             "2 cups rice",
             "salt (to taste)",
             "1) Rinse rice in cold water.",
@@ -621,7 +621,7 @@ def test_read_docx_includes_tables(tmp_path):
     merged.cell(0, 0).merge(merged.cell(0, 1)).text = "Serves 4"
     # A fill-in content control (Raw/Almond Vanilla Ice Cream.docx keeps its
     # whole recipe in these).
-    paragraph = doc.add_paragraph("Author: Jenny Steichen")._p
+    paragraph = doc.add_paragraph("Author: Pat Example")._p
     sdt, content = OxmlElement("w:sdt"), OxmlElement("w:sdtContent")
     paragraph.addprevious(sdt)
     content.append(paragraph)
@@ -636,7 +636,7 @@ def test_read_docx_includes_tables(tmp_path):
         "2 cups flax seeds",
         "Soak the seeds.",
         "Serves 4",  # once, though the merged cell spans two columns
-        "Author: Jenny Steichen",
+        "Author: Pat Example",
     ]
 
 
@@ -645,8 +645,15 @@ def test_read_docx_includes_tables(tmp_path):
 # -------------------------
 
 
+def test_ingest_credits_the_given_contributor(tmp_path):
+    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None, contributor="User 1")
+
+    recipes = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.rglob("*.json")]
+    assert {r["contributor"] for r in recipes} == {"User 1"}
+
+
 def test_ingest_format_fixtures(tmp_path):
-    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None)
+    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None, contributor="User 1")
 
     recipes = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.rglob("*.json")]
     titles = sorted(r["title"] for r in recipes)

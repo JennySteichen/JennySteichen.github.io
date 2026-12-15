@@ -18,7 +18,13 @@ from PIL import Image
 from slugify import slugify
 
 from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir, require_path
+from config_utils import (
+    DEFAULT_CONFIG_PATH,
+    load_config,
+    require_contributor,
+    require_dir,
+    require_path,
+)
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
 from ingredient_parsing import (
@@ -166,7 +172,7 @@ _SEPARATOR_RE = re.compile(r"^[\W_]+$")
 _CATEGORY_RE = re.compile(r"^category\s*:\s*(\S.*)$", re.IGNORECASE)
 
 
-# "SOURCE: Jenny Steichen", "Author: ...", "Last Updated: 9/4/2009" -- labeled
+# "SOURCE: Pat Example", "Author: ...", "Last Updated: 9/4/2009" -- labeled
 # details about a recipe, not part of its ingredients.
 _METADATA_LABEL_RE = re.compile(
     r"^(?:source|author|category|cuisine|tags|keys|last updated|adapted from|from)\s*:",
@@ -755,7 +761,7 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
             nutrition_sets[-1].append(line)
         elif current_section == "ingredients":
             if not has_headings and (_METADATA_LABEL_RE.match(line) or _URL_RE.match(line)):
-                continue  # "SOURCE: Jenny Steichen" or a web address above the list
+                continue  # "SOURCE: Pat Example" or a web address above the list
             if is_ingredient_debris(line):
                 logger.debug("Not an ingredient, dropped: %s", line)
             elif is_ingredient_heading(line):
@@ -786,7 +792,7 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         "id": None,
         "title": title,
         "author": None,
-        "contributor": "Jenny Steichen",
+        "contributor": None,  # set from the config's `contributor` (see process_recipe_dir)
         "meal_type": meal_type,
         "category": category,
         "source": {"file_path": resolved_source_path, "file_type": source_path.suffix[1:]},
@@ -932,7 +938,7 @@ def _has_structure(block):
 
 
 def process_recipe_dir(
-    recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None
+    recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None, *, contributor
 ):
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
@@ -966,6 +972,7 @@ def process_recipe_dir(
                 continue
 
             recipe["id"] = recipe_id
+            recipe["contributor"] = contributor
 
             title = recipe.get("title", "<unknown>")
 
@@ -1036,6 +1043,7 @@ if __name__ == "__main__":
     config = load_config(args.config)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
 
+    contributor = require_contributor(config)
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
@@ -1074,4 +1082,5 @@ if __name__ == "__main__":
         json_recipe_dir=json_recipe_dir,
         nutrition_index=nutrition_index,
         supported_extensions=supported_extensions,
+        contributor=contributor,
     )

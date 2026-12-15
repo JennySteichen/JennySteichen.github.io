@@ -13,6 +13,7 @@ from config_utils import (
     ConfigError,
     load_config,
     load_env_file,
+    require_contributor,
     require_dir,
     require_path,
     resolve_path,
@@ -107,3 +108,45 @@ def test_an_override_replaces_the_configured_path(tmp_path):
     config = {"paths": {"recipe_dir": "nowhere"}}
 
     assert require_dir(config, "recipe_dir", str(tmp_path)) == tmp_path
+
+
+def test_a_configured_contributor_is_used_without_asking():
+    def refuse(prompt):
+        raise AssertionError("should not ask")
+
+    assert (
+        require_contributor({"contributor": "  User 1 "}, ask=refuse, interactive=True) == "User 1"
+    )
+
+
+def test_a_missing_contributor_is_asked_for():
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return "User 2"
+
+    assert require_contributor({}, ask=ask, interactive=True) == "User 2"
+    assert "contributor" in prompts[0]
+
+
+def test_a_blank_answer_is_asked_again():
+    answers = iter(["", "  ", "User 3"])
+
+    assert (
+        require_contributor({"contributor": ""}, ask=lambda _: next(answers), interactive=True)
+        == "User 3"
+    )
+
+
+def test_a_missing_contributor_is_an_error_when_nobody_can_answer():
+    with pytest.raises(ConfigError, match="contributor"):
+        require_contributor({}, interactive=False)
+
+
+def test_closing_input_while_asked_is_an_error():
+    def closed(prompt):
+        raise EOFError
+
+    with pytest.raises(ConfigError, match="contributor"):
+        require_contributor({}, ask=closed, interactive=True)

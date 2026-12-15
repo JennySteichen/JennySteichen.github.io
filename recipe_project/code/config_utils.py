@@ -21,6 +21,7 @@ needs with require_path() or require_dir().
 
 import os
 import re
+import sys
 from pathlib import Path
 
 import yaml
@@ -97,3 +98,30 @@ def require_dir(config, key, override=None) -> Path:
     if not path.is_dir():
         raise ConfigError(f"{key} does not exist: {path}")
     return path
+
+
+def require_contributor(config, ask=input, interactive=None) -> str:
+    """
+    The name credited as contributor of ingested recipes: `contributor` from
+    the config. When it is missing or blank, ask at the terminal (`ask` takes
+    the prompt, and `interactive` says whether anyone is there to answer;
+    both are parameters so tests can supply them). The answer is used for
+    this run only: add it to config.yaml to stop being asked.
+    Raises ConfigError when it is not set and nobody can be asked.
+    """
+    name = str(config.get("contributor") or "").strip()
+    if name:
+        return name
+    if interactive is None:
+        interactive = sys.stdin.isatty()
+    not_set = ConfigError(
+        "contributor is not set: add `contributor: Your Name` to config/config.yaml"
+    )
+    if not interactive:
+        raise not_set
+    while not name:
+        try:
+            name = ask("What name should be listed as the contributor for these recipes? ").strip()
+        except EOFError:
+            raise not_set from None
+    return name

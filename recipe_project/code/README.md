@@ -57,6 +57,10 @@ All configuration is in `recipe_project/config/`:
 
 Scripts find `config/config.yaml` on their own; `--config` chooses another file.
 
+Set `contributor` in `config.yaml` to the name credited on the recipes you ingest. If it is
+missing, ingest asks for a name and uses it for that run only; with no terminal to ask on, it stops
+with an error. A recipe that is already ingested and unchanged keeps its old contributor.
+
 ## Duplicates and rebuilding
 
 From `recipe_project/code/`:

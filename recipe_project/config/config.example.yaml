@@ -1,5 +1,9 @@
 # Copy this file to config.yaml and set RECIPE_DIR and JSON_RECIPE_DIR in
 # recipe_project/.env. config.yaml is local-only and gitignored.
+# Who is credited as the contributor of the recipes you ingest. Replace the
+# placeholder. If it is missing, ingest asks for a name when it runs.
+contributor: "User 1"
+
 paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${JSON_RECIPE_DIR}"
