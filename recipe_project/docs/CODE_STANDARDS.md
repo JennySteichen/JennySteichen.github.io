@@ -173,8 +173,9 @@ astras-recipe-app/
 - A leading `_` marks a module-private name. Every other name is public: it has type hints and a
   docstring. ✅
 - Modules and functions use `snake_case`, with no unclear abbreviations in public names. ✅
-- **No real names or personal details** in code, comments, tests, docs or sample data. Use
-  User 1, User 2 and so on, or made-up names. The contributor on recipes comes from the local
+- **No real names or personal details** in code, comments, tests, docs or sample data: no
+  contributors, users or recipe authors, and no personal blogs. Use User 1, User 2 and so on, or
+  made-up names and `example.com`. The contributor on recipes comes from the local
   `config/config.yaml`. ✅
 
 ## 14. Branches, commits and pull requests

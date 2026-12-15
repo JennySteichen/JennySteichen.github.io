@@ -272,7 +272,7 @@ def is_labeled_title(line):
     return bool(_TITLE_LABEL_RE.match(line))
 
 
-# "Sprouted Mung Lentils2006-03-28T00:00:00Source: Sulaksnha Devi" -- an .odt
+# "Sprouted Mung Lentils2006-03-28T00:00:00Source: Pat Example" -- an .odt
 # date field (and whatever follows it) glued onto the recipe name.
 _GLUED_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}.*$")
 
@@ -941,7 +941,7 @@ def parse_source_file(file_path: Path, nutrition_index=None) -> list[dict]:
     resolved_source_path = str(file_path.resolve())
     # After a file's first recipe, a block with no headings and no numbered
     # steps is a leftover piece of the recipe before it ("One Important Tip",
-    # "© Explorer Momma", "Tips"), not a recipe of its own.
+    # "© Example Blog", "Tips"), not a recipe of its own.
     blocks = [blocks[0], *[b for b in blocks[1:] if _has_structure(b)]] if blocks else []
     recipes = [
         parse_recipe_block(block, meal_type, file_path, resolved_source_path, nutrition_index)

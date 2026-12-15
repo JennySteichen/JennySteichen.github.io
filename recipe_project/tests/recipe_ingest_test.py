@@ -187,7 +187,7 @@ def test_preamble_before_labeled_title_joins_that_recipe():
         # A PDF page header, title case once lowercase "of" is allowed.
         "The Art of Flavor July 10, 2007 Page 38 of 47",
         # Two sentences run together.
-        "Ginger Elizabeth Chocolates in San Francisco and Sacramento. She",
+        "Sample Chocolates in Springfield and Shelbyville. She",
     ],
 )
 def test_separator_and_metadata_lines_are_not_titles(line):
@@ -202,7 +202,7 @@ def test_separator_and_metadata_lines_are_not_titles(line):
         ("Title: Almond Milk", "Almond Milk"),
         ("RECIPE: Mush", "Mush"),
         ("recipe:Holiday Rice", "Holiday Rice"),
-        ("Sprouted Mung Lentils2006-03-28T00:00:00Source: Sulaksnha Devi", "Sprouted Mung Lentils"),
+        ("Sprouted Mung Lentils2006-03-28T00:00:00Source: Pat Example", "Sprouted Mung Lentils"),
         ("Kitchiri2006-04-09T00:00:00Based on recipe in a book", "Kitchiri"),
         ("Almond Milk", "Almond Milk"),
     ],
@@ -220,9 +220,9 @@ def test_clean_title_removes_label(line, expected):
         ("PALAK TOFU", "Palak Tofu"),
         ("Low-fat granola", "Low-fat granola"),  # not all capitals: left alone
         ("okra", "Okra"),
-        ("http://wellnessmama.com/8945/natural-ginger-ale/", "Natural Ginger Ale"),
+        ("http://example.com/8945/natural-ginger-ale/", "Natural Ginger Ale"),
         (
-            "Keto Christmas Crinkle Cookies - Explorer Momma https://example.com/171/print",
+            "Keto Christmas Crinkle Cookies - Example Blog https://example.com/171/print",
             "Keto Christmas Crinkle Cookies",
         ),
     ],
