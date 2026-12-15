@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-14. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-15. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -23,7 +23,8 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 581 tests, coverage 88.9% (floor 80%); ruff and ty clean. No CI.
+(`*_test.py`), 595 tests, coverage 89% (floor 80%); ruff and ty clean. Docstrings
+required on public names (ruff). No CI yet (planned, last commit of the code-standards PR).
 
 ---
 
@@ -33,10 +34,12 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
   foundation PR, and reviews of the nutrition and menu PRs. No work on the open
   PRs until those reviews are in. Then fix each issue on the branch it was
   raised on, merge it up through the later branches, and merge the PRs in order.
-- **Code standards** (its own branch from `fix/pr-feedback`, after the
-  reviews): rename the app to astras-recipe-app, take real names out of code and
-  tests, add the missing docstrings with ruff's checks for them, extend
-  `CODE_STANDARDS.md`, add `CONTRIBUTING.md` and a CI workflow.
+- **Code standards** (branch `feat/code-standards`, from `fix/pr-feedback`;
+  description in `docs/pull_requests/code-standards.md`): done and committed
+  2026-12-15: contributor from the config, docstring checks and the 43 missing
+  docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`. Left: the CI
+  workflow (last commit), then the PR. Moving the code into the target layout
+  is a later, separate PR.
 
 ---
 
@@ -112,15 +115,18 @@ copies or scratch output first; the real folder is only ever read.
   HTML page). Make changes in the source recipe files instead.
 
 **Code standards follow-up:**
-- **Docstrings for every externally visible function** (and class and
-  method), as a rule in `docs/CODE_STANDARDS.md`, enforced by ruff's D101,
-  D102 and D103 checks in `pyproject.toml`. 47 are missing today, in 14 files
-  (most in `recipe_dedup.py` and `recipe_ingest.py`). Its own short branch and
-  PR, after the nutrition and menu PRs.
-- **Decide on a code organization** (folder layout, package vs. loose
-  modules in `code/`, where scripts and libraries go). Look at what standard
-  Python project layouts use, choose one, add it to `docs/CODE_STANDARDS.md`,
-  then move the code in its own PR.
+- ~~**Docstrings for every externally visible function**~~ Done 2026-12-15 on
+  `feat/code-standards`: ruff's D101, D102 and D103 are on, and the 43 missing
+  docstrings are written (the earlier count of 47 was an estimate).
+- ~~**Decide on a code organization**~~ Decided 2026-12-15: the target layout
+  (`astras-recipe-app/`, package `src/astras_recipe_app/`, tests as
+  `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7.
+  **Still to do:** move the code into it, in its own PR, once it is worth doing.
+- **Other standards still open** (marked 🟡 or ⏳ in the standards): keep SQL
+  in the storage layer (`webapp.py` still opens connections), catch specific
+  exceptions instead of `except Exception` (4 places), type hints on every
+  public function, tests that never touch the clock or the network, and
+  versioned database migrations.
 
 **Medium priority:**
 - **Add menus to the app** (roadmap step 5). Meal plans as their own kind of
@@ -157,8 +163,8 @@ copies or scratch output first; the real folder is only ever read.
   - Other "Meat Free Keto" meal-plan blocks remain
     (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
     `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
-  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
-    Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
+  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", a
+    third-party meal plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
     document, "Option 2: From Scratch-Cooked Chickpeas").
   - Some recipes still read with 0 steps. Fixed 2026-12-11: a bare
     "Preparation" heading, and a cooking-step sentence in the ingredient list
@@ -183,6 +189,37 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-15 — Code standards (`feat/code-standards`)
+
+Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
+`docs/pull_requests/code-standards.md`.
+
+- **Contributor comes from the config.** A required `contributor` in
+  `config/config.yaml` replaces a hard-coded name. When it is missing or
+  blank, ingest asks for a name at the terminal (for that run only), and stops
+  with an error when nobody can answer. The example config has a `User 1`
+  placeholder.
+- **No real names anywhere.** Besides the contributor, the names of a recipe
+  author, a blog and a meal-plan author were in a code comment, two tests and
+  this log; they are now made-up names (and `example.com`). The standards say
+  no contributors, users or recipe authors.
+- **Docstrings are checked.** Ruff's D101, D102 and D103 are on, with the
+  google convention and tests exempt; 43 docstrings written in 13 modules, no
+  code changes.
+- **Standards extended.** Layout (the target, nothing moves yet), code
+  organization, configuration, types and docstrings, errors and logging, data
+  integrity, naming and visibility, branches and PRs, CI, and the coverage
+  definition. Coverage is quoted as a whole percentage.
+- **Both `CODE_STANDARDS.md` and `CONTRIBUTING.md`, with little overlap:**
+  the standards are written to be copied to other projects; CONTRIBUTING is
+  this project's setup, working loop and review.
+- **Decisions:** the project is named `astras-recipe-app` (hyphens) with the
+  importable package `astras_recipe_app` (underscores); tests stay
+  `<module>_test.py`; the `config/` folder keeps its name; CI goes in this PR
+  as its own last commit.
+- **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
+  files in `config/` are tracked.
 
 ### 2026-12-14 — Review feedback fixes (`fix/pr-feedback`)
 
