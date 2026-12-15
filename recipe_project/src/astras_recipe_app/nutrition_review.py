@@ -61,7 +61,7 @@ class Problem:
     reasons: Counter = field(default_factory=Counter)
     match: object = None  # the last FoodMatch, for its candidates
 
-    def add(self, raw_text, reason=None, match=None):
+    def add(self, raw_text: str, reason: str | None = None, match: object = None) -> None:
         """Count one more occurrence, keeping up to EXAMPLES_KEPT distinct example lines."""
         self.count += 1
         if reason is not None:
@@ -72,7 +72,7 @@ class Problem:
             self.examples.append(raw_text)
 
 
-def reparse_ingredients(recipe):
+def reparse_ingredients(recipe: dict) -> list[dict]:
     """The recipe's ingredient lines parsed with the current parser."""
     ingredients = []
     for ing in recipe.get("ingredients", []):
@@ -86,7 +86,7 @@ def reparse_ingredients(recipe):
     return ingredients
 
 
-def review(recipes, index):
+def review(recipes: list[dict], index: dict) -> dict:
     """Counts and examples for the report, from (path label, recipe) pairs."""
     statuses = Counter()
     names = defaultdict(Problem)
@@ -135,11 +135,11 @@ def review(recipes, index):
     }
 
 
-def _cell(text):
+def _cell(text: object) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def report_markdown(result, limit=150):
+def report_markdown(result: dict, limit: int = 150) -> str:
     """The nutrition review report as Markdown text.
 
     Args:
@@ -223,7 +223,7 @@ def report_markdown(result, limit=150):
     return "\n".join(lines)
 
 
-def load_recipes(json_recipe_dir):
+def load_recipes(json_recipe_dir: str | Path) -> list[dict]:
     """Every recipe JSON under the folder, skipping files that cannot be read."""
     recipes = []
     for path in sorted(Path(json_recipe_dir).rglob("*.json")):
@@ -234,7 +234,7 @@ def load_recipes(json_recipe_dir):
     return recipes
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> dict:
     """Command line: write the nutrition review report.
 
     Args:

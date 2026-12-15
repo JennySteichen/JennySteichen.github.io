@@ -10,6 +10,8 @@ ingredients. This can under-tag (missing a tag) but will not over-tag
 Do not rely on these tags alone for medical allergy decisions.
 """
 
+from collections.abc import Iterable
+
 MEAT_FISH_POULTRY_KEYWORDS = {
     "chicken",
     "beef",
@@ -125,7 +127,7 @@ GLUTEN_KEYWORDS = {
 }
 
 
-def _ingredient_texts(recipe):
+def _ingredient_texts(recipe: dict) -> list[str]:
     texts = []
     for ingredient in recipe.get("ingredients", []):
         for field in ("normalized_name", "name", "raw_text"):
@@ -135,7 +137,9 @@ def _ingredient_texts(recipe):
     return texts
 
 
-def _contains_any(texts, keywords, exceptions=()):
+def _contains_any(
+    texts: list[str], keywords: Iterable[str], exceptions: Iterable[str] = ()
+) -> bool:
     for text in texts:
         for exception in exceptions:
             text = text.replace(exception, "")
@@ -144,7 +148,7 @@ def _contains_any(texts, keywords, exceptions=()):
     return False
 
 
-def infer_dietary_tags(recipe):
+def infer_dietary_tags(recipe: dict) -> list[str]:
     """
     Return a list of dietary tags inferred from ingredient keyword
     matches. Returns an empty list if the recipe has no parsed

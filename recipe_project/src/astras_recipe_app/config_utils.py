@@ -22,7 +22,9 @@ needs with require_path() or require_dir().
 import os
 import re
 import sys
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import yaml
 
@@ -40,7 +42,7 @@ class ConfigError(Exception):
     pass
 
 
-def load_env_file(env_path):
+def load_env_file(env_path: str | Path) -> None:
     """
     Set variables from a `NAME=value` file (blank lines and # comments
     skipped). Variables already set in the environment win.
@@ -56,7 +58,7 @@ def load_env_file(env_path):
         os.environ.setdefault(name.strip(), value.strip().strip("\"'"))
 
 
-def resolve_path(value, base_dir):
+def resolve_path(value: object, base_dir: Path) -> str | None:
     """A config path: variables filled in, relative paths made absolute from base_dir."""
     if value is None:
         return None
@@ -67,7 +69,7 @@ def resolve_path(value, base_dir):
     return str(path if path.is_absolute() else (base_dir / path).resolve())
 
 
-def load_config(config_path, env_path=DEFAULT_ENV_FILE):
+def load_config(config_path: str | Path, env_path: str | Path = DEFAULT_ENV_FILE) -> dict[str, Any]:
     """Read config.yaml and fill in its `paths`.
 
     Loads the `.env` file first so `${NAME}` variables resolve. Checks no paths and
@@ -99,7 +101,7 @@ def load_config(config_path, env_path=DEFAULT_ENV_FILE):
     return config
 
 
-def require_path(config, key, override=None) -> Path:
+def require_path(config: dict[str, Any], key: str, override: str | Path | None = None) -> Path:
     """
     The path a script needs: `override` when given, else `paths.<key>`.
     Raises ConfigError when neither is set.
@@ -110,7 +112,7 @@ def require_path(config, key, override=None) -> Path:
     return Path(value)
 
 
-def require_dir(config, key, override=None) -> Path:
+def require_dir(config: dict[str, Any], key: str, override: str | Path | None = None) -> Path:
     """Like require_path(), for a folder that must already exist."""
     path = require_path(config, key, override)
     if not path.is_dir():
@@ -118,7 +120,11 @@ def require_dir(config, key, override=None) -> Path:
     return path
 
 
-def require_contributor(config, ask=input, interactive=None) -> str:
+def require_contributor(
+    config: dict[str, Any],
+    ask: Callable[[str], str] = input,
+    interactive: bool | None = None,
+) -> str:
     """
     The name credited as contributor of ingested recipes: `contributor` from
     the config. When it is missing or blank, ask at the terminal (`ask` takes

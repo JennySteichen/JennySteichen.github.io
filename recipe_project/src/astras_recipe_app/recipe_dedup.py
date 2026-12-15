@@ -31,6 +31,7 @@ import logging
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cache
@@ -1177,7 +1178,7 @@ def review_list_markdown(report: dict, recipe_dir: Path | None = None) -> str:
 
 
 def parse_collection(
-    recipe_dir: Path, supported_extensions, skip_dirs: tuple[Path, ...] = ()
+    recipe_dir: Path, supported_extensions: Iterable[str], skip_dirs: tuple[Path, ...] = ()
 ) -> tuple[list[dict], int, list[dict]]:
     """Parse every supported source file under recipe_dir. Read-only."""
     recipes, failures, files_read = [], [], 0
@@ -1222,7 +1223,7 @@ def write_consolidated(recipes: list[dict], out_dir: Path) -> None:
 def run(
     recipe_dir: Path,
     report_dir: Path,
-    supported_extensions,
+    supported_extensions: Iterable[str],
     consolidated_dir: Path | None = None,
     skip_dirs: tuple[Path, ...] = (),
     nutrition_index: dict | None = None,

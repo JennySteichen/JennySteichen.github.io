@@ -40,6 +40,7 @@ def test_consolidated_recipe_fields_survive_import(tmp_path):
 
     assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (1, 0, 0)
     stored = webapp_db.get_recipe(conn, "oat-bake-1")
+    assert stored is not None
     assert stored["variations"] == consolidated["variations"]
     assert stored["adaptations"] == consolidated["adaptations"]
     conn.close()

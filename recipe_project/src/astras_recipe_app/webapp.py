@@ -68,13 +68,13 @@ DbConn = Annotated[webapp_db.Connection, Depends(get_db)]
 
 
 @router.get("/")
-def home():
+def home() -> RedirectResponse:
     """Send the home page to the recipe list."""
     return RedirectResponse(url="/recipes")
 
 
 @router.get("/recipes", response_class=HTMLResponse)
-def recipe_list(request: Request, conn: DbConn):
+def recipe_list(request: Request, conn: DbConn) -> HTMLResponse:
     """The recipe list page, with recipes grouped by meal type."""
     grouped = defaultdict(list)
     for row in webapp_db.list_recipes(conn):
@@ -88,7 +88,7 @@ def recipe_list(request: Request, conn: DbConn):
 
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
-def recipe_detail(request: Request, recipe_id: str, conn: DbConn):
+def recipe_detail(request: Request, recipe_id: str, conn: DbConn) -> HTMLResponse:
     """One recipe's page.
 
     Raises:

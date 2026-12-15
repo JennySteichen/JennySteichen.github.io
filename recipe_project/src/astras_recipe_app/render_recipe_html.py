@@ -145,7 +145,7 @@ def render_all_recipes(
             logger.exception("Failed to render HTML for %s", json_file)
 
 
-def format_quantity(q):
+def format_quantity(q: float | None) -> str:
     """
     Format numeric quantities nicely for cooking:
     - 0.5 -> 1/2
