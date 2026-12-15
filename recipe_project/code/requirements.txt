@@ -1,0 +1,13 @@
+python-docx
+odfpy
+pdfplumber
+rapidfuzz
+pyspellchecker
+python-slugify
+pytesseract
+Pillow
+pyyaml
+jinja2
+jsonschema
+fastapi
+uvicorn

@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Family Recipes</title>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+      margin: 2rem;
+      max-width: 800px;
+    }
+
+    h1 {
+      margin-bottom: 1.5rem;
+    }
+
+    h2 {
+      border-bottom: 1px solid #ccc;
+      padding-bottom: 0.25rem;
+      margin-top: 2rem;
+    }
+
+    ul {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    li {
+      margin-bottom: 0.4rem;
+    }
+
+    a {
+      color: #1a5f3f;
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .empty {
+      color: #666;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Family Recipes</h1>
+
+{% if not grouped %}
+  <p class="empty">No recipes found. Run import_recipes_to_db.py to add some.</p>
+{% endif %}
+
+{% for meal_type, recipes in grouped.items() %}
+  <section>
+    <h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2>
+    <ul>
+      {% for r in recipes %}
+        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a></li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endfor %}
+
+</body>
+</html>

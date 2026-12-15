@@ -1,0 +1,65 @@
+# Copy this file to config.yaml and set RECIPE_DIR and JSON_RECIPE_DIR in
+# recipe_project/.env. config.yaml is local-only and gitignored.
+paths:
+  recipe_dir: "${RECIPE_DIR}"
+  json_recipe_dir: "${JSON_RECIPE_DIR}"
+  libreoffice: "${LIBREOFFICE_PATH}"
+  tesseract: "${TESSERACT_PATH}"
+  nutritional_db_dir: "../nutritional_dbs/FoodData_Central_csv_2025-12-18/FoodData_Central_csv_2025-12-18"
+  nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
+  webapp_db: "../data/webapp.db"
+  dedup_decisions: "../data/dedup_decisions.json"
+
+sections:
+  hidden:
+    - "Testing"
+    - "ToTry"
+    - "Menus"
+    - "Ideas and Menus"
+    - "Nutrarian Recipes"
+  collections:
+    - "Collections"
+  categories:
+    Breakfast: "Breakfasts"
+    Entree: "Main Dishes"
+    Soup: "Main Dishes"
+    Sauces: "Chutneys and Sauces"
+    Condiment: "Chutneys and Sauces"
+    Candy: "Desserts"
+    Dessert: "Desserts"
+    Cookies: "Desserts"
+    Ice Cream: "Desserts"
+    Lunch: "Lunches"
+    Bread: "Breads and Starches"
+    Snack: "Snacks"
+    Appetizers: "Snacks"
+    Drinks: "Beverages"
+    Salad: "Vegetables"
+    Household: "Other"
+
+processing:
+  recursive: true
+  supported_extensions:
+    - ".docx"
+    - ".doc"
+    - ".odt"
+    - ".txt"
+    - ".pdf"
+    - ".png"
+    - ".jpg"
+    - ".jpeg"
+
+logging:
+  level: "INFO"
+
+parsing:
+  allow_multiple_recipes_per_file: true
+  confidence_threshold: 0.7
+
+ingredients:
+  normalize_units: true
+synonym_map: "data/ingredient_synonyms.yaml"
+
+output:
+  pretty_json: true
+  overwrite_existing: false

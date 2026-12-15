@@ -1,0 +1,87 @@
+"""
+Tests for loading config.yaml (config_utils.py).
+
+Run from recipe_project/:  python -m pytest
+"""
+
+import os
+from pathlib import Path
+
+import pytest
+
+from config_utils import ConfigError, load_config, load_env_file, resolve_path
+
+
+def write_config(folder, paths):
+    lines = ["paths:"] + [f'  {key}: "{value}"' for key, value in paths.items()]
+    config_path = folder / "config.yaml"
+    config_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return config_path
+
+
+def test_relative_paths_resolve_from_the_config_folder(tmp_path, monkeypatch):
+    code_dir = tmp_path / "project" / "code"
+    code_dir.mkdir(parents=True)
+    (tmp_path / "Recipes").mkdir()
+    config_path = write_config(
+        code_dir, {"recipe_dir": "../../Recipes", "json_recipe_dir": "../data/json"}
+    )
+    # Run from somewhere else: the paths must not depend on the working folder.
+    monkeypatch.chdir(tmp_path)
+
+    config = load_config(config_path, env_path=tmp_path / "no.env")
+
+    assert Path(config["paths"]["recipe_dir"]) == (tmp_path / "Recipes").resolve()
+    json_dir = Path(config["paths"]["json_recipe_dir"])
+    assert json_dir == (tmp_path / "project" / "data" / "json").resolve()
+    assert json_dir.is_dir()  # created when missing
+
+
+def test_variables_come_from_the_env_file(tmp_path, monkeypatch):
+    # Set then delete so monkeypatch removes what load_env_file sets afterwards.
+    monkeypatch.setenv("RECIPE_TEST_TOOL", "placeholder")
+    monkeypatch.delenv("RECIPE_TEST_TOOL")
+    (tmp_path / "Recipes").mkdir()
+    env_path = tmp_path / ".env"
+    env_path.write_text('# tools\n\nRECIPE_TEST_TOOL="C:/Tools/tool.exe"\n', encoding="utf-8")
+    config_path = write_config(
+        tmp_path,
+        {"recipe_dir": "Recipes", "json_recipe_dir": "json", "tool": "${RECIPE_TEST_TOOL}"},
+    )
+
+    config = load_config(config_path, env_path=env_path)
+
+    assert Path(config["paths"]["tool"]) == Path("C:/Tools/tool.exe")
+
+
+def test_environment_wins_over_the_env_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECIPE_TEST_TOOL", "from-environment")
+    env_path = tmp_path / ".env"
+    env_path.write_text("RECIPE_TEST_TOOL=from-file\n", encoding="utf-8")
+
+    load_env_file(env_path)
+
+    assert os.environ["RECIPE_TEST_TOOL"] == "from-environment"
+
+
+def test_unset_variable_gives_none(tmp_path, monkeypatch):
+    monkeypatch.delenv("RECIPE_TEST_UNSET", raising=False)
+    assert resolve_path("${RECIPE_TEST_UNSET}", tmp_path) is None
+    assert resolve_path(None, tmp_path) is None
+
+
+def test_missing_config_file_is_an_error(tmp_path):
+    with pytest.raises(ConfigError, match="not found"):
+        load_config(tmp_path / "missing.yaml")
+
+
+def test_missing_recipe_dir_is_an_error(tmp_path):
+    config_path = write_config(tmp_path, {"recipe_dir": "nowhere", "json_recipe_dir": "json"})
+    with pytest.raises(ConfigError, match="recipe_dir does not exist"):
+        load_config(config_path, env_path=tmp_path / "no.env")
+
+
+def test_missing_paths_key_is_an_error(tmp_path):
+    config_path = write_config(tmp_path, {"recipe_dir": "."})
+    with pytest.raises(ConfigError, match="Missing required config key"):
+        load_config(config_path, env_path=tmp_path / "no.env")

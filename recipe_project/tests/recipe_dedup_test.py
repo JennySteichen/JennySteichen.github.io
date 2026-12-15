@@ -1,0 +1,597 @@
+"""
+Tests for local recipe file deduplication (recipe_dedup.py), one or more per
+rule in docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md.
+
+Run from recipe_project/:  python -m pytest
+"""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+import recipe_dedup
+from formatting_utils import SectionRules
+from recipe_dedup import (
+    ADAPTATION,
+    AMBIGUOUS,
+    DIFFERENT,
+    RICHER,
+    SPELLING,
+    analyze,
+    build_report,
+    consolidate,
+    find_adaptations,
+    normalize_title,
+    review_list_markdown,
+    run,
+    write_consolidated,
+)
+from recipe_ingest import parse_recipe_block
+from schema_validator import validate_recipe
+
+OATS = ["1/2 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"]
+OATS_STEPS = [
+    "1) Mix the oats, honey and salt in a bowl.",
+    "2) Stir in the water and bake for 20 minutes at 350.",
+]
+
+
+def make_recipe(title, ingredients, instructions, path="Recipes/a.txt", servings=None):
+    block = [title, "Ingredients", *ingredients, "Instructions", *instructions]
+    recipe = parse_recipe_block(block, "Breakfast", Path(path), path, None)
+    recipe["servings"] = servings
+    return recipe
+
+
+def pair_categories(analysis):
+    return [result.category for _, _, result in analysis.pairs]
+
+
+# -------------------------
+# Normalization helpers
+# -------------------------
+
+
+@pytest.mark.parametrize(
+    "title, expected",
+    [
+        ("Title: Almond Flour Bread", "almond flour bread"),
+        ("RECIPE: Kitchiri", "kitchiri"),
+        ("﻿Kitchiri (Lentil Stew)", "kitchiri"),
+        ("Category: Breakfast", ""),
+        ("Main Preparation:", ""),
+        ("---", ""),
+        ("M(cid:603)(cid:565)(cid:724) Free", ""),
+    ],
+)
+def test_normalize_title(title, expected):
+    assert normalize_title(title) == expected
+
+
+@pytest.mark.parametrize(
+    "line, tag",
+    [
+        ("*For egg-free substitute, I recommend Ener-G egg replacer", "egg-free"),
+        ("- Almond Butter (OR sunflower seed butter, to make this nut-free)", "nut-free"),
+        ("VEGETARIANS: Skip the chicken and use two cans navy beans.", "vegetarian"),
+        ("For a dairy free version: use coconut milk.", "dairy-free"),
+    ],
+)
+def test_explicit_dietary_adaptation_is_found(line, tag):
+    assert find_adaptations([line]) == [(tag, line)]
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "1 cup gluten-free crispy rice cereal",  # describes an ingredient
+        "Cuisine: Gluten-free, Indian",  # a label, not an instruction
+        "1 tsp gelatin, unflavored (or use vegan gelatin)",  # swaps one ingredient only
+        "Use in place of whole milk on cereal.",  # no diet named
+        "stands alone well as a vegetarian recipe",
+    ],
+)
+def test_ambiguous_diet_mention_is_not_an_adaptation(line):
+    assert find_adaptations([line]) == []
+
+
+# -------------------------
+# Exact duplicates
+# -------------------------
+
+
+def test_exact_duplicate_ignores_formatting_differences():
+    odt = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/OatBake.odt")
+    pdf = make_recipe(
+        "Oat Bake",
+        ["½ cup oats", "1 TBSP honey", "2 c water", "1/4 tsp salt"],
+        [
+            "1. Mix the oats, honey and salt in a",
+            "bowl.",
+            "The Art of Flavor June 30, 2010 Page 3 of 47",
+            "2. Stir in the water and bake for 20 minutes at 350.",
+        ],
+        "Pamphlet/ArtofFlavor.pdf",
+    )
+    analysis = analyze([odt, pdf])
+
+    assert analysis.exact_groups == [[0, 1]]
+    merged = consolidate(analysis)
+    assert len(merged) == 1
+    assert [s["file_path"] for s in merged[0]["sources"]] == [
+        "Recipes/OatBake.odt",
+        "Pamphlet/ArtofFlavor.pdf",
+    ]
+
+
+def test_report_names_exact_group_by_a_real_title():
+    junk = make_recipe("Main Preparation:", OATS, OATS_STEPS, "a.pdf")
+    named = make_recipe("Oat Bake", OATS, OATS_STEPS, "b.odt")
+    report = build_report(analyze([junk, named]), 2, [])
+
+    assert report["exact_duplicate_groups"][0]["title"] == "Oat Bake"
+
+
+def test_too_little_content_is_never_merged():
+    a = make_recipe("Notes", [], [], "a.txt")
+    b = make_recipe("Notes", [], [], "b.txt")
+    analysis = analyze([a, b])
+
+    assert analysis.exact_groups == []
+    assert len(consolidate(analysis)) == 2
+
+
+# -------------------------
+# Spelling variants
+# -------------------------
+
+STIR = "3) Stir until it all comes together and serve with almond milk."
+
+
+def test_spelling_variant_keeps_correctly_spelled_copy():
+    typo = make_recipe(
+        "Oat Bake", OATS, [*OATS_STEPS, STIR.replace("together", "togwther")], "a.txt"
+    )
+    right = make_recipe("Oat Bake", OATS, [*OATS_STEPS, STIR], "b.odt")
+    analysis = analyze([typo, right])
+
+    assert pair_categories(analysis) == [SPELLING]
+    assert analysis.pairs[0][2].spelling_fixes == [("togwther", "together")]
+    merged = consolidate(analysis)
+    assert len(merged) == 1
+    assert merged[0]["source"]["file_path"] == "b.odt"
+    assert {s["file_path"] for s in merged[0]["sources"]} == {"a.txt", "b.odt"}
+
+
+def test_misspelled_ingredient_is_corrected_not_treated_as_an_addition():
+    typo = make_recipe("Chutney", [*OATS, "1 tsp corriander powder"], OATS_STEPS, "a.txt")
+    right = make_recipe("Chutney", [*OATS, "1 tsp coriander powder"], OATS_STEPS, "b.odt")
+    merged = consolidate(analyze([typo, right]))
+
+    assert len(merged) == 1
+    assert "1 tsp coriander powder" in [i["raw_text"] for i in merged[0]["ingredients"]]
+    assert "variations" not in merged[0]
+
+
+def test_misspelled_title_keeps_correct_title():
+    typo = make_recipe("Zhuccini Lasagne", OATS, OATS_STEPS, "a.txt")
+    right = make_recipe("Zucchini Lasagne", OATS, OATS_STEPS, "b.txt")
+    merged = consolidate(analyze([typo, right]))
+
+    assert [r["title"] for r in merged] == ["Zucchini Lasagne"]
+
+
+def test_real_word_difference_stays_in_review():
+    # "will" and "with" are both real words: can't tell which is right.
+    a = make_recipe("Oat Bake", OATS, [*OATS_STEPS, STIR.replace("with", "will")], "a.txt")
+    b = make_recipe("Oat Bake", OATS, [*OATS_STEPS, STIR], "b.odt")
+    analysis = analyze([a, b])
+
+    assert pair_categories(analysis) == [AMBIGUOUS]
+    assert len(consolidate(analysis)) == 2
+
+
+def test_typos_in_both_copies_stay_in_review():
+    a = make_recipe("Oat Bake", OATS, [*OATS_STEPS, STIR.replace("together", "togwther")], "a")
+    b = make_recipe("Oat Bake", OATS, [*OATS_STEPS, STIR.replace("almond", "almnd")], "b")
+    analysis = analyze([a, b])
+
+    assert pair_categories(analysis) == [AMBIGUOUS]
+    assert len(consolidate(analysis)) == 2
+
+
+# -------------------------
+# Compatible, richer copies
+# -------------------------
+
+
+def test_richer_copy_with_extra_note_becomes_canonical():
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Oat Bake", OATS, [*OATS_STEPS, "Serve warm."], "rich.docx")
+    analysis = analyze([base, rich])
+
+    assert pair_categories(analysis) == [RICHER]
+    merged = consolidate(analysis)
+    assert len(merged) == 1
+    assert merged[0]["source"]["file_path"] == "rich.docx"
+    assert merged[0]["instructions"][-1] == "Serve warm."
+    assert {s["file_path"] for s in merged[0]["sources"]} == {"base.odt", "rich.docx"}
+    assert "variations" not in merged[0]
+
+
+def test_richer_copy_unclear_ingredient_becomes_labeled_variation():
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], OATS_STEPS, "rich.docx")
+    merged = consolidate(analyze([base, rich]))
+
+    assert len(merged) == 1
+    names = [ing["raw_text"] for ing in merged[0]["ingredients"]]
+    assert "1/2 cup raisins" not in names
+    assert merged[0]["variations"] == [
+        {
+            "label": "Additions in rich.docx",
+            "source_file": "rich.docx",
+            "ingredients": ["1/2 cup raisins"],
+        }
+    ]
+
+
+def test_richer_copy_optional_ingredient_stays_in_ingredients():
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins (optional)"], OATS_STEPS, "rich.docx")
+    merged = consolidate(analyze([base, rich]))
+
+    names = [ing["raw_text"] for ing in merged[0]["ingredients"]]
+    assert "1/2 cup raisins (optional)" in names
+    assert "variations" not in merged[0]
+
+
+def test_copy_with_much_more_text_is_not_treated_as_richer():
+    # Another recipe running into the block is not an improvement.
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    extra = ["Cream Of Vegetable Soup: simmer broth, onions and vegetables, then blend."] * 4
+    bloated = make_recipe("Oat Bake", OATS, [*OATS_STEPS, *extra], "bloated.docx")
+    analysis = analyze([base, bloated])
+
+    assert pair_categories(analysis) == [AMBIGUOUS]
+    assert len(consolidate(analysis)) == 2
+
+
+def test_conflicting_quantities_are_flagged_not_merged():
+    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "a.odt")
+    b = make_recipe(
+        "Oat Bake", ["1 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"], OATS_STEPS
+    )
+    analysis = analyze([a, b])
+
+    assert pair_categories(analysis) == [AMBIGUOUS]
+    assert analysis.pairs[0][2].near_identical is False  # 3 of 5 distinct lines shared
+    assert len(consolidate(analysis)) == 2
+
+
+def test_richer_copies_that_conflict_with_each_other_go_to_review():
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    nuts = make_recipe("Oat Bake", OATS, [*OATS_STEPS, "Top with walnuts."], "nuts.odt")
+    fruit = make_recipe("Oat Bake", OATS, [*OATS_STEPS, "Top with berries."], "fruit.odt")
+    analysis = analyze([base, nuts, fruit])
+
+    assert analysis.clusters == []
+    assert analysis.review_clusters == [[0, 1, 2]]
+    assert len(consolidate(analysis)) == 3
+
+
+def test_junk_canonical_title_borrows_a_real_title():
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Main Preparation:", OATS, [*OATS_STEPS, "Serve warm."], "rich.pdf")
+    merged = consolidate(analyze([base, rich]))
+
+    assert len(merged) == 1
+    assert merged[0]["title"] == "Oat Bake"
+
+
+# -------------------------
+# Dietary adaptations
+# -------------------------
+
+
+def test_dietary_adaptation_is_kept_separate_and_searchable():
+    plain = make_recipe("Muffins", ["2 eggs", *OATS], OATS_STEPS, "plain.odt")
+    adapted = make_recipe(
+        "Muffins",
+        ["2 eggs", *OATS],
+        [*OATS_STEPS, "For egg-free version: use 2 flax eggs instead of the eggs."],
+        "adapted.odt",
+    )
+    analysis = analyze([plain, adapted])
+
+    assert pair_categories(analysis) == [ADAPTATION]
+    merged = {r["source"]["file_path"]: r for r in consolidate(analysis)}
+    assert len(merged) == 2
+    assert "egg-free" in merged["adapted.odt"]["tags"]
+    assert merged["adapted.odt"]["adaptations"][0]["tag"] == "egg-free"
+    assert "egg-free" not in merged["plain.odt"]["tags"]
+
+
+# -------------------------
+# Materially different and ambiguous
+# -------------------------
+
+
+def test_same_name_different_recipe_is_kept_separate():
+    a = make_recipe(
+        "Granola",
+        ["3 cups rolled oats", "1/2 cup maple syrup", "1/2 cup pecans"],
+        [
+            "Toss the oats with maple syrup and pecans, spread on a tray and bake for 40 minutes.",
+            "Stir every ten minutes so the edges do not burn.",
+        ],
+        "a.odt",
+    )
+    b = make_recipe(
+        "Granola",
+        ["2 cups puffed amaranth", "1 cup coconut flakes", "3 Tbsp coconut oil", "1 banana"],
+        [
+            "Melt the coconut oil, mash in the banana, fold through amaranth and coconut.",
+            "Press into a lined pan and chill overnight before cutting into clusters.",
+        ],
+        "b.odt",
+    )
+    analysis = analyze([a, b])
+
+    assert pair_categories(analysis) == [DIFFERENT]
+    assert len(consolidate(analysis)) == 2
+
+
+def test_different_titles_with_same_ingredients_are_flagged():
+    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "a.odt")
+    b = make_recipe("Breakfast Squares", OATS, ["Combine everything and bake."], "b.odt")
+    analysis = analyze([a, b])
+
+    assert pair_categories(analysis) == [AMBIGUOUS]
+    assert len(consolidate(analysis)) == 2
+
+
+# -------------------------
+# Review decisions
+# -------------------------
+
+
+def conflicting_pair():
+    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Book/a.txt")
+    b = make_recipe(
+        "Oat Bake",
+        ["1 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"],
+        OATS_STEPS,
+        "Recipes/Book/b.txt",
+    )
+    return a, b
+
+
+VERSIONS = {
+    "A": {"file": "Book/a.txt", "title": "Oat Bake"},
+    "B": {"file": "Book/b.txt", "title": "oat bake"},  # title match ignores case
+}
+
+
+def test_keep_decision_merges_versions_into_chosen_one():
+    a, b = conflicting_pair()
+    analysis = analyze([a, b], [{"name": "Oat Bake", "versions": VERSIONS, "keep": "B"}])
+
+    assert analysis.decision_problems == []
+    assert analysis.decision_for_pair(0, 1) == "Oat Bake"
+    merged = consolidate(analysis)
+    assert len(merged) == 1
+    assert merged[0]["source"]["file_path"] == "Recipes/Book/b.txt"
+    assert len(merged[0]["sources"]) == 2
+
+
+def test_keep_latest_file_uses_newest_source(tmp_path):
+    old, new = tmp_path / "old.txt", tmp_path / "new.txt"
+    old.write_text("x", encoding="utf-8")
+    new.write_text("x", encoding="utf-8")
+    os.utime(old, (1_000_000, 1_000_000))
+    a, b = conflicting_pair()
+    a["source"]["file_path"], b["source"]["file_path"] = str(new), str(old)
+    versions = {
+        "A": {"file": "new.txt", "title": "Oat Bake"},
+        "B": {"file": "old.txt", "title": "Oat Bake"},
+    }
+
+    merged = consolidate(
+        analyze([a, b], [{"name": "x", "versions": versions, "keep": "latest_file"}])
+    )
+
+    assert merged[0]["source"]["file_path"] == str(new)
+
+
+def test_ignore_decision_drops_versions():
+    a, b = conflicting_pair()
+    other = make_recipe("Granola", ["3 cups oats", "1 cup nuts"], ["Bake it."], "c.txt")
+    analysis = analyze([a, b, other], [{"name": "x", "versions": VERSIONS, "ignore": True}])
+
+    assert [r["title"] for r in consolidate(analysis)] == ["Granola"]
+
+
+def test_separate_decision_with_edits():
+    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Book/a.txt")
+    b = make_recipe("Oat Bake", OATS, [*OATS_STEPS, "Serve warm."], "Recipes/Book/b.txt")
+    b["meal_type"] = "Veggie"
+    decision = {
+        "name": "Oat Bake",
+        "versions": VERSIONS,
+        "separate": True,
+        "edits": {"B": {"title": "Oat Bake 2"}, "A": {"meal_type_like": "B"}},
+    }
+    merged = consolidate(analyze([a, b], [decision]))  # would be a richer merge otherwise
+
+    assert sorted((r["title"], r["meal_type"]) for r in merged) == [
+        ("Oat Bake", "Veggie"),
+        ("Oat Bake 2", "Veggie"),
+    ]
+
+
+def test_different_recipes_with_one_name_are_numbered():
+    # From the 2026-12-09 review: "Kitchiri, Kitchiri 2, ... Kitchiri (Lentil Stew) 4".
+    full = make_recipe("Kitchiri", OATS, [*OATS_STEPS, "Serve."], "a.txt")
+    short = make_recipe("Kitchiri", ["2 cups rice", "1 cup mung dal"], ["Cook."], "b.txt")
+    stew = make_recipe("Kitchiri (Lentil Stew)", ["1 cup lentils", "4 cups water"], [], "c.txt")
+    taken = make_recipe("Kitchiri 2", ["1 cup quinoa", "2 cups water"], ["Simmer."], "d.txt")
+    hidden = make_recipe("Kitchiri", ["1 cup barley", "3 cups water"], ["Boil."], "e.txt")
+    hidden["meal_type"] = "Testing"
+    elsewhere = make_recipe("Kitchiri", ["1 cup millet", "5 cups water"], ["Stew."], "f.txt")
+    elsewhere["meal_type"] = "Recipe Book 3"
+    decisions = [
+        {
+            "name": "keep apart",
+            "versions": {
+                k: {"file": f, "title": t}
+                for k, f, t in [("A", "a.txt", "Kitchiri"), ("B", "b.txt", "Kitchiri")]
+            },
+            "separate": True,
+        }
+    ]
+
+    recipes = [full, short, stew, taken, hidden, elsewhere]
+    titles = [
+        r["title"] for r in consolidate(analyze(recipes, decisions), hidden=frozenset({"Testing"}))
+    ]
+
+    assert sorted(titles) == [
+        "Kitchiri",
+        "Kitchiri",  # the hidden one: not listed, so not numbered
+        "Kitchiri",  # another section: numbers count within a section
+        "Kitchiri (Lentil Stew) 4",
+        "Kitchiri 2",
+        "Kitchiri 3",
+    ]
+
+
+def test_record_from_a_hidden_folder_takes_a_listed_section():
+    backup = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Backups/a.txt")
+    backup["meal_type"] = "Backups"
+    listed = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Breakfasts/a.txt")
+    listed["meal_type"] = "Breakfasts"
+
+    merged = consolidate(analyze([backup, listed]), hidden=frozenset({"Backups"}))
+
+    assert [r["meal_type"] for r in merged] == ["Breakfasts"]
+
+
+def test_unmatched_decision_is_reported_not_applied():
+    a, b = conflicting_pair()
+    versions = {**VERSIONS, "B": {"file": "Book/missing.txt", "title": "Oat Bake"}}
+    analysis = analyze([a, b], [{"name": "Oat Bake", "versions": versions, "keep": "A"}])
+
+    assert len(analysis.decision_problems) == 1
+    assert "version B not found" in analysis.decision_problems[0]
+    assert len(consolidate(analysis)) == 2
+
+
+def test_review_list_leaves_out_decided_recipes():
+    a, b = conflicting_pair()
+    undecided = build_report(analyze([a, b]), 2, [])
+    decided = build_report(
+        analyze([a, b], [{"name": "Oat Bake", "versions": VERSIONS, "keep": "A"}]), 2, []
+    )
+
+    assert "### 1. Oat Bake" in review_list_markdown(undecided)
+    assert "### 1." not in review_list_markdown(decided)
+
+
+# -------------------------
+# Files on disk
+# -------------------------
+
+
+def write_txt(path: Path, title: str, ingredients: list[str], steps: list[str]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = [title, "Ingredients", *ingredients, "Instructions", *steps]
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_run_reports_consolidates_and_leaves_sources_untouched(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+    write_txt(src / "Backups" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+    write_txt(src / "Breakfasts" / "OatBakeNotes.txt", "Oat Bake", OATS, [*OATS_STEPS, "Serve."])
+    before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in src.rglob("*.txt")}
+
+    report = run(src, tmp_path / "report", {".txt"}, tmp_path / "out")
+
+    summary = report["summary"]
+    assert summary["files_read"] == 3
+    assert summary["exact_duplicate_groups"] == 1
+    assert summary["exact_duplicate_extra_copies"] == 1
+    assert summary["compatible_richer_pairs"] == 1
+    assert summary["recipes_after_consolidation"] == 1
+    assert (tmp_path / "report" / "dedup_report.md").exists()
+    saved = json.loads((tmp_path / "report" / "dedup_report.json").read_text(encoding="utf-8"))
+    assert saved["summary"]["candidate_pairs"] == 1
+
+    written = [
+        json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
+    ]
+    assert len(written) == 1
+    assert validate_recipe(written[0]) == []
+    assert len(written[0]["sources"]) == 3
+
+    after = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in src.rglob("*.txt")}
+    assert after == before
+
+
+def test_nutrition_is_calculated_on_the_final_record(monkeypatch):
+    seen = []
+
+    def fake_nutrition(recipe, index):
+        seen.append([i["raw_text"] for i in recipe["ingredients"]])
+        return {
+            "per_serving": {},
+            "method": "test",
+            "confidence": "low",
+            "unmatched_ingredients": [],
+        }
+
+    monkeypatch.setattr(recipe_dedup, "calculate_recipe_nutrition", fake_nutrition)
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], OATS_STEPS, "rich.docx")
+    merged = consolidate(analyze([base, rich]), nutrition_index={"foods": {}})
+
+    assert merged[0]["nutrition"]["method"] == "test"
+    assert seen == [OATS]  # raisins moved to a variation before nutrition ran
+    assert validate_recipe(merged[0]) == []
+
+
+def test_consolidated_dir_must_be_new_or_empty(tmp_path):
+    (tmp_path / "existing.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        write_consolidated([], tmp_path)
+
+
+def test_recipe_book_recipes_take_their_category_section(tmp_path):
+    src = tmp_path / "Recipes"
+    book = src / "Collections" / "Recipe Book 3" / "recipes.txt"
+    book.parent.mkdir(parents=True)
+    book.write_text(
+        "Title: Oat Bake\nCategory: Breakfast\nIngredients\n"
+        + "\n".join(OATS)
+        + "\nInstructions\n"
+        + "\n".join(OATS_STEPS)
+        + "\nTitle: Thanksgiving Menu\nCategory: Menu\nIngredients\n1 turkey\n"
+        + "Instructions\nRoast it.\n",
+        encoding="utf-8",
+    )
+    sections = SectionRules.from_config(
+        {"sections": {"collections": ["Collections"], "categories": {"Breakfast": "Breakfasts"}}}
+    )
+
+    run(src, tmp_path / "report", {".txt"}, tmp_path / "out", sections=sections)
+
+    written = [
+        json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
+    ]
+    assert sorted((r["title"], r["meal_type"]) for r in written) == [
+        ("Oat Bake", "Breakfasts"),
+        ("Thanksgiving Menu", "Collections"),  # Menu isn't mapped: not listed
+    ]

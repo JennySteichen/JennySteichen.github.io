@@ -1,0 +1,24 @@
+# Pre-commit checks for recipe_project (trial). See recipe_project/docs/CODE_STANDARDS.md.
+# Runs only on staged Python files under recipe_project/.
+#   Turn on:  pre-commit install      Turn off:  pre-commit uninstall
+# Keep the ruff/ty versions here in sync with recipe_project/requirements-dev.txt.
+files: ^recipe_project/.*\.py$
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+      - id: ruff-format
+        args: [--check]
+
+  - repo: local
+    hooks:
+      - id: ty
+        name: ty check
+        # --project picks up recipe_project/pyproject.toml; --python points ty at the project
+        # venv for third-party imports (pre-commit's own env would otherwise hide it).
+        entry: ty check --project recipe_project --python recipe_project/.venv
+        language: python
+        additional_dependencies: ["ty==1.3.0"]
+        types: [python]
