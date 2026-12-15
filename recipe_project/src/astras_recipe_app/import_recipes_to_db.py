@@ -31,12 +31,16 @@ To wipe the database during testing, pass --reset explicitly:
 
 import argparse
 import logging
-from pathlib import Path
 
 from astras_recipe_app import webapp_db
-from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    load_config,
+    require_dir,
+    require_path,
+)
 from astras_recipe_app.formatting_utils import hidden_sections
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 
 CONFIG_PATH = DEFAULT_CONFIG_PATH
 logger = logging.getLogger(__name__)
@@ -61,9 +65,9 @@ def main():
     args = parser.parse_args()
 
     config = load_config(CONFIG_PATH)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     json_recipe_dir = require_dir(config, "json_recipe_dir", args.json_dir)
-    db_path = Path(config["paths"].get("webapp_db", "../data/webapp.db"))
+    db_path = require_path(config, "webapp_db")
 
     conn = webapp_db.init_db(db_path)
 

@@ -32,7 +32,12 @@ from astras_recipe_app.calculate_nutrition import (
     load_or_build_index,
     match_name,
 )
-from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    load_config,
+    require_dir,
+    require_path,
+)
 from astras_recipe_app.ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
@@ -40,11 +45,10 @@ from astras_recipe_app.ingredient_parsing import (
     parse_ingredient_line,
     split_ingredient_line,
 )
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parents[2] / "data" / "nutrition_review.md"
 
 # Problems that a reviewed alias can fix, as opposed to amounts.
 MATCH_REASONS = {"no match", "no exact match", "ambiguous"}
@@ -247,21 +251,23 @@ def main(argv: list[str] | None = None) -> dict:
         help="YAML config (default: config/config.yaml)",
     )
     parser.add_argument("--json_recipe_dir", help="Override paths.json_recipe_dir from config")
-    parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="Report file to write")
+    parser.add_argument(
+        "--output", help="Report file to write (default: paths.nutrition_review_file)"
+    )
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     paths = config["paths"]
     fdc_dir = paths.get("nutritional_db_dir")
     index = load_or_build_index(
         Path(fdc_dir) if fdc_dir else None,
-        Path(paths.get("nutrition_index_cache", "nutrition_index.json")),
+        require_path(config, "nutrition_index_cache"),
     )
     recipes = load_recipes(require_dir(config, "json_recipe_dir", args.json_recipe_dir))
     result = review(recipes, index)
 
-    output = Path(args.output)
+    output = require_path(config, "nutrition_review_file", args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(report_markdown(result), encoding="utf-8")
     logger.info("Nutrition review written: %s", output)

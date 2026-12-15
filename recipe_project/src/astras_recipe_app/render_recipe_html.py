@@ -6,14 +6,13 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 
 logger = logging.getLogger(__name__)
 
-# The template sits next to this file; HTML output goes to recipe_project/html_files
-# (gitignored). Recipe JSON comes from config paths.json_recipe_dir.
+# The template sits next to this file. Recipe JSON comes from config paths.json_recipe_dir and
+# the HTML pages go to paths.html_dir.
 template_dir = Path(__file__).resolve().parent
-all_recipes_html_path = template_dir.parents[1] / "html_files"
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
@@ -173,12 +172,17 @@ def format_quantity(q: float | None) -> str:
 
 
 if __name__ == "__main__":
-    from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+    from astras_recipe_app.config_utils import (
+        DEFAULT_CONFIG_PATH,
+        load_config,
+        require_dir,
+        require_path,
+    )
 
     config = load_config(DEFAULT_CONFIG_PATH)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     render_all_recipes(
         require_dir(config, "json_recipe_dir"),
         template_dir,
-        all_recipes_html_path,
+        require_path(config, "html_dir"),
     )

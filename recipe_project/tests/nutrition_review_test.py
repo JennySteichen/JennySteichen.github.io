@@ -126,7 +126,14 @@ def test_main_writes_the_report(tmp_path, monkeypatch):
     recipes_dir = tmp_path / "json"
     recipes_dir.mkdir()
     (recipes_dir / "a.json").write_text(json.dumps(recipe("1 cup rolled oats")))
-    config = {"paths": {"json_recipe_dir": str(recipes_dir)}, "logging": {"level": "WARNING"}}
+    config = {
+        "paths": {
+            "json_recipe_dir": str(recipes_dir),
+            "nutrition_index_cache": str(tmp_path / "cache.json"),
+            "nutrition_review_file": str(tmp_path / "configured" / "review.md"),
+        },
+        "logging": {"level": "WARNING"},
+    }
     monkeypatch.setattr(nutrition_review, "load_config", lambda path: config)
     monkeypatch.setattr(
         nutrition_review, "load_or_build_index", lambda fdc_dir, cache: make_index()
@@ -137,3 +144,25 @@ def test_main_writes_the_report(tmp_path, monkeypatch):
 
     assert result["statuses"] == {"calculated": 1}
     assert output.read_text(encoding="utf-8").startswith("# Nutrition review")
+
+
+def test_main_writes_to_the_configured_report_file_by_default(tmp_path, monkeypatch):
+    recipes_dir = tmp_path / "json"
+    recipes_dir.mkdir()
+    (recipes_dir / "a.json").write_text(json.dumps(recipe("1 cup rolled oats")))
+    report = tmp_path / "configured" / "review.md"
+    config = {
+        "paths": {
+            "json_recipe_dir": str(recipes_dir),
+            "nutrition_index_cache": str(tmp_path / "cache.json"),
+            "nutrition_review_file": str(report),
+        },
+    }
+    monkeypatch.setattr(nutrition_review, "load_config", lambda path: config)
+    monkeypatch.setattr(
+        nutrition_review, "load_or_build_index", lambda fdc_dir, cache: make_index()
+    )
+
+    nutrition_review.main([])
+
+    assert report.read_text(encoding="utf-8").startswith("# Nutrition review")

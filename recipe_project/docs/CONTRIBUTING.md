@@ -16,7 +16,8 @@ Run from `recipe_project/`:
 2. Copy `config/config.example.yaml` to `config/config.yaml`, and set `contributor` to your name.
 3. Copy `.env.example` to `.env` and set the folders and tool locations it lists.
    `config/config.yaml` and `.env` stay on your machine; never commit them.
-   Keep the install editable (`-e`): the code finds `config/` and `data/` from its own location.
+   The code finds `config.yaml` from its own location (an editable install). For any other install,
+   set `ASTRAS_RECIPE_CONFIG` to the path of your `config.yaml`.
 4. Optional: `pre-commit install` (once per clone) to run ruff and `ty` on staged files before each
    commit.
 

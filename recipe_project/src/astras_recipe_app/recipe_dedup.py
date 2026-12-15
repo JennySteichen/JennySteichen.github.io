@@ -49,7 +49,7 @@ from astras_recipe_app.config_utils import (
     require_dir,
 )
 from astras_recipe_app.formatting_utils import SectionRules
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id, is_source_candidate
 from astras_recipe_app.schema_validator import validate_recipe
 
@@ -1297,7 +1297,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     config = load_config(args.config)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     recipe_ingest.config = config
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     # Only a consolidated collection holds recipes to credit; a report alone needs no name.
@@ -1313,8 +1313,13 @@ if __name__ == "__main__":
     # Optional: without the FDC data, records keep nutrition: null.
     nutrition_index = None
     fdc_dir = config["paths"].get("nutritional_db_dir")
-    cache = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
-    if args.consolidated_dir and (cache.exists() or (fdc_dir and Path(fdc_dir).exists())):
+    cache_setting = config["paths"].get("nutrition_index_cache")
+    cache = Path(cache_setting) if cache_setting else None
+    if (
+        args.consolidated_dir
+        and cache is not None
+        and (cache.exists() or (fdc_dir and Path(fdc_dir).exists()))
+    ):
         nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
     logger.info(
         "Nutrition: %s",

@@ -37,7 +37,7 @@ def test_recipe_list_detail_and_unknown_recipe_routes(
     finally:
         conn.close()
 
-    monkeypatch.setattr(webapp, "configure_logging", lambda _level: tmp_path / "test.log")
+    monkeypatch.setattr(webapp, "configure_logging_from_config", lambda _config: None)
     app = webapp.create_app(config={"logging": {"level": "ERROR"}}, db_path=db_path)
 
     with TestClient(app) as client:

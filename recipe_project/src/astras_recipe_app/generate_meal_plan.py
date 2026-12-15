@@ -12,10 +12,11 @@ from astras_recipe_app.config_utils import (
     ConfigError,
     load_config,
     require_dir,
+    require_path,
 )
 from astras_recipe_app.formatting_utils import hidden_sections
 from astras_recipe_app.grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.meal_plan import (
     MealPlanError,
     MenuManifest,
@@ -29,7 +30,6 @@ from astras_recipe_app.meal_plan import (
 from astras_recipe_app.render_meal_plan_odt import render_meal_plan_odt
 
 logger = logging.getLogger(__name__)
-PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -82,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Output ODT path (default: data/meal_plans/YYYYMMDDMealPlan.odt)",
+        help="Output ODT path (default: YYYYMMDDMealPlan.odt in paths.meal_plan_dir)",
     )
     args = parser.parse_args(argv)
     if args.manifest and (args.servings is not None or args.recipe_yield is not None):
@@ -90,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         config = load_config(args.config)
-        configure_logging(config.get("logging", {}).get("level", "INFO"))
+        configure_logging_from_config(config)
         recipe_dir = require_dir(config, "json_recipe_dir", args.recipe_json_dir)
         if args.recipe:
             manifest, selected, warnings, as_written = _single_recipe(
@@ -142,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             name = "MealPlan"
         output_path = args.output or (
-            PROJECT_ROOT / "data" / "meal_plans" / f"{printed_date.strftime('%Y%m%d')}{name}.odt"
+            require_path(config, "meal_plan_dir") / f"{printed_date.strftime('%Y%m%d')}{name}.odt"
         )
         if output_path.exists():
             raise MealPlanError(

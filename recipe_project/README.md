@@ -55,15 +55,21 @@ All configuration is in `recipe_project/config/`:
 | `food_aliases.yaml` | reviewed matches of ingredient names to USDA foods |
 | `food_addendum.yaml` | nutrition for foods USDA doesn't have, with sources |
 
-Scripts find `config/config.yaml` on their own; `--config` chooses another file.
+Scripts find `config/config.yaml` on their own; `--config` chooses another file. Where the program
+writes is set under `paths` in `config.yaml`, not in the code: `log_file` (leave it out to log to
+the console only), `meal_plan_dir`, `nutrition_review_file`, `html_dir` and `webapp_db`, each
+relative to the `config/` folder. `config.example.yaml` has all of them.
 
 Set `contributor` in `config.yaml` to the name credited on the recipes you ingest or consolidate.
 If it is missing, the command asks for a name and uses it for that run only; with no terminal to
 ask on, it stops with an error. A recipe that is already ingested and unchanged keeps its old
 contributor.
 
-The project must be installed in editable mode (`pip install -e`, as above): it finds `config/`
-and `data/` relative to the source files, so a regular install would look in the wrong place.
+The only location the code works out for itself is where `config.yaml` is: the file named by the
+environment variable `ASTRAS_RECIPE_CONFIG` when it is set, otherwise `config/config.yaml` next to
+`src/`. The default is right for the editable install above. If you install the project another
+way (a regular `pip install`), set `ASTRAS_RECIPE_CONFIG` to the full path of your `config.yaml`;
+every other folder comes from that file.
 
 ## Ingest recipes
 
@@ -219,7 +225,7 @@ version.
 - The list is printed in two columns that read top to bottom, then left to
   right.
 
-Output goes to `data/meal_plans/`: `YYYYMMDDMealPlan.odt` for a menu, or the
+Output goes to `paths.meal_plan_dir` (`data/meal_plans/` in the example config): `YYYYMMDDMealPlan.odt` for a menu, or the
 date and recipe title for one recipe (`20261213BlackSoybeanFudgeBrownies.odt`).
 Use `--output path\to\file.odt` to choose another path. Existing files are
 never overwritten. Text is 12 pt or larger.
@@ -228,8 +234,9 @@ never overwritten. Text is 12 pt or larger.
 
 Operational messages use Python's standard `logging` module. The configured
 `logging.level` controls the minimum severity; messages are written to the
-console and to a rotating local log at `data/logs/recipe_project.log` (5 MiB
-per file, with three backups). The `data/` directory is gitignored. Logs can
+console and, when `paths.log_file` is set (`data/logs/recipe_project.log` in the example
+config), to a rotating local log (5 MiB per file, with three backups). The `data/` directory
+is gitignored. Logs can
 include local file paths, so keep them local and do not commit them.
 
 ## Tests and checks

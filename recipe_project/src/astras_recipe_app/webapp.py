@@ -40,8 +40,8 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 from astras_recipe_app import webapp_db
-from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
+from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
 
 CONFIG_PATH = DEFAULT_CONFIG_PATH
@@ -124,8 +124,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         app_config = config if config is not None else load_config(CONFIG_PATH)
-        configure_logging(app_config.get("logging", {}).get("level", "INFO"))
-        app_db_path = db_path or Path(app_config["paths"].get("webapp_db", "../data/webapp.db"))
+        configure_logging_from_config(app_config)
+        app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)

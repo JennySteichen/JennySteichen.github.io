@@ -3,8 +3,12 @@ Loading config.yaml.
 
 All configuration lives in recipe_project/config/: config.yaml (local,
 gitignored; copy config.example.yaml), and the reviewed data files
-grocery_sections.yaml, food_aliases.yaml and food_addendum.yaml. Scripts use
-DEFAULT_CONFIG_PATH, so they find config.yaml from whatever folder they run in.
+grocery_sections.yaml, food_aliases.yaml and food_addendum.yaml. This module is
+the one place that says where config.yaml is: the file named by the environment
+variable ASTRAS_RECIPE_CONFIG when it is set, otherwise config/config.yaml in the
+project folder next to src/. Scripts use DEFAULT_CONFIG_PATH, so they find it from
+whatever folder they run in. Every other folder (data, logs, outputs) is a `paths`
+entry in config.yaml, not a location written in the code.
 
 Per docs/CODE_STANDARDS.md "No local paths": committed config holds no
 absolute or user-specific paths. Under `paths`:
@@ -28,10 +32,26 @@ from typing import Any
 
 import yaml
 
-PROJECT_ROOT = Path(__file__).resolve().parents[2]  # src/astras_recipe_app/ -> src/ -> project
-DEFAULT_ENV_FILE = PROJECT_ROOT / ".env"
-CONFIG_DIR = PROJECT_ROOT / "config"
-DEFAULT_CONFIG_PATH = CONFIG_DIR / "config.yaml"
+CONFIG_ENV_VAR = "ASTRAS_RECIPE_CONFIG"
+
+
+def default_config_path() -> Path:
+    """Where config.yaml is: the file named by `ASTRAS_RECIPE_CONFIG`, else the project's own.
+
+    The project's own is `config/config.yaml` in the folder that holds `src/`. That is found
+    from this file's location, which is only right when the code runs from the source folder
+    (an editable install); a regular install must set the variable.
+    """
+    named = os.environ.get(CONFIG_ENV_VAR)
+    if named:
+        return Path(named).expanduser().resolve()
+    project = Path(__file__).resolve().parents[2]  # src/astras_recipe_app/ -> src/ -> project
+    return project / "config" / "config.yaml"
+
+
+DEFAULT_CONFIG_PATH = default_config_path()
+CONFIG_DIR = DEFAULT_CONFIG_PATH.parent
+DEFAULT_ENV_FILE = CONFIG_DIR.parent / ".env"  # next to the config folder
 
 _VARIABLE_RE = re.compile(r"\$\{(\w+)\}")
 
@@ -89,7 +109,10 @@ def load_config(config_path: str | Path, env_path: str | Path = DEFAULT_ENV_FILE
     config_path = Path(config_path)
 
     if not config_path.exists():
-        raise ConfigError(f"Config file not found: {config_path}")
+        raise ConfigError(
+            f"Config file not found: {config_path}. Set {CONFIG_ENV_VAR} to the path of your "
+            "config.yaml, or pass --config."
+        )
 
     load_env_file(env_path)
     with open(config_path, encoding="utf-8") as f:

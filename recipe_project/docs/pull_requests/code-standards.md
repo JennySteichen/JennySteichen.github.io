@@ -27,7 +27,8 @@ listed under "Behavior that changes", no function behaves differently.
 | Exceptions | The `.docx` fallback catches only the errors a damaged file raises. Ruff's `BLE001` now allows a broad `except Exception` only where one file or recipe is isolated from a batch, with a reason beside it | 4d89a0f |
 | Test order | `pytest-randomly` shuffles the tests on every run. Ten random orders and each test file on its own pass | ee7cfab |
 | Type hints | All functions in `src/` (about 275 hints in nine modules) are typed, and ruff's `ANN` rules require it from now on | e387316, b7389b9, cd8d25d, 2f8fae1, 42e41b7 |
-| Docs | README gets an "Ingest recipes" section and a note that the install must be editable; two docstrings corrected; the final version of this description | (this commit) |
+| Config | The log file, menu documents, nutrition review, HTML pages and database are `paths` settings in `config.yaml` instead of folders written in the code; where the config file itself is gets one definition (`ASTRAS_RECIPE_CONFIG`, else the project's own). A test fails if a location is written in code again | (this commit) |
+| Docs | README gets an "Ingest recipes" section and a note on where `config.yaml` is found; two docstrings corrected; the final version of this description | (this commit) |
 
 ## Reviewing
 
@@ -53,6 +54,11 @@ before it was committed.
   contributor until the collection is rebuilt.
 - **Tests run in a random order.** Each run prints its seed; repeat an order with
   `pytest -p randomly --randomly-seed=<seed>`, or turn the shuffle off with `-p no:randomly`.
+- **Add the new `paths` settings to your `config/config.yaml`:** `log_file` (optional; without it
+  only the console is used), `meal_plan_dir`, `nutrition_review_file` and `html_dir`, each relative
+  to the `config/` folder. Copy them from `config/config.example.yaml`; a command that needs one
+  that is missing stops with a message naming it. A regular (non-editable) install now works if
+  `ASTRAS_RECIPE_CONFIG` names your `config.yaml`.
 - **Dependencies are pinned** to exact versions. To update one, change its version in
   `pyproject.toml`, run the checks, and say so in the PR.
 - **New code must pass more checks.** Ruff now requires docstrings on public names, type hints on
@@ -82,7 +88,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## How it was checked
 
-- **Tests:** 604 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
+- **Tests:** 612 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
   and consolidated output), the
   three damaged-file cases and an unexpected reader error, a run that continues past an unreadable
   file, the record count, and the missing-folder error.
@@ -109,11 +115,14 @@ Everything else is moves, hints and docstrings. These few places behave differen
   and CI together, instead of claiming 3.12 without testing it.
 - **Broad catches stay at three batch boundaries** (one file, one recipe), enforced by a lint rule
   instead of narrowed to lists that the next unusual file would outgrow.
+- **Where things are is configured, not coded.** One value stays in the code, where `config.yaml`
+  is, and an environment variable can change it. Thresholds and fixed lookup tables stay as named
+  constants in the modules; only places and names are moved.
 - **Coverage** is quoted as a whole percentage, not to two decimals.
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 604 tests pass with 89%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 612 tests pass with 89%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -91,12 +91,15 @@ The three checks above run automatically on staged Python files before each comm
 - Machine-specific values (data folders, external tool locations) come from **environment
   variables**. A committed `.env.example` lists every variable with a placeholder value; the real
   `.env` is gitignored. ✅
-- Relative paths resolve from a fixed anchor (the config file's folder, or `Path(__file__)` in
-  code), not from whatever directory the command happens to run in. ✅
+- Relative paths resolve from a fixed anchor (the config file's folder; a module's own location
+  only for files that ship beside it, such as templates), not from whatever directory the command
+  happens to run in. ✅
 
 recipe_project: configuration lives in `config/`. `config/config.yaml` paths are relative to
 `config/` or `${NAME}` variables, filled in by
-`config_utils.load_config` from the environment or `recipe_project/.env`.
+`config_utils.load_config` from the environment or `recipe_project/.env`. The config file itself
+is found by `config_utils.default_config_path()`: the file named by `ASTRAS_RECIPE_CONFIG`, else
+`config/config.yaml` next to `src/`.
 
 ## 6. General
 
@@ -154,6 +157,16 @@ astras-recipe-app/
   (`config.example.yaml`). ✅
 - Settings are loaded in one place (`config_utils.load_config`) and checked where they are used:
   each script asks for the folders and settings it needs. 🟡
+- **No hard-coded places or names.** Folders, file names and the names of things the program
+  reads or writes (logs, outputs, databases, caches) come from `paths` in the config, never from
+  a string or a `__file__` lookup in the code. The one exception is where the config file is
+  (`ASTRAS_RECIPE_CONFIG`, else the project's own `config/config.yaml`, in `config_utils` only), and
+  files that ship beside a module (templates, the schema). `tests/code_standards_test.py` checks
+  this. ✅
+- Settings and fixed tables that are not places (similarity thresholds, unit and keyword tables)
+  are named constants at the top of a module, with a comment saying what they are. Move one into
+  the config when someone needs to change it without editing code; tables a person edits (store
+  sections, food aliases) already live in `config/`. ✅
 - Secrets come from the environment (`.env`, gitignored), never from committed files. ✅
 - A committed example (`config.example.yaml`, `.env.example`) lets a collaborator get started. ✅
 
@@ -237,7 +250,8 @@ percentage).
 - Public names have docstrings (ruff checks this), and there are no real names (section 13).
 - `git diff --check` passes (no whitespace errors).
 - No real user data (recipe collection files, USDA data files), credentials or `.env` included.
-- No local paths in committed code or config (section 5).
+- No local paths in committed code or config (section 5), and no hard-coded places or names in
+  the code (section 9).
 - The pull request has a description file in `docs/pull_requests/` (section 14).
 - The project's progress log and plan are updated (recipe_project: `docs/Plan_Log.md` and
   `docs/Project_Plan.md`).

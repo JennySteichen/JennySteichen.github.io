@@ -10,7 +10,9 @@ from pathlib import Path
 import pytest
 
 from astras_recipe_app.config_utils import (
+    CONFIG_ENV_VAR,
     ConfigError,
+    default_config_path,
     load_config,
     load_env_file,
     require_contributor,
@@ -79,7 +81,7 @@ def test_unset_variable_gives_none(tmp_path, monkeypatch):
 
 
 def test_missing_config_file_is_an_error(tmp_path):
-    with pytest.raises(ConfigError, match="not found"):
+    with pytest.raises(ConfigError, match=f"not found.*{CONFIG_ENV_VAR}"):
         load_config(tmp_path / "missing.yaml")
 
 
@@ -150,3 +152,19 @@ def test_closing_input_while_asked_is_an_error():
 
     with pytest.raises(ConfigError, match="contributor"):
         require_contributor({}, ask=closed, interactive=True)
+
+
+def test_the_config_location_comes_from_the_environment_variable(tmp_path, monkeypatch):
+    named = tmp_path / "elsewhere" / "my_config.yaml"
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(named))
+
+    assert default_config_path() == named.resolve()
+
+
+def test_the_config_location_defaults_to_the_projects_own_config(monkeypatch):
+    monkeypatch.delenv(CONFIG_ENV_VAR, raising=False)
+
+    default = default_config_path()
+
+    assert default.parts[-2:] == ("config", "config.yaml")
+    assert (default.parent.parent / "src" / "astras_recipe_app").is_dir()

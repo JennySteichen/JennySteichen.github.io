@@ -42,7 +42,7 @@ from astras_recipe_app.ingredient_parsing import (
     parse_ingredient_line,
     split_ingredient_line,
 )
-from astras_recipe_app.logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.read_file_utils import convert_doc_to_text, read_text_file_safely
 from astras_recipe_app.schema_validator import validate_recipe
 from astras_recipe_app.stated_nutrition import (
@@ -1121,7 +1121,7 @@ if __name__ == "__main__":
 
     # Load base config
     config = load_config(args.config)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
 
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
@@ -1136,7 +1136,7 @@ if __name__ == "__main__":
     if nutritional_db_dir:
         nutritional_db_dir = Path(nutritional_db_dir)
         if nutritional_db_dir.exists():
-            cache_path = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
+            cache_path = require_path(config, "nutrition_index_cache")
             logger.info("Loading nutrition index (cached at %s)...", cache_path)
             nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)
             logger.info("Nutrition index ready: %s foods.", len(nutrition_index["foods"]))

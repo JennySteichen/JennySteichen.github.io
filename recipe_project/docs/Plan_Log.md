@@ -268,6 +268,15 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   version in use (the packages they pull in are not; a lock file is a later step),
   `httpx2` has a comment, and the CI actions are pinned to commit hashes with the
   version in a comment. A fresh install of the pins passes all four checks.
+- **Where things are comes from the config.** The log file, menu documents,
+  nutrition review, HTML pages and web app database are `paths` entries in
+  `config.yaml` (the example config has them; a missing `log_file` means console
+  only). The only location the code works out is where `config.yaml` is: the
+  `ASTRAS_RECIPE_CONFIG` variable, else the project's own `config/config.yaml`,
+  in `config_utils` alone. A regular install now works once that variable is set.
+  `tests/code_standards_test.py` fails if a module finds a folder from its own
+  location (apart from four that ship templates or the schema) or writes a
+  location in code. The standards add the rule and a PR checklist item.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 
