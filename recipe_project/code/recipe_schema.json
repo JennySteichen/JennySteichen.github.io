@@ -188,7 +188,7 @@
         "unmatched_ingredients": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Counted ingredients that couldn't be matched to a FoodData Central food or converted to grams. Any entry makes the status 'unavailable'. Flagged for manual review, per Project_Plan.md Phase 3."
+          "description": "Counted ingredients that couldn't be matched to a FoodData Central food or converted to grams. Any entry makes the status 'unavailable'. Listed for manual review by nutrition_review.py."
         }
       }
     }

@@ -6,7 +6,6 @@ Run from recipe_project/:  python -m pytest
 """
 
 import json
-import os
 from pathlib import Path
 
 import pytest
@@ -23,7 +22,9 @@ from recipe_dedup import (
     build_report,
     consolidate,
     find_adaptations,
+    normalize_ingredient_line,
     normalize_title,
+    number_same_name_recipes,
     review_list_markdown,
     run,
     write_consolidated,
@@ -124,6 +125,44 @@ def test_exact_duplicate_ignores_formatting_differences():
         "Recipes/OatBake.odt",
         "Pamphlet/ArtofFlavor.pdf",
     ]
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("1-2 tbsp oil", "1/2 tbsp oil"),
+        ("1 (2 oz) can chilies", "1/2 oz can chilies"),
+        ("1.5 cups milk", "1-5 cups milk"),
+        (".5 tsp salt", "5 tsp salt"),
+        ("1 T salt", "1 t salt"),
+    ],
+)
+def test_different_amounts_stay_different(first, second):
+    assert normalize_ingredient_line(first) != normalize_ingredient_line(second)
+
+
+@pytest.mark.parametrize(
+    "first, second",
+    [
+        ("½ cup oats", "1/2 cup oats"),
+        ("1½ cups oats", "1 1/2 cups oats"),
+        ("1-1/2 cups oats", "1 ½ cups oats"),
+        ("2 – 3 cloves garlic", "2-3 cloves garlic"),
+        (".5 tsp salt", "0.5 tsp salt"),
+        ("2tbsp oil", "2 Tbsp oil"),
+        ("2 T oil", "2 tbsp oil"),
+        ("½T. oil", "1/2 Tbsp oil"),
+    ],
+)
+def test_same_amount_written_differently_matches(first, second):
+    assert normalize_ingredient_line(first) == normalize_ingredient_line(second)
+
+
+def test_instructions_with_different_amounts_are_not_exact_duplicates():
+    long = make_recipe("Oat Bake", OATS, ["1) Bake for 1-2 hours."], "a.txt")
+    short = make_recipe("Oat Bake", OATS, ["1) Bake for 1/2 hours."], "b.txt")
+
+    assert analyze([long, short]).exact_groups == []
 
 
 def test_report_names_exact_group_by_a_real_title():
@@ -344,6 +383,40 @@ def test_same_name_different_recipe_is_kept_separate():
     assert len(consolidate(analysis)) == 2
 
 
+def _numbered(*recipes):
+    for recipe in recipes:
+        recipe["title"] = "Tortilla Soup"
+    number_same_name_recipes(list(recipes))
+    return [recipe["title"] for recipe in recipes]
+
+
+def _soup(file_path, steps):
+    return {
+        "title": "Tortilla Soup",
+        "meal_type": "Main Dishes",
+        "ingredients": [{"name": "beans"}],
+        "instructions": ["Cook."] * steps,
+        "source": {"file_path": file_path},
+    }
+
+
+def test_same_name_recipes_are_numbered_by_source_file_not_size():
+    canned = _soup("Main Dishes/TortillaSoup.odt", steps=5)
+    dried = _soup("Main Dishes/TortillaSoup2.odt", steps=9)
+
+    # Regression: the fuller copy used to keep the plain name, so trimming a
+    # recipe swapped the names and a menu silently got the other soup.
+    assert _numbered(dried, canned) == ["Tortilla Soup 2", "Tortilla Soup"]
+    canned["instructions"] = ["Cook."] * 20
+    assert _numbered(dried, canned) == ["Tortilla Soup 2", "Tortilla Soup"]
+
+
+def test_same_name_recipes_from_one_file_keep_reading_order():
+    first, second = _soup("Soups.odt", steps=1), _soup("Soups.odt", steps=9)
+
+    assert _numbered(first, second) == ["Tortilla Soup", "Tortilla Soup 2"]
+
+
 def test_different_titles_with_same_ingredients_are_flagged():
     a = make_recipe("Oat Bake", OATS, OATS_STEPS, "a.odt")
     b = make_recipe("Breakfast Squares", OATS, ["Combine everything and bake."], "b.odt")
@@ -354,82 +427,8 @@ def test_different_titles_with_same_ingredients_are_flagged():
 
 
 # -------------------------
-# Review decisions
+# Numbering, sections and review list
 # -------------------------
-
-
-def conflicting_pair():
-    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Book/a.txt")
-    b = make_recipe(
-        "Oat Bake",
-        ["1 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"],
-        OATS_STEPS,
-        "Recipes/Book/b.txt",
-    )
-    return a, b
-
-
-VERSIONS = {
-    "A": {"file": "Book/a.txt", "title": "Oat Bake"},
-    "B": {"file": "Book/b.txt", "title": "oat bake"},  # title match ignores case
-}
-
-
-def test_keep_decision_merges_versions_into_chosen_one():
-    a, b = conflicting_pair()
-    analysis = analyze([a, b], [{"name": "Oat Bake", "versions": VERSIONS, "keep": "B"}])
-
-    assert analysis.decision_problems == []
-    assert analysis.decision_for_pair(0, 1) == "Oat Bake"
-    merged = consolidate(analysis)
-    assert len(merged) == 1
-    assert merged[0]["source"]["file_path"] == "Recipes/Book/b.txt"
-    assert len(merged[0]["sources"]) == 2
-
-
-def test_keep_latest_file_uses_newest_source(tmp_path):
-    old, new = tmp_path / "old.txt", tmp_path / "new.txt"
-    old.write_text("x", encoding="utf-8")
-    new.write_text("x", encoding="utf-8")
-    os.utime(old, (1_000_000, 1_000_000))
-    a, b = conflicting_pair()
-    a["source"]["file_path"], b["source"]["file_path"] = str(new), str(old)
-    versions = {
-        "A": {"file": "new.txt", "title": "Oat Bake"},
-        "B": {"file": "old.txt", "title": "Oat Bake"},
-    }
-
-    merged = consolidate(
-        analyze([a, b], [{"name": "x", "versions": versions, "keep": "latest_file"}])
-    )
-
-    assert merged[0]["source"]["file_path"] == str(new)
-
-
-def test_ignore_decision_drops_versions():
-    a, b = conflicting_pair()
-    other = make_recipe("Granola", ["3 cups oats", "1 cup nuts"], ["Bake it."], "c.txt")
-    analysis = analyze([a, b, other], [{"name": "x", "versions": VERSIONS, "ignore": True}])
-
-    assert [r["title"] for r in consolidate(analysis)] == ["Granola"]
-
-
-def test_separate_decision_with_edits():
-    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Book/a.txt")
-    b = make_recipe("Oat Bake", OATS, [*OATS_STEPS, "Serve warm."], "Recipes/Book/b.txt")
-    b["meal_type"] = "Veggie"
-    decision = {
-        "name": "Oat Bake",
-        "versions": VERSIONS,
-        "separate": True,
-        "edits": {"B": {"title": "Oat Bake 2"}, "A": {"meal_type_like": "B"}},
-    }
-    merged = consolidate(analyze([a, b], [decision]))  # would be a richer merge otherwise
-
-    assert sorted((r["title"], r["meal_type"]) for r in merged) == [
-        ("Oat Bake", "Veggie"),
-        ("Oat Bake 2", "Veggie"),
-    ]
 
 
 def test_different_recipes_with_one_name_are_numbered():
@@ -442,21 +441,8 @@ def test_different_recipes_with_one_name_are_numbered():
     hidden["meal_type"] = "Testing"
     elsewhere = make_recipe("Kitchiri", ["1 cup millet", "5 cups water"], ["Stew."], "f.txt")
     elsewhere["meal_type"] = "Recipe Book 3"
-    decisions = [
-        {
-            "name": "keep apart",
-            "versions": {
-                k: {"file": f, "title": t}
-                for k, f, t in [("A", "a.txt", "Kitchiri"), ("B", "b.txt", "Kitchiri")]
-            },
-            "separate": True,
-        }
-    ]
-
     recipes = [full, short, stew, taken, hidden, elsewhere]
-    titles = [
-        r["title"] for r in consolidate(analyze(recipes, decisions), hidden=frozenset({"Testing"}))
-    ]
+    titles = [r["title"] for r in consolidate(analyze(recipes), hidden=frozenset({"Testing"}))]
 
     assert sorted(titles) == [
         "Kitchiri",
@@ -479,25 +465,33 @@ def test_record_from_a_hidden_folder_takes_a_listed_section():
     assert [r["meal_type"] for r in merged] == ["Breakfasts"]
 
 
-def test_unmatched_decision_is_reported_not_applied():
-    a, b = conflicting_pair()
-    versions = {**VERSIONS, "B": {"file": "Book/missing.txt", "title": "Oat Bake"}}
-    analysis = analyze([a, b], [{"name": "Oat Bake", "versions": versions, "keep": "A"}])
+def test_review_list_names_pairs_kept_separate():
+    a = make_recipe("Oat Bake", OATS, OATS_STEPS, "a.txt")
+    b = make_recipe("Oat Bake", ["1 cup oats", *OATS[1:]], OATS_STEPS, "b.txt")
 
-    assert len(analysis.decision_problems) == 1
-    assert "version B not found" in analysis.decision_problems[0]
-    assert len(consolidate(analysis)) == 2
+    text = review_list_markdown(build_report(analyze([a, b]), 2, []))
+
+    assert "### 1. Oat Bake" in text
+    assert "Decision" not in text
 
 
-def test_review_list_leaves_out_decided_recipes():
-    a, b = conflicting_pair()
-    undecided = build_report(analyze([a, b]), 2, [])
-    decided = build_report(
-        analyze([a, b], [{"name": "Oat Bake", "versions": VERSIONS, "keep": "A"}]), 2, []
-    )
+def test_one_recipe_files_with_the_same_name_are_compared():
+    a = make_recipe("Pot Roast", ["2 lb beef", "1 onion"], ["Roast it."], "Meals/PotRoast.txt")
+    b = make_recipe("Sunday Dinner", ["3 lb pork", "2 carrots"], ["Braise."], "Old/PotRoast.txt")
 
-    assert "### 1. Oat Bake" in review_list_markdown(undecided)
-    assert "### 1." not in review_list_markdown(decided)
+    assert len(analyze([a, b]).pairs) == 1
+
+
+def test_filename_is_ignored_for_a_file_with_several_recipes():
+    soup = ["1 cup lentils", "4 cups water"]
+    # One of the two recipes in Book/dinner.txt is also copied elsewhere, so
+    # only the other one is compared from that file.
+    copy = make_recipe("Soup", soup, ["Simmer."], "Meals/soup.txt")
+    first = make_recipe("Soup", soup, ["Simmer."], "Book/dinner.txt")
+    second = make_recipe("Rice", ["1 cup rice", "2 cups water"], ["Boil."], "Book/dinner.txt")
+    other = make_recipe("Pie", ["3 apples", "1 crust"], ["Bake."], "Old/dinner.txt")
+
+    assert analyze([copy, first, second, other]).pairs == []
 
 
 # -------------------------

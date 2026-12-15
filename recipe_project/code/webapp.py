@@ -41,11 +41,11 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
 import webapp_db
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config
 from logging_utils import configure_logging
 from render_recipe_html import build_instruction_blocks, format_quantity
 
-CONFIG_PATH = Path(__file__).resolve().with_name("config.yaml")
+CONFIG_PATH = DEFAULT_CONFIG_PATH
 TEMPLATE_DIR = Path(__file__).resolve().parent
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))

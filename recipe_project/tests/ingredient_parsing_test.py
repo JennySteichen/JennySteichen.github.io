@@ -116,6 +116,10 @@ def test_parse_quantity(token, expected):
         ("250 ml coconut milk", (250, "ml", "coconut milk")),
         ("2 fl oz lemon juice", (2, "fl oz", "lemon juice")),
         ("1 quart vegetable broth", (1, "quart", "vegetable broth")),
+        (
+            "3 bunches fresh cilantro (corriander leaves)",
+            (3, "bunch", "fresh cilantro (corriander leaves)"),
+        ),
         ("1 TBSP ajwain seeds", (1, "tbsp", "ajwain seeds")),
         ("1 tsp. salt", (1, "tsp", "salt")),
         ("1 T sugar", (1, "tbsp", "sugar")),  # capital T: tablespoon

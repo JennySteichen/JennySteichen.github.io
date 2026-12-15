@@ -1,6 +1,6 @@
 # Recipe Project — Plan Log
 
-A running record of progress against [`Project_Plan.md`](../code/Project_Plan.md): what's
+A running record of progress against [`Project_Plan.md`](Project_Plan.md): what's
 done, what's partial, what's not started, and every bug caught along the way
 (with the fix and how it was verified). New entries go at the top of the
 "Session Log" section; the "Progress Snapshot" table is updated in place.
@@ -9,34 +9,34 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-11_
+_Last updated: 2026-12-14. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+plan's earlier seven phases were replaced by it on 2026-12-13._
 
-| Phase | Status | Notes |
+| Step | Status | Notes |
 |---|---|---|
-| 1. Standardize file formats | 🟢 Done (scope narrowed) | Covers recipe *instruction* files only: `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` readers and OCR for photographed recipe-text images (`read_image()` in `recipe_ingest.py`, via `pytesseract` + the Tesseract OCR engine, now installed) are all implemented and verified against real files from the collection (see 2026-10-04 entries). "Preserve originals" turned out to mean dish photos, not source text documents (ingest is already confirmed read-only against every source type) — dish-photo recognition/extraction/storage is its own feature with its own design (resizing for display, S3 backup of the original), explicitly moved out of this phase into a later one, not something left undone here. |
-| 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
-| 3. Nutrition and validation | 🟡 Partial | Recipe pages show nutrition stated in the recipe, or a calculation only when every counted ingredient is known (per serving, or per recipe without servings), else "Nutrition information not available" (see 2026-12-11 entry). Batch view: `nutrition_review.py` writes `data/nutrition_review.md`. Not yet done: most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
-| 4. Menu creation workflow | 🔴 Not started | |
-| 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
-| 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 86.72% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 1. Recipe import and browsing | 🟢 Done, PR not merged | Branch `feat/recipe_project` (foundation PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
+| 2. Ingredients and nutrition | 🟢 Done, PR waiting on review | Branch `feat/nutrition-info`. Nutrition stated, calculated (every counted ingredient known) or unavailable; most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
+| 3. Menu documents | 🟢 Done, PR waiting on review | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
+| 4. Family app online | 🔴 Not started | Planned in detail for Christmas 2026 (see the plan). |
+| 5. Menus in the app | 🔴 Not started | Includes menus by day and meal, deferred 2026-12-13. |
+| 6. Recipe data cleanup | 🟡 Ongoing | See the follow-up lists below. |
+| 7. Later | — | |
 
-**Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
-step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
-`webapp.py` (read-only: recipe list + detail), `webapp_db.py` (SQLite
-layer), `import_recipes_to_db.py` (separate dev/test population script,
-distinct from the future upload feature). See 2026-08-22 (web app) entry
-below for the canonical-storage decision this is now built on. Steps
-3-16 (ownership, upload, sharing, exports, deploy) not started.
+**Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
+(`*_test.py`), 581 tests, coverage 88.9% (floor 80%); ruff and ty clean. No CI.
 
-**JSON schema & validation** (called out separately in the plan's "Immediate
-next steps"): ✅ Done — `recipe_schema.json` + `schema_validator.py`, wired
-into `recipe_ingest.py` (validates every recipe on save).
+---
 
-**Immediate next steps from `Project_Plan.md`:**
-1. End-to-end ingest test on 5 sample recipes — ❌ not done (repo's `input_files/` has 1 sample recipe; see also the unplanned full run against the real collection, logged below).
-2. JSON schema files + validators — ✅ done.
-3. Menu generation CLI prototype — ❌ not started.
+## To do
+
+- **PR reviews.** Waiting on a colleague: a reply to the comments on the
+  foundation PR, and reviews of the nutrition and menu PRs. No work on the open
+  PRs until those reviews are in. Then fix each issue on the branch it was
+  raised on, merge it up through the later branches, and merge the PRs in order.
+- **Code standards** (its own branch from `fix/pr-feedback`, after the
+  reviews): rename the app to astras-recipe-app, take real names out of code and
+  tests, add the missing docstrings with ruff's checks for them, extend
+  `CODE_STANDARDS.md`, add `CONTRIBUTING.md` and a CI workflow.
 
 ---
 
@@ -78,7 +78,7 @@ copies or scratch output first; the real folder is only ever read.
 **App follow-ups** (found in the 2026-12-09 app check, see Session Log):
 - **43 recipe-book recipes aren't listed:** they're in `Collections` with no
   `Category:` line, or category Menu (e.g. Thanksgiving Menu). Give them a
-  section (a decision, or a guess from the title) or leave them out.
+  section (a `Category:` line, or a guess from the title) or leave them out.
 - **Whole guides read as one recipe:** "Recapping What To Eat" (Vegan Keto,
   800+ lines), "Food" (Raw). A size limit (say over 60 steps) could flag them.
 - ~~Mixed numbers split wrongly~~ and ~~nutrition stored but not shown~~:
@@ -93,16 +93,41 @@ copies or scratch output first; the real folder is only ever read.
 - The page lists source files with full local paths; fine locally, hide or
   shorten them before hosting.
 
+**Recipe data follow-up:**
+- **Add serving counts to the recipes.** Most recipes have none (601 of 669
+  in the 2026-12-11 folder), and a meal plan can't scale a recipe without
+  one, so today each needs a `serving_overrides` entry in the menu file. This
+  is data preparation (add a `Servings:` or `Yield:` line to the source
+  recipe files), not a program change.
+- **Merge versions of the same recipe (manual cleanup).** Many dishes have
+  numbered versions in one section: "Tortilla Soup" (dried beans cooked
+  from scratch) and "Tortilla Soup 2" (canned beans) are one dish and
+  should become one recipe, with the bean choice as a variation. Deciding
+  which versions are the same dish, and how to write the merged recipe,
+  needs a person, so this is a manual pass over the numbered recipes
+  (`Kitchiri` has five, `Holiday Rice` and `Noodle Casserole` four).
+- **Hand edits to generated folders are lost on rebuild.** The 2026-12-11
+  folder was edited after it was built (Chickpea Crepes, Tortilla Soup,
+  Cilantro Chutney 4, and the Black Soybean Fudge Brownies added from an
+  HTML page). Make changes in the source recipe files instead.
+
 **Code standards follow-up:**
+- **Docstrings for every externally visible function** (and class and
+  method), as a rule in `docs/CODE_STANDARDS.md`, enforced by ruff's D101,
+  D102 and D103 checks in `pyproject.toml`. 47 are missing today, in 14 files
+  (most in `recipe_dedup.py` and `recipe_ingest.py`). Its own short branch and
+  PR, after the nutrition and menu PRs.
 - **Decide on a code organization** (folder layout, package vs. loose
   modules in `code/`, where scripts and libraries go). Look at what standard
   Python project layouts use, choose one, add it to `docs/CODE_STANDARDS.md`,
   then move the code in its own PR.
 
 **Medium priority:**
-- **Add menus to the app.** Meal plans as their own kind of page (a week of
-  meals linking to recipes), not mixed into the recipe list. The `Menus`
-  folder is hidden from the recipe list until this exists.
+- **Add menus to the app** (roadmap step 5). Meal plans as their own kind of
+  page (a week of meals linking to recipes), not mixed into the recipe list.
+  The `Menus` folder is hidden from the recipe list until this exists. Also
+  menus by day and meal, each meal with its own servings (deferred
+  2026-12-13).
 
 **Low priority** (after the app is up and running):
 - **Extract recipes from the menu documents** (`Menus\*.odt`, `.docx`): each
@@ -122,16 +147,13 @@ copies or scratch output first; the real folder is only ever read.
     them out of the app (they shouldn't be hosted); moving them out of
     `Menus` would be simplest.
   - `Ideas and Menus` (4 pieces, none recipes) needs the same treatment.
-- **Review the remaining duplicate recipes.** 76 recipes are left in
-  `review_list.md`, which `recipe_dedup.py` writes next to its report. Record
-  each decision in `data/dedup_decisions.json` (format: the "Review decisions"
-  comment in `recipe_dedup.py`); the first 13 are done. When there's no
-  deliberate choice: keep the Sulakshna Devi version, else the newest file.
+- **Clean up duplicate recipes in the source files.** `recipe_dedup.py` lists
+  the ones it can't decide in `review_list.md`. `data/dedup_decisions.json` (no
+  longer read by the program) records the earlier choices.
 - Dedup follow-ups found while reviewing:
   - Ignore section labels ("Notes", "Serving suggestion") when comparing
     copies, so pairs like Amaranth Granola differ only by real content.
-  - Parse `Source:` lines into `author`, so the Sulakshna Devi rule can be
-    applied automatically.
+  - Parse `Source:` lines into `author`.
   - Other "Meat Free Keto" meal-plan blocks remain
     (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
     `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
@@ -161,6 +183,134 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-14 — Review feedback fixes (`fix/pr-feedback`)
+
+Copilot raised 14 issues on the foundation PR. Description and the full list:
+`docs/pull_requests/pr-feedback.md`.
+
+- **Fixed:** amounts stay distinct when recipes are compared (also "T" and "t");
+  recipes are counted per source file; scripts check only the folders they use;
+  a path test no longer assumes Windows.
+- **Removed:** the manual deduplication decisions. Merging is automatic only,
+  and results are changed by editing the source files. A rebuild of the current
+  collection gives 687 recipes instead of 674 until those files are cleaned up.
+  `data/dedup_decisions.json` is kept as a list of what to clean up.
+- **Deferred:** threading, record ids and content hashes to roadmap step 4;
+  side-by-side Word tables and heading-free recipes to step 6.
+
+### 2026-12-13 — Menu lines, single recipes, store sections, roadmap
+
+- **Menu lines are read.** Both cases the user asked about only worked in
+  the 2026-12-11 menu because they were set up by hand. Now a line marked
+  `(already have)` adds nothing (a recipe linked only from such lines gets no
+  page), and any other line that isn't a recipe is a grocery item:
+  `1/3 cup raspberries per serving` is multiplied by the servings, `2 lemons`
+  is bought once. A line that is a recipe's title counts as that recipe.
+  `additional_groceries` is refused. The 2026-12-11 menu without it
+  (`data/meal_plans/20261211MealPlan_v2.json`) gave a word-for-word
+  identical document.
+- **One recipe:** `generate_meal_plan.py --recipe Title [--servings N]
+  [--recipe-yield N]` prints the recipe and its grocery list with no menu
+  page. A recipe without servings is printed as written unless
+  `--recipe-yield` says how many it makes. `duration_days` is optional.
+- **Store sections are global.** `config/grocery_sections.yaml` maps
+  ingredient words to ten sections (the user chose the expanded set); a
+  personal file (`paths.grocery_sections`) can move or add words; menus no
+  longer set sections (`grocery_sections` in a menu is refused). About 86% of
+  ingredient lines get a section; most of the rest is junk text (step 6).
+  Items are sorted by section, then ingredient; a line without an amount is
+  never added into one with an amount (`avocado, sliced (optional, to
+  taste)` is listed next to `2 1/2 avocados`); the ingredient comes first
+  (`pecans, chopped`); columns follow section order.
+- **Configuration moved to `config/`**: `config.yaml`, `config.example.yaml`,
+  `grocery_sections.yaml`, `food_aliases.yaml`, `food_addendum.yaml`. Every
+  script finds `config/config.yaml` from any folder.
+- **Plan rewritten:** `Project_Plan.md` moved from `code/` to `docs/`, with a
+  roadmap of seven steps replacing the seven technical phases. Decisions for
+  step 4 (Christmas): online with all features; personal sign-in; sharing
+  `private` or `family` only (chosen people later); uploads start private;
+  diet filters and a `usual_pantry` list in each profile.
+- Decided to leave for later: menus by day and meal with their own servings
+  (step 5). Docstring standard: its own PR (code-standards follow-up).
+
+### 2026-12-12 — Meal plans: three parts, recipes by title
+
+- The meal-plan document is now the menu (page 1), the scaled recipes (from
+  page 2) and the two-column grocery list. The weekend batch-prep and
+  daily-assembly sections are gone: the program can't plan them, and
+  without an LLM it would only reprint notes typed into the menu file.
+- Menu files name recipes by title (`recipes`, plus `recipe_links`,
+  `serving_overrides` and `yield_override_notes`), so they keep working when
+  the recipe folder is rebuilt and recipe ids change. A title found in more
+  than one section gives a warning and uses the copy in a shown section;
+  `"Title [Section]"` chooses one. `recipe_ids` now gives an error that says
+  to use titles.
+- Checked on the 2026-12-11 menu, converted to titles: the same five recipes
+  and the same grocery list as by id, with warnings for Chickpea Crepes
+  (Breakfasts, Testing) and Cilantro Chutney (Chutneys and Sauces,
+  Collections, Menus).
+- A CLI test compared the print date with the day it was written; it now
+  pins the date.
+- Rebuilt the recipes into a 2026-12-12 folder (676 recipes) and the app
+  database from it (425 shown; backup `webapp.db.bak-20261212`). The
+  rebuild showed that the 2026-12-11 title-boundary fix let PDF page
+  headers ("The Art of Flavor July 10, 2007 Page 38 of 47") and one
+  run-together sentence start about 30 fake recipes; those lines are no
+  longer titles. "Cream of Vegetable Soup" is now its own recipe.
+- Same-name recipes in a section are numbered by source file instead of by
+  size, so editing a recipe can't swap "Tortilla Soup" and "Tortilla Soup
+  2" (it did in the first rebuild). This renumbered many pairs once. A menu
+  that names a recipe with numbered siblings now gets a warning.
+- The Black Soybean Fudge Brownies existed only as a hand-made JSON and an
+  HTML page the program can't read; it now has a `.txt` source in
+  `Recipes/Desserts`. The 2026-12-11 menu has a title copy,
+  `data/meal_plans/20261211MealPlan_titles.json`, that produces the same
+  recipes and grocery list.
+- Meal-plan ingredients no longer repeat a note that's already in the name
+  ("onion, chopped (chopped)").
+
+### 2026-12-11 — Manifest-based meal-plan ODT export
+
+Added a CLI workflow that exports a menu selected outside the program; automatic
+menu selection remains future work. The manifest keeps plan duration independent
+from one shared target serving count for every selected recipe. Recipe yields
+must be present or explicitly overridden. Scaled ingredients retain practical
+fractions, round non-practical countable amounts with an in-line note, and leave
+cooking times unchanged. Menu bullets can link to their matching recipe
+sections, while per-serving grocery additions are multiplied by the target
+servings and aggregated with recipe ingredients when names and units match.
+
+The ODT includes first-page duration, target servings, and print date; the menu
+with internal links to selected recipes; scaled recipes with original and
+planned yields plus scale factors; prep and daily-assembly notes; and an
+aggregated two-column grocery list. Per-serving extras such as fruit and milk
+are multiplied by the target servings and combined with recipe ingredients
+when names and units match. Unmapped grocery items appear under `Other`; water
+is omitted and no unit conversions are inferred. Existing JSON with a missing
+unit is reparsed from its raw ingredient line when possible (e.g. bunches of
+cilantro).
+
+Validation: 507 tests passed with 86.72% coverage. Ruff check, Ruff format check,
+and `ty check` passed.
+
+### 2026-12-11 — Meal-plan ODT layout and recipe boundary follow-up
+
+Improved the ODT hierarchy with indented menu and recipe lists, spacing after
+section headings, 12 pt minimum text, and page breaks before weekend prep and
+the grocery list. Cooking notes, serving suggestions, notes, sources, and
+dietary options render as unnumbered content parallel to the recipe steps.
+
+The tortilla-soup contamination came from a following recipe title,
+`Cream of Vegetable Soup`, not being recognized as a title because `of` was
+lowercase. The parser now accepts common lowercase title particles and has a
+regression test proving that subsequent recipe text is not appended to soup
+instructions. The existing consolidated recipe JSON is generated data and
+still needs to be rebuilt from the source collection before it reflects this
+parser correction. The current ODT and its manual-edits copy were left alone.
+
+Validation: 509 tests passed with 86.99% coverage. Ruff check, Ruff format
+check, `ty check`, and `git diff --check` passed.
 
 ### 2026-12-11 — Honest nutrition information (`feat/nutrition-info`)
 
@@ -193,9 +343,6 @@ Fixes found by the run, each with tests:
   cubes") move to the notes, so the food matches.
 
 Open, deferred:
-- The "Apple Cinnamon Pancakes (Cronometer printout)" entry in
-  `data/dedup_decisions.json` is stale (`review_decision_problems: 1`): the
-  Cronometer page is now read as the pancakes' stated nutrition. Remove it.
 - Recipe-splitting leftovers: meal-plan pieces in Menus titled "Calories:
   540" or "Salt"; "Lasagna" (To Try) holds another recipe's ingredients; a
   line with an unclosed parenthesis isn't split (Kitchiri's "(regular green

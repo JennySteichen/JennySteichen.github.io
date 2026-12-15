@@ -65,6 +65,30 @@ def test_page_without_optional_sections(tmp_path):
     assert "Source files" not in html
 
 
+def test_instruction_notes_and_options_are_not_numbered_steps(tmp_path):
+    recipe = {
+        **RECIPE,
+        "instructions": [
+            "Mix the ingredients.",
+            "Cooking Notes:",
+            "Keep the pan at medium heat.",
+            "Serving Suggestion: Serve with chutney.",
+            "Notes:",
+            "Chickpea flour keeps these together.",
+            "Low Carb Option: Use Onion Bread instead of tortilla chips.",
+        ],
+    }
+
+    html = render(tmp_path, recipe)
+
+    assert "<li>Mix the ingredients.</li>" in html
+    assert '<li class="instruction-note">Keep the pan at medium heat.</li>' in html
+    assert '<li class="instruction-note">Serve with chutney.</li>' in html
+    assert '<li class="instruction-note">Chickpea flour keeps these together.</li>' in html
+    assert '<li class="instruction-note">Use Onion Bread instead of tortilla chips.</li>' in html
+    assert "<li>Serve with chutney.</li>" not in html
+
+
 # -------------------------
 # Nutrition section
 # -------------------------

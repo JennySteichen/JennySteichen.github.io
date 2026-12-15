@@ -13,4 +13,5 @@ data/
 .coverage
 .venv/
 .vscode/
-code/config.yaml
+config/config.yaml
+docs/tmp/
