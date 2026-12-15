@@ -1,0 +1,60 @@
+# Checks for recipe_project on GitHub. See recipe_project/docs/CODE_STANDARDS.md, section 15.
+# Runs on every pull request (and each push to its branch) and on pushes to master, only when
+# recipe_project/ changes. The same four checks as by hand: pytest (with the coverage floor),
+# ruff check, ruff format --check and ty check. All four run even if an earlier one fails.
+name: recipe_project checks
+
+on:
+  pull_request:
+    paths:
+      - "recipe_project/**"
+      - ".github/workflows/recipe_project.yml"
+  push:
+    branches: [master]
+    paths:
+      - "recipe_project/**"
+      - ".github/workflows/recipe_project.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recipe-project-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: recipe_project
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: |
+            recipe_project/requirements-dev.txt
+            recipe_project/code/requirements.txt
+
+      - name: Install the project tools
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -r requirements-dev.txt
+
+      - name: Tests and coverage
+        run: .venv/bin/python -m pytest
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ruff check
+
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ruff format --check
+
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ty check

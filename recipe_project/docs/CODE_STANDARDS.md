@@ -190,15 +190,18 @@ astras-recipe-app/
 
 ## 15. Continuous integration (CI)
 
-GitHub Actions runs the checks on every pull request and on every push to a PR branch, only when
-`recipe_project/` changes. ⏳
+GitHub Actions runs the checks on every pull request, again on each push to its branch, and on
+pushes to `master`, only when `recipe_project/` changes. ✅
 
 - It runs `pytest` (with the coverage floor), `ruff check`, `ruff format --check` and `ty check`
   on the whole project.
 - It complements pre-commit (section 4): pre-commit is quick, runs on staged files and can be
   skipped; CI covers the whole project, runs `pytest` and can't be skipped.
 - It checks the final commit of a push, not every commit.
-- The workflow is `.github/workflows/recipe_project.yml` at the repository root.
+- The workflow is `.github/workflows/recipe_project.yml` at the repository root. It runs on
+  Python 3.14 on Linux, in a fresh virtual environment built from `requirements-dev.txt`, so it
+  also shows a missing dependency or a test that needs a file that isn't committed.
+- All four checks run even if one fails, so one run shows everything that is wrong.
 
 ## 16. Before a pull request
 

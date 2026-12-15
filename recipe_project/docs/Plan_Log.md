@@ -24,7 +24,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
 (`*_test.py`), 595 tests, coverage 89% (floor 80%); ruff and ty clean. Docstrings
-required on public names (ruff). No CI yet (planned, last commit of the code-standards PR).
+required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
 
@@ -37,8 +37,8 @@ required on public names (ruff). No CI yet (planned, last commit of the code-sta
 - **Code standards** (branch `feat/code-standards`, from `fix/pr-feedback`;
   description in `docs/pull_requests/code-standards.md`): done and committed
   2026-12-15: contributor from the config, docstring checks and the 43 missing
-  docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`. Left: the CI
-  workflow (last commit), then the PR. Moving the code into the target layout
+  docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`, the CI
+  workflow. Left: the PR itself. Moving the code into the target layout
   is a later, separate PR.
 
 ---
@@ -218,6 +218,11 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   importable package `astras_recipe_app` (underscores); tests stay
   `<module>_test.py`; the `config/` folder keeps its name; CI goes in this PR
   as its own last commit.
+- **CI added** as the last commit: `.github/workflows/recipe_project.yml` runs
+  pytest (with the coverage floor), ruff check, ruff format --check and ty
+  check on pull requests, on Python 3.14. Tests were run on a copy holding only
+  committed files first: they need no USDA data, `.env` or `config.yaml`. The
+  first real run will be on this PR.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

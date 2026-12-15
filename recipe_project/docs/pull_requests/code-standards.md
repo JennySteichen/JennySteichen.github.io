@@ -15,6 +15,7 @@ the code is laid out and how the project is worked on.
 | Docstrings | Ruff checks that public classes, methods and functions have a docstring (tests are exempt). The 43 missing docstrings are written in 13 modules | d261311 |
 | Standards | `CODE_STANDARDS.md` gets the target project layout, code organization, configuration, types and docstrings, errors and logging, data integrity, naming and visibility, branches and PRs, and CI. Coverage is defined as line coverage and quoted as a whole percentage | 81d2a4a |
 | Contributing | New `CONTRIBUTING.md`: setup, the working loop, the PR description and review. It links to the standards instead of repeating them | e7181ab |
+| CI | A GitHub Actions workflow runs pytest with the coverage floor, ruff check, ruff format --check and ty check on pull requests that change `recipe_project/` (Python 3.14, Linux) | (this commit) |
 | Real names | Names of a recipe author, a blog and a meal-plan author are replaced by made-up names in a code comment, two tests and the Plan_Log; a real blog address in a test becomes `example.com`. Nothing else in the tests changes | (this commit) |
 | Docs | Plan_Log entry; the docstring and code-organization to-dos are closed; this description | (this commit) |
 
@@ -33,6 +34,8 @@ the code is laid out and how the project is worked on.
 
 - The two new contributor paths (configured, and asked for) are covered by tests, including a
   blank answer, no terminal and closed input.
+- The tests were run on a copy that held only the files git includes (no USDA data, `.env` or
+  `config.yaml`): all passed. The workflow's first real run is on this PR.
 - The 43 docstrings add no code. I checked the ones that describe behavior against the code.
 
 ## Decisions
