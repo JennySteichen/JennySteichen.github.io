@@ -156,8 +156,9 @@ lines, and set store sections in `config/grocery_sections.yaml`.
 The document has three parts: the menu on page one, the scaled recipes from
 page two, and the grocery list on a new page. A menu with a single line that
 is a recipe gets the one-recipe layout instead. Each recipe shows its original
-yield, planned yield and scale factor, and notes any rounding (a count such as
-eggs is rounded to a whole number) or amounts left as written. Cooking times
+yield, planned yield and scale factor, and notes amounts left as written. Recipes
+keep exact amounts (1/4 onion); the grocery list adds each count up and rounds
+the total up to whole items. Cooking times
 are not scaled. Recipe sections such as cooking notes and serving suggestions
 are shown as notes, not numbered steps.
 
