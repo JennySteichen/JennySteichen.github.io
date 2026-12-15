@@ -123,6 +123,12 @@ def test_not_nutrition_headings(line):
         ("Calories: 330g", {"calories_kcal": 330}),  # a typo for 330 calories
         ("Calories: ~170 kcal", {"calories_kcal": 170}),
         ("Sodium: 0.4 g", {"sodium_mg": 400}),
+        ("Sodium: 1 g", {"sodium_mg": 1000}),
+        ("Sodium: 1 gram", {"sodium_mg": 1000}),
+        ("Sodium: 1 grams", {"sodium_mg": 1000}),
+        ("Cholesterol: 0.2 grams", {"cholesterol_mg": 200}),
+        ("Fat: 9 grams", {"fat_g": 9}),
+        ("Fat: 9 g", {"fat_g": 9}),
         ("Calories 88 Total Fat 9 g", {"calories_kcal": 88, "fat_g": 9}),
     ],
 )
