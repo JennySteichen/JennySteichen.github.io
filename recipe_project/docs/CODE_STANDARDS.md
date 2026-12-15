@@ -102,7 +102,7 @@ files the project needs stay (data, docs, templates, scripts).
 astras-recipe-app/
 ├── pyproject.toml
 ├── README.md
-├── CONTRIBUTING.md
+├── docs/                    # standards, contributing guide, plan, log, PR descriptions
 ├── config/                  # checked-in runtime configuration the app reads
 ├── src/
 │   └── astras_recipe_app/

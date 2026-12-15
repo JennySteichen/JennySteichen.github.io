@@ -1,7 +1,7 @@
 # Contributing to the recipe project
 
 How to work on this project day to day. The rules for the code, for commits and pull requests, and
-the checks that prove them are in [docs/CODE_STANDARDS.md](docs/CODE_STANDARDS.md); this page
+the checks that prove them are in [CODE_STANDARDS.md](CODE_STANDARDS.md); this page
 links to them and doesn't repeat them. (The `CONTRIBUTING.md` at the repository root is for the
 website.)
 
@@ -19,7 +19,7 @@ Run from `recipe_project/`:
 4. Optional: `pre-commit install` (once per clone) to run ruff and `ty` on staged files before each
    commit.
 
-More detail is in [code/README.md](code/README.md).
+More detail is in [code/README.md](../code/README.md).
 
 ## The loop
 
@@ -60,6 +60,6 @@ A reviewer looks at:
 
 ## Where things are
 
-- [docs/CODE_STANDARDS.md](docs/CODE_STANDARDS.md): the rules and the checks.
-- [docs/Project_Plan.md](docs/Project_Plan.md): the roadmap.
-- [docs/Plan_Log.md](docs/Plan_Log.md): progress and decisions, newest first.
+- [CODE_STANDARDS.md](CODE_STANDARDS.md): the rules and the checks.
+- [Project_Plan.md](Project_Plan.md): the roadmap.
+- [Plan_Log.md](Plan_Log.md): progress and decisions, newest first.

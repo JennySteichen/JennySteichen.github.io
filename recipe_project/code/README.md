@@ -218,7 +218,7 @@ include local file paths, so keep them local and do not commit them.
 
 Run from `recipe_project/`. Standards:
 [docs/CODE_STANDARDS.md](../docs/CODE_STANDARDS.md). How to work on the project:
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+[CONTRIBUTING.md](../docs/CONTRIBUTING.md).
 
 ```powershell
 .venv\Scripts\python -m pytest
