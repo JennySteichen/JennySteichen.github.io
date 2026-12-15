@@ -19,6 +19,7 @@ recipe doesn't state them, but only when that is safe: see derive_net_carbs().
 """
 
 import re
+from typing import Any
 
 # Schema field for each nutrient name, most specific first: "net carbs" must
 # win over "carbs", "saturated fat" over "fat", "sugar alcohols" over "sugar".
@@ -111,26 +112,26 @@ _WHOLE_RECIPE_RE = re.compile(r"\b(?:per|whole|entire)\s+recipe\b", re.IGNORECAS
 METHOD = "Stated in the recipe"
 
 
-def _strip_leading_symbols(line):
+def _strip_leading_symbols(line: str) -> str:
     """'✅ Nutrition ...' / '? Nutrition ...' (an emoji read as '?') -> 'Nutrition ...'."""
     return re.sub(r"^[\W_]+", "", line.strip())
 
 
-def is_nutrition_heading(line):
+def is_nutrition_heading(line: str) -> bool:
     """True for a short line that heads a nutrition block, such as `Nutrition Facts`."""
     stripped = _strip_leading_symbols(line)
     return len(stripped) <= 100 and bool(_NUTRITION_HEADING_RE.match(stripped))
 
 
-def _field_for(label):
+def _field_for(label: str) -> str:
     label = " ".join(label.split())
     for pattern, field in _LABEL_FIELDS:
         if pattern.match(label):
             return field
-    return None  # pragma: no cover - every label alternative maps to a field
+    raise ValueError(f"no nutrient field for {label!r}")  # pragma: no cover - every label maps
 
 
-def _to_number(text, unit, field):
+def _to_number(text: str, unit: str | None, field: str) -> float:
     value = float(text.replace(",", ""))
     unit = (unit or "").lower()
     if unit in ("gram", "grams"):
@@ -142,7 +143,9 @@ def _to_number(text, unit, field):
     return value
 
 
-def _matches(text, regex, label_group, number_group, unit_group):
+def _matches(
+    text: str, regex: re.Pattern[str], label_group: int, number_group: int, unit_group: int
+) -> list[tuple[str, float | None]]:
     """(field, value or None) for each nutrient name/number pair the regex finds."""
     pairs = []
     for match in regex.finditer(text):
@@ -158,7 +161,7 @@ def _matches(text, regex, label_group, number_group, unit_group):
     return pairs
 
 
-def find_amounts(text):
+def find_amounts(text: str) -> dict[str, float | None] | None:
     """
     {field: value} for every nutrient amount in `text`, or None when the text
     states the same nutrient twice with different values (two recipes' sets on
@@ -177,7 +180,7 @@ def find_amounts(text):
     return amounts
 
 
-def _usable(amounts):
+def _usable(amounts: dict[str, float | None] | None) -> bool:
     """Calories, or at least two other shown amounts: enough to be worth showing."""
     if not amounts:
         return False
@@ -185,7 +188,7 @@ def _usable(amounts):
     return "calories_kcal" in numbers or len(numbers) >= 2
 
 
-def is_nutrition_line(line):
+def is_nutrition_line(line: str) -> bool:
     """
     A line that is itself a nutrition statement, wherever it appears: at
     least two nutrients with plain amounts ("344 calories, 29g fat, 2.5g net
@@ -196,7 +199,7 @@ def is_nutrition_line(line):
     return bool(amounts) and sum(v is not None for v in amounts.values()) >= 2
 
 
-def is_continuation_line(line):
+def is_continuation_line(line: str) -> bool:
     """A line holding nothing but nutrient amounts ("658mg Sodium"): the rest of
     a nutrition line that wrapped."""
     amounts = find_amounts(line)
@@ -206,7 +209,7 @@ def is_continuation_line(line):
     return not re.search(r"[a-z]", leftover, re.IGNORECASE)
 
 
-def _basis(text, recipe_servings):
+def _basis(text: str, recipe_servings: float | None) -> tuple[str | None, str | None, int | None]:
     """(basis, basis_label, servings) from the heading and lines of one set."""
     servings = None
     yield_match = _YIELD_RE.search(text)
@@ -247,7 +250,7 @@ def _basis(text, recipe_servings):
     return None, None, servings  # not said: shown as "as stated in the recipe"
 
 
-def derive_net_carbs(amounts, recipe_text=""):
+def derive_net_carbs(amounts: dict[str, float | None], recipe_text: str = "") -> float | None:
     """
     Net carbs (carbohydrates - fiber - sugar alcohols) for stated amounts that
     don't give them, or None when that isn't safe to work out: carbohydrates
@@ -268,7 +271,9 @@ def derive_net_carbs(amounts, recipe_text=""):
     return round(max(0.0, carbs - fiber - sugar_alcohols), 2)
 
 
-def parse_stated_nutrition(sets, recipe_servings=None, recipe_text=""):
+def parse_stated_nutrition(
+    sets: list[list[str]], recipe_servings: float | None = None, recipe_text: str = ""
+) -> dict[str, Any] | None:
     """
     The recipe's own nutrition record, or None.
 
