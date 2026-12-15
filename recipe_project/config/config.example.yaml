@@ -1,5 +1,9 @@
 # Copy this file to config.yaml and set RECIPE_DIR and JSON_RECIPE_DIR in
 # recipe_project/.env. config.yaml is local-only and gitignored.
+# Who is credited as the contributor of the recipes you ingest. Replace the
+# placeholder. If it is missing, ingest asks for a name when it runs.
+contributor: "User 1"
+
 paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${JSON_RECIPE_DIR}"
@@ -8,6 +12,12 @@ paths:
   nutritional_db_dir: "../nutritional_dbs/FoodData_Central_csv_2025-12-18/FoodData_Central_csv_2025-12-18"
   nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
   webapp_db: "../data/webapp.db"
+  # Where the program writes, relative to this file's folder (config/). Nothing is written
+  # anywhere that is not named here.
+  log_file: "../data/logs/recipe_project.log"  # leave out to log to the console only
+  meal_plan_dir: "../data/meal_plans"
+  nutrition_review_file: "../data/nutrition_review.md"
+  html_dir: "../html_files"
   # Optional: your own store sections, on top of config/grocery_sections.yaml.
   # List only the ingredient words you want to move or add.
   # grocery_sections: "my_grocery_sections.yaml"

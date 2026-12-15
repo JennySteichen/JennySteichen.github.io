@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-14. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-15. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -23,7 +23,8 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 581 tests, coverage 88.9% (floor 80%); ruff and ty clean. No CI.
+(`*_test.py`), 622 tests, coverage 90% (floor 80%); ruff and ty clean. Docstrings
+required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
 
@@ -33,10 +34,12 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
   foundation PR, and reviews of the nutrition and menu PRs. No work on the open
   PRs until those reviews are in. Then fix each issue on the branch it was
   raised on, merge it up through the later branches, and merge the PRs in order.
-- **Code standards** (its own branch from `fix/pr-feedback`, after the
-  reviews): rename the app to astras-recipe-app, take real names out of code and
-  tests, add the missing docstrings with ruff's checks for them, extend
-  `CODE_STANDARDS.md`, add `CONTRIBUTING.md` and a CI workflow.
+- **Code standards** (branch `feat/code-standards`, from `fix/pr-feedback`;
+  description in `docs/pull_requests/code-standards.md`): done and committed
+  2026-12-15: contributor from the config, docstring checks and the 43 missing
+  docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`, the CI
+  workflow, and the move into the `src/astras_recipe_app/` layout. Left: the
+  PR itself.
 
 ---
 
@@ -94,6 +97,11 @@ copies or scratch output first; the real folder is only ever read.
   shorten them before hosting.
 
 **Recipe data follow-up:**
+- **15 source files are skipped as unreadable** (2026-12-15 scan): 9 `.odt` files
+  the XML library refuses (an external reference in the file, so
+  `ExternalReferenceForbidden`) and 6 `.pdf` files pdfminer cannot read. Find
+  which they are (`recipe_dedup` lists unreadable files in its report), check
+  whether they hold recipes, and re-save them or read them another way.
 - **Add serving counts to the recipes.** Most recipes have none (601 of 669
   in the 2026-12-11 folder), and a meal plan can't scale a recipe without
   one, so today each needs a `serving_overrides` entry in the menu file. This
@@ -112,15 +120,17 @@ copies or scratch output first; the real folder is only ever read.
   HTML page). Make changes in the source recipe files instead.
 
 **Code standards follow-up:**
-- **Docstrings for every externally visible function** (and class and
-  method), as a rule in `docs/CODE_STANDARDS.md`, enforced by ruff's D101,
-  D102 and D103 checks in `pyproject.toml`. 47 are missing today, in 14 files
-  (most in `recipe_dedup.py` and `recipe_ingest.py`). Its own short branch and
-  PR, after the nutrition and menu PRs.
-- **Decide on a code organization** (folder layout, package vs. loose
-  modules in `code/`, where scripts and libraries go). Look at what standard
-  Python project layouts use, choose one, add it to `docs/CODE_STANDARDS.md`,
-  then move the code in its own PR.
+- ~~**Docstrings for every externally visible function**~~ Done 2026-12-15 on
+  `feat/code-standards`: ruff's D101, D102 and D103 are on, and the 43 missing
+  docstrings are written (the earlier count of 47 was an estimate).
+- ~~**Decide on a code organization**~~ Decided 2026-12-15: the target layout
+  (`astras-recipe-app/`, package `src/astras_recipe_app/`, tests as
+  `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7, and the
+  code was moved into it on 2026-12-15 (same PR). The top folder is still
+  `recipe_project`; rename it when the project gets its own repository.
+- **Other standards still open** (marked 🟡 or ⏳ in the standards): versioned
+  database migrations, and the layout details (the top folder is still
+  `recipe_project`, module names are today's).
 
 **Medium priority:**
 - **Add menus to the app** (roadmap step 5). Meal plans as their own kind of
@@ -157,8 +167,8 @@ copies or scratch output first; the real folder is only ever read.
   - Other "Meat Free Keto" meal-plan blocks remain
     (`VeganKetoRegular4Week2019.pdf`, `veganketoquickstart2019.pdf`,
     `MeatFreeKeto2019.pdf`, "Recapping What To Eat"); only two were ignored.
-  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
-    Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
+  - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", a
+    third-party meal plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
     document, "Option 2: From Scratch-Cooked Chickpeas").
   - Some recipes still read with 0 steps. Fixed 2026-12-11: a bare
     "Preparation" heading, and a cooking-step sentence in the ingredient list
@@ -183,6 +193,105 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-15 — Code standards (`feat/code-standards`)
+
+Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
+`docs/pull_requests/code-standards.md`.
+
+- **Contributor comes from the config.** A required `contributor` in
+  `config/config.yaml` replaces a hard-coded name. When it is missing or
+  blank, ingest (and `recipe_dedup` when it writes a consolidated collection)
+  asks for a name at the terminal (for that run only), and stops with an error
+  when nobody can answer. Found in review: dedup output had no contributor at
+  all after the name was removed from the parser; fixed the same day. The example config has a `User 1`
+  placeholder.
+- **No real names anywhere.** Besides the contributor, the names of a recipe
+  author, a blog and a meal-plan author were in a code comment, two tests and
+  this log; they are now made-up names (and `example.com`). The standards say
+  no contributors, users or recipe authors.
+- **Docstrings are checked.** Ruff's D101, D102 and D103 are on, with the
+  google convention and tests exempt; 43 docstrings written in 14 modules, no
+  code changes.
+- **Standards extended.** Layout (the target, nothing moves yet), code
+  organization, configuration, types and docstrings, errors and logging, data
+  integrity, naming and visibility, branches and PRs, CI, and the coverage
+  definition. Coverage is quoted as a whole percentage.
+- **Both `CODE_STANDARDS.md` and `CONTRIBUTING.md`, with little overlap:**
+  the standards are written to be copied to other projects; CONTRIBUTING is
+  this project's setup, working loop and review.
+- **Decisions:** the project is named `astras-recipe-app` (hyphens) with the
+  importable package `astras_recipe_app` (underscores); tests stay
+  `<module>_test.py`; the `config/` folder keeps its name; CI goes in this PR
+  as its own last commit.
+- **CI added** as the last commit: `.github/workflows/recipe_project.yml` runs
+  pytest (with the coverage floor), ruff check, ruff format --check and ty
+  check on pull requests, on Python 3.14. Tests were run on a copy holding only
+  committed files first: they need no USDA data, `.env` or `config.yaml`. The
+  first real run will be on this PR.
+- **Layout move.** `code/` became `src/astras_recipe_app/` (a package with one
+  `__init__.py`, templates and schema beside the modules); the README moved to
+  the project root. Dependencies moved from the two requirements files into
+  `pyproject.toml` (`pip install -e ".[dev]"`). Imports are
+  `from astras_recipe_app.<module> import ...`, and scripts run as
+  `python -m astras_recipe_app.<module>`. No function changed; tests, coverage
+  and the checks are the same. `CONTRIBUTING.md` moved to `docs/`, and
+  `CLAUDE.md` became an ignored local file.
+- **Test data moved.** The three made-up format test recipes moved from
+  `input_files/FormatTests/` to `tests/fixtures/format_tests/`, and the now empty
+  `input_files/` is gone (with the unused `json_files/` and `pdf_files/` ignore
+  lines).
+- **Exceptions.** The `.docx` fallback to LibreOffice now catches only the three
+  errors a damaged file raised (not a zip, a zip without the Word parts, broken
+  XML); the other broad catches isolate one file or recipe from a batch, and
+  ruff's `BLE001` now allows them only with a reason beside them. A read-only scan
+  of the real recipe folder (2026-12-15) found no `.docx` failing (45 read), but 9
+  `.odt` files rejected by the XML library for an external reference (131 read)
+  and 6 `.pdf` files pdfminer could not read (40 read). Those 15 files are skipped
+  with a warning today; they are listed under the recipe data follow-ups.
+- **Type hints everywhere.** All functions in `src/` (about 275 hints in nine
+  modules) have hints, and ruff's `ANN` rules now require them. Typing the code
+  showed three things, all fixed: `load_or_build_index` crashed with an unclear
+  `TypeError` when no USDA folder was configured and no cache existed (now a clear
+  error); `_field_for` could return `None` where a string was needed (now raises);
+  and `Document(path)` passed a `Path` where python-docx declares a string, which
+  changes the error a damaged `.docx` raises (the fallback now covers it).
+- **Test order.** 10 random orders, each test file on its own and reversed file
+  order all pass (601 tests), and no test uses the clock, random values or the
+  network. `pytest-randomly` is now a dev tool, so every run, CI included, uses a
+  new order and prints its seed.
+- **Python 3.14 or newer.** `requires-python` and ruff's `target-version` moved from
+  3.12 to 3.14, the only version run locally and in CI, so no untested version is
+  claimed. Ruff then removed two pairs of quotes in annotations and wrote
+  `except TypeError, ValueError:` (valid since 3.14, PEP 758) in two places.
+- **Pinned versions.** Every dependency in `pyproject.toml` is pinned to the exact
+  version in use (the packages they pull in are not; a lock file is a later step),
+  `httpx2` has a comment, and the CI actions are pinned to commit hashes with the
+  version in a comment. A fresh install of the pins passes all four checks.
+- **Where things are comes from the config.** The log file, menu documents,
+  nutrition review, HTML pages and web app database are `paths` entries in
+  `config.yaml` (the example config has them; a missing `log_file` means console
+  only). The only location the code works out is where `config.yaml` is: the
+  `ASTRAS_RECIPE_CONFIG` variable, else the project's own `config/config.yaml`,
+  in `config_utils` alone. A regular install now works once that variable is set.
+  `tests/code_standards_test.py` fails if a module finds a file from its own
+  location, apart from `config_utils` (which finds the config file) and three
+  modules that find their templates or the schema beside them, or if a data, log
+  or output folder name is written in code. It is a heuristic and misses some
+  cases. The standards add the rule and a PR checklist item. Fixed names stay
+  by design and are documented: `.env`, `config.yaml` and the three reviewed
+  data files (`food_aliases.yaml`, `food_addendum.yaml`, `grocery_sections.yaml`)
+  beside it; a missing reviewed file now stops the command instead of quietly
+  dropping every reviewed match. Found in a second review of the PR: the config
+  path now has one name (`DEFAULT_CONFIG_PATH`), a consolidated recipe always
+  gets a contributor (`recipe_dedup` refuses to write one without), and the
+  nutrition settings follow one rule in every command (one shared
+  `load_configured_index`): a USDA folder needs a cache setting, with neither the
+  commands skip nutrition with a warning. Before, `recipe_ingest` crashed and
+  `recipe_dedup` skipped silently with a misleading log line when only the folder
+  was set.
+- **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
+  files in `config/` are tracked.
 
 ### 2026-12-14 — Review feedback fixes (`fix/pr-feedback`)
 

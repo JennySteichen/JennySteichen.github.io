@@ -11,7 +11,7 @@ from odf.style import ParagraphProperties, Style, TextProperties
 from odf.table import Table, TableCell, TableColumn, TableRow
 from odf.text import A, Bookmark, H, P
 
-from meal_plan import (
+from astras_recipe_app.meal_plan import (
     AS_WRITTEN,
     GroceryItem,
     MenuManifest,
@@ -19,7 +19,7 @@ from meal_plan import (
     ScaledRecipe,
     format_quantity,
 )
-from render_recipe_html import build_instruction_blocks
+from astras_recipe_app.render_recipe_html import build_instruction_blocks
 
 
 class _Document(Protocol):

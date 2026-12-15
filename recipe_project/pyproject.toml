@@ -1,9 +1,55 @@
-# Tool configuration for recipe_project. See docs/CODE_STANDARDS.md.
+# Package and tool configuration for astras-recipe-app (the recipe_project folder). See docs/CODE_STANDARDS.md.
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [project]
-name = "recipe-project"
+name = "astras-recipe-app"
 version = "0.1.0"
-requires-python = ">=3.12"
+description = "Read recipe files into JSON, review them, browse them and plan menus."
+requires-python = ">=3.14"
+# Runtime packages, at exact versions so every install gets the same code. To update one, change
+# its version here, run the tests, and note it in the PR. Install the project and its tools with:
+# pip install -e ".[dev]"
+dependencies = [
+    "python-docx==1.2.0",
+    "odfpy==1.4.1",
+    "pdfplumber==0.11.11",
+    "rapidfuzz==3.14.7",
+    "pyspellchecker==0.9.1",
+    "python-slugify==9.2.1",
+    "pytesseract==0.3.13",
+    "Pillow==13.0.0",
+    "pyyaml==6.0.4",
+    "jinja2==3.1.6",
+    "jsonschema==4.26.0",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
+]
+
+[project.optional-dependencies]
+# Development tools. Keep the ruff and ty versions in sync with .pre-commit-config.yaml.
+dev = [
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-randomly==5.1.0",
+    # The HTTP client behind FastAPI's TestClient. httpx2 is the next-generation httpx (same
+    # author); the name is not a typo.
+    "httpx2==2.18.1",
+    "ruff==0.17.6",
+    "ty==1.3.0",
+    "pre-commit==4.7.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+astras_recipe_app = ["*.html", "*.json"]
 
 # -------------------------
 # Tests + coverage
@@ -11,11 +57,11 @@ requires-python = ">=3.12"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["*_test.py"]
-pythonpath = ["code"]
+pythonpath = ["src"]
 addopts = "--cov --cov-report=term-missing"
 
 [tool.coverage.run]
-source = ["code"]
+source = ["src/astras_recipe_app"]
 
 [tool.coverage.report]
 # Ratchet: set to the current baseline, raise as coverage grows, never lower.
@@ -26,16 +72,33 @@ fail_under = 80
 # Lint + format
 # -------------------------
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 100
-src = ["code", "tests"]
+src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "D101", "D102", "D103", "BLE001", "ANN"]
+# ANN401 would refuse `Any`; it is used on purpose for JSON-shaped data and untyped libraries.
+ignore = ["ANN401"]
+
+# Docstrings (D101 class, D102 method, D103 function) are required for public
+# names, those without a leading underscore. Tests are exempt.
+# ANN requires type hints on function arguments and returns (tests are exempt).
+# BLE001 refuses a bare `except Exception`; where one file or recipe is isolated from a
+# batch it is allowed with a `# noqa: BLE001 - reason` comment.
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-annotations]
+# A function that returns nothing needs no `-> None`.
+suppress-none-returning = true
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"]
 
 # -------------------------
 # Type checking
 # -------------------------
 [tool.ty.environment]
-extra-paths = ["code"]
+extra-paths = ["src"]
 

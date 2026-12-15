@@ -6,7 +6,7 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-from formatting_utils import SectionRules, hidden_sections, normalize_meal_type
+from astras_recipe_app.formatting_utils import SectionRules, hidden_sections, normalize_meal_type
 
 
 @pytest.mark.parametrize(

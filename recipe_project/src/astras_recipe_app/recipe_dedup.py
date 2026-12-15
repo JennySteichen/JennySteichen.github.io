@@ -18,8 +18,8 @@ Implements docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md:
 Source files are never modified. This module does not touch the app or its
 database.
 
-Run from recipe_project/code:
-    python recipe_dedup.py --report_dir <dir> [--consolidated_dir <new empty dir>]
+Run from recipe_project/:
+    python -m astras_recipe_app.recipe_dedup --report_dir <dir> [--consolidated_dir <new empty dir>]
 """
 
 from __future__ import annotations
@@ -31,6 +31,7 @@ import logging
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cache
@@ -39,13 +40,21 @@ from pathlib import Path
 
 from spellchecker import SpellChecker
 
-import recipe_ingest
-from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
-from formatting_utils import SectionRules
-from logging_utils import configure_logging
-from recipe_ingest import compute_content_hash, generate_id, is_source_candidate
-from schema_validator import validate_recipe
+from astras_recipe_app import recipe_ingest
+from astras_recipe_app.calculate_nutrition import (
+    calculate_recipe_nutrition,
+    load_configured_index,
+)
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    load_config,
+    require_contributor,
+    require_dir,
+)
+from astras_recipe_app.formatting_utils import SectionRules
+from astras_recipe_app.logging_utils import configure_logging_from_config
+from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id, is_source_candidate
+from astras_recipe_app.schema_validator import validate_recipe
 
 logger = logging.getLogger(__name__)
 
@@ -221,6 +230,7 @@ def normalize_title(title: str) -> str:
 
 
 def normalize_file_stem(path: str) -> str:
+    """A file name without its extension and copy suffix, lowercased, for comparing names."""
     stem = Path(path).name.split(".")[0].lower()
     stem = _FILE_COPY_SUFFIX_RE.sub("", stem)
     return "".join(_tokens(stem))
@@ -288,6 +298,8 @@ def _diet_tag(word: str) -> str:
 
 @dataclass
 class Features:
+    """What is compared about one recipe: title, ingredient lines and names, instruction words."""
+
     index: int
     title_key: str
     stem_key: str
@@ -320,6 +332,7 @@ def _ingredient_counter(raw_lines: list[str]) -> tuple[Counter[str], dict[str, s
 
 
 def recipe_features(index: int, recipe: dict) -> Features:
+    """The comparison features of a recipe, where `index` is its place in the collection."""
     raw_ingredients = [ing["raw_text"] for ing in recipe["ingredients"]]
     lines, raw_by_line = _ingredient_counter(raw_ingredients)
     names = frozenset(n for n in (ingredient_name(r) for r in raw_ingredients) if n)
@@ -486,6 +499,8 @@ def _without_adaptations(f: Features) -> Features:
 
 @dataclass
 class PairResult:
+    """How two candidate recipes relate: the category, why, and the differences between them."""
+
     category: str
     reason: str
     canonical: int | None = None  # RICHER/SPELLING: index of the copy to keep
@@ -651,6 +666,8 @@ def find_candidate_pairs(
 
 @dataclass
 class Analysis:
+    """The outcome of comparing a collection: exact copies, candidate pairs and merge clusters."""
+
     recipes: list[dict]
     features: list[Features]
     exact_groups: list[list[int]]  # every group of 2+ identical copies
@@ -662,6 +679,15 @@ class Analysis:
 
 
 def analyze(recipes: list[dict]) -> Analysis:
+    """Find exact copies and classify the candidate pairs in a collection.
+
+    Args:
+        recipes: Parsed recipes.
+
+    Returns:
+        The Analysis: groups of identical copies, classified pairs, and the clusters
+        that can be merged.
+    """
     features = [recipe_features(i, r) for i, r in enumerate(recipes)]
     comparable = [f for f in features if f.comparable]
 
@@ -751,12 +777,16 @@ def consolidate(
     analysis: Analysis,
     nutrition_index: dict | None = None,
     hidden: frozenset[str] = frozenset(),
+    *,
+    contributor: str,
 ) -> list[dict]:
     """
     Build the consolidated local collection: one record per exact-duplicate
     group or compatible richer cluster, every other recipe unchanged. Each
     record lists all contributing source files and its explicit dietary
     adaptations (whose tags are added to `tags`, so they are searchable).
+
+    `contributor` is the name credited on every record; a recipe always has one.
     """
     recipes, features = analysis.recipes, analysis.features
     members_of_rep: dict[int, list[int]] = defaultdict(list)
@@ -783,6 +813,7 @@ def consolidate(
     out = []
     for canonical, indexes, base in sorted(records):
         recipe = copy.deepcopy(recipes[canonical])
+        recipe["contributor"] = contributor
         sources = []
         for i in indexes:
             ref = _source_ref(recipes[i])
@@ -926,6 +957,7 @@ def _move_unclear_additions(recipe: dict, rich: Features, base: Features) -> Non
 
 
 def summarize(analysis: Analysis, files_read: int, read_failures: list[dict]) -> dict:
+    """Counts for the report summary: files read, copies found and pairs by category."""
     counts: Counter[str] = Counter(result.category for _, _, result in analysis.pairs)
     near = sum(1 for _, _, r in analysis.pairs if r.category == AMBIGUOUS and r.near_identical)
     comparable = sum(1 for f in analysis.features if f.comparable)
@@ -961,6 +993,7 @@ def _best_title(analysis: Analysis, indexes: list[int]) -> str:
 
 
 def build_report(analysis: Analysis, files_read: int, read_failures: list[dict]) -> dict:
+    """The full report as a dict: the summary, exact copies, pairs and clusters."""
     recipes = analysis.recipes
     return {
         "summary": summarize(analysis, files_read, read_failures),
@@ -1005,6 +1038,7 @@ _SECTION_TITLES = {
 
 
 def report_markdown(report: dict) -> str:
+    """The deduplication report (dedup_report.md) as Markdown text."""
     s = report["summary"]
     out = [
         "# Local recipe deduplication report",
@@ -1157,7 +1191,7 @@ def review_list_markdown(report: dict, recipe_dir: Path | None = None) -> str:
 
 
 def parse_collection(
-    recipe_dir: Path, supported_extensions, skip_dirs: tuple[Path, ...] = ()
+    recipe_dir: Path, supported_extensions: Iterable[str], skip_dirs: tuple[Path, ...] = ()
 ) -> tuple[list[dict], int, list[dict]]:
     """Parse every supported source file under recipe_dir. Read-only."""
     recipes, failures, files_read = [], [], 0
@@ -1170,7 +1204,7 @@ def parse_collection(
         files_read += 1
         try:
             recipes.extend(recipe_ingest.parse_source_file(path))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad file is reported, not fatal
             failures.append({"file": str(path.resolve()), "error": str(e) or type(e).__name__})
     return recipes, files_read, failures
 
@@ -1202,12 +1236,38 @@ def write_consolidated(recipes: list[dict], out_dir: Path) -> None:
 def run(
     recipe_dir: Path,
     report_dir: Path,
-    supported_extensions,
+    supported_extensions: Iterable[str],
     consolidated_dir: Path | None = None,
     skip_dirs: tuple[Path, ...] = (),
     nutrition_index: dict | None = None,
     sections: SectionRules | None = None,
+    contributor: str | None = None,
 ) -> dict:
+    """Read the collection, compare the recipes and write the reports.
+
+    Source files are only read. Writes dedup_report.json, dedup_report.md and
+    review_list.md to `report_dir`, and the consolidated recipes only when
+    `consolidated_dir` is given.
+
+    Args:
+        recipe_dir: The folder of source recipe files.
+        report_dir: Where the reports are written.
+        supported_extensions: File types to read.
+        consolidated_dir: Where to write one JSON per merged recipe, or None to skip.
+        skip_dirs: Folders inside `recipe_dir` to leave out.
+        nutrition_index: When given, nutrition is calculated for the merged recipes.
+        sections: How recipes get their section.
+        contributor: The name credited on the consolidated recipes; required when
+            `consolidated_dir` is given, since a recipe always has a contributor.
+
+    Returns:
+        The report dict.
+
+    Raises:
+        ValueError: `consolidated_dir` is given but `contributor` is not.
+    """
+    if consolidated_dir is not None and not contributor:
+        raise ValueError("A contributor name is required to write consolidated recipes")
     sections = sections or SectionRules()
     recipes, files_read, failures = parse_collection(recipe_dir, supported_extensions, skip_dirs)
     assign_sections(recipes, recipe_dir, sections)
@@ -1220,8 +1280,10 @@ def run(
     (report_dir / "review_list.md").write_text(
         review_list_markdown(report, recipe_dir), encoding="utf-8"
     )
-    if consolidated_dir is not None:
-        consolidated = consolidate(analysis, nutrition_index, sections.hidden)
+    if consolidated_dir is not None and contributor:  # always set here: checked above
+        consolidated = consolidate(
+            analysis, nutrition_index, sections.hidden, contributor=contributor
+        )
         write_consolidated(consolidated, consolidated_dir)
         report["summary"]["recipes_after_consolidation"] = len(consolidated)
     return report
@@ -1245,9 +1307,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     config = load_config(args.config)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     recipe_ingest.config = config
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
+    # Only a consolidated collection holds recipes to credit; a report alone needs no name.
+    contributor = require_contributor(config) if args.consolidated_dir else None
     extensions = set(
         config.get("processing", {}).get(
             "supported_extensions", recipe_ingest.DEFAULT_SUPPORTED_EXTENSIONS
@@ -1255,17 +1319,10 @@ if __name__ == "__main__":
     )
     # Generated JSON may live inside the recipe folder; it is output, not a source.
     skip = tuple(Path(p) for p in [config["paths"].get("json_recipe_dir")] if p)
-    # Nutrition for consolidated records, same source and cache as recipe_ingest.py.
-    # Optional: without the FDC data, records keep nutrition: null.
-    nutrition_index = None
-    fdc_dir = config["paths"].get("nutritional_db_dir")
-    cache = Path(config["paths"].get("nutrition_index_cache", "nutrition_index.json"))
-    if args.consolidated_dir and (cache.exists() or (fdc_dir and Path(fdc_dir).exists())):
-        nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
-    logger.info(
-        "Nutrition: %s",
-        "calculated" if nutrition_index else "skipped (no FDC data)",
-    )
+    # Nutrition for consolidated records, from the same data as recipe_ingest.py. Optional:
+    # without the USDA data, records keep nutrition: null.
+    nutrition_index = load_configured_index(config) if args.consolidated_dir else None
+    logger.info("Nutrition: %s", "calculated" if nutrition_index else "skipped")
     result = run(
         recipe_dir,
         Path(args.report_dir),
@@ -1274,6 +1331,7 @@ if __name__ == "__main__":
         skip_dirs=skip,
         nutrition_index=nutrition_index,
         sections=SectionRules.from_config(config),
+        contributor=contributor,
     )
     for key, value in result["summary"].items():
         logger.info("%s: %s", key, value)

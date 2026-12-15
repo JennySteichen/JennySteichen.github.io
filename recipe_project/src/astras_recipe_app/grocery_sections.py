@@ -18,8 +18,12 @@ from typing import Any
 
 import yaml
 
-from config_utils import CONFIG_DIR
-from ingredient_parsing import COSMETIC_PREP_WORDS, IDENTITY_PREP_WORDS, singularize
+from astras_recipe_app.config_utils import CONFIG_DIR
+from astras_recipe_app.ingredient_parsing import (
+    COSMETIC_PREP_WORDS,
+    IDENTITY_PREP_WORDS,
+    singularize,
+)
 
 DEFAULT_SECTIONS_FILE = CONFIG_DIR / "grocery_sections.yaml"
 OTHER = "Other"

@@ -1,6 +1,6 @@
 import pytest
 
-from grocery_sections import (
+from astras_recipe_app.grocery_sections import (
     OTHER,
     GrocerySectionsError,
     grocery_name,

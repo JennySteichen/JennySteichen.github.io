@@ -7,7 +7,7 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-from stated_nutrition import (
+from astras_recipe_app.stated_nutrition import (
     find_amounts,
     is_continuation_line,
     is_nutrition_heading,
@@ -161,7 +161,9 @@ def test_two_sets_run_together_are_rejected():
 
 def test_a_typo_number_is_not_read():
     # "14..2g fat" is not 2 g of fat.
-    assert "fat_g" not in find_amounts("204 calories | 5.6g net carbs | 14..2g fat are.")
+    amounts = find_amounts("204 calories | 5.6g net carbs | 14..2g fat are.")
+    assert amounts is not None
+    assert "fat_g" not in amounts
 
 
 @pytest.mark.parametrize(

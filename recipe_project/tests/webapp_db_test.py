@@ -6,7 +6,7 @@ Run from recipe_project/:  python -m pytest
 
 import json
 
-import webapp_db
+from astras_recipe_app import webapp_db
 
 
 def write_recipe(folder, recipe):
@@ -40,8 +40,21 @@ def test_consolidated_recipe_fields_survive_import(tmp_path):
 
     assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (1, 0, 0)
     stored = webapp_db.get_recipe(conn, "oat-bake-1")
+    assert stored is not None
     assert stored["variations"] == consolidated["variations"]
     assert stored["adaptations"] == consolidated["adaptations"]
+    conn.close()
+
+
+def test_count_recipes_counts_what_was_imported(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    assert webapp_db.count_recipes(conn) == 0
+
+    write_recipe(tmp_path / "recipes", recipe("oat-bake-1", "Oat Bake"))
+    write_recipe(tmp_path / "recipes", recipe("granola-1", "Granola"))
+    webapp_db.import_json_recipes(conn, tmp_path / "recipes")
+
+    assert webapp_db.count_recipes(conn) == 2
     conn.close()
 
 

@@ -1,7 +1,7 @@
 # Pre-commit checks for recipe_project (trial). See recipe_project/docs/CODE_STANDARDS.md.
 # Runs only on staged Python files under recipe_project/.
 #   Turn on:  pre-commit install      Turn off:  pre-commit uninstall
-# Keep the ruff/ty versions here in sync with recipe_project/requirements-dev.txt.
+# Keep the ruff/ty versions here in sync with the dev list in recipe_project/pyproject.toml.
 files: ^recipe_project/.*\.py$
 
 repos:

@@ -5,6 +5,7 @@ Run from recipe_project/:  python -m pytest
 """
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -13,8 +14,8 @@ from docx.oxml import OxmlElement
 from odf.opendocument import OpenDocumentText
 from odf.text import H, P
 
-import recipe_ingest
-from recipe_ingest import (
+from astras_recipe_app import recipe_ingest
+from astras_recipe_app.recipe_ingest import (
     clean_lines,
     clean_title,
     detect_section_headers,
@@ -27,9 +28,9 @@ from recipe_ingest import (
     read_odt,
     split_into_recipes,
 )
-from schema_validator import validate_recipe
+from astras_recipe_app.schema_validator import validate_recipe
 
-FIXTURE_DIR = Path(__file__).resolve().parents[1] / "input_files" / "FormatTests"
+FIXTURE_DIR = Path(__file__).resolve().parent / "fixtures" / "format_tests"
 
 
 # -------------------------
@@ -187,7 +188,7 @@ def test_preamble_before_labeled_title_joins_that_recipe():
         # A PDF page header, title case once lowercase "of" is allowed.
         "The Art of Flavor July 10, 2007 Page 38 of 47",
         # Two sentences run together.
-        "Ginger Elizabeth Chocolates in San Francisco and Sacramento. She",
+        "Sample Chocolates in Springfield and Shelbyville. She",
     ],
 )
 def test_separator_and_metadata_lines_are_not_titles(line):
@@ -202,7 +203,7 @@ def test_separator_and_metadata_lines_are_not_titles(line):
         ("Title: Almond Milk", "Almond Milk"),
         ("RECIPE: Mush", "Mush"),
         ("recipe:Holiday Rice", "Holiday Rice"),
-        ("Sprouted Mung Lentils2006-03-28T00:00:00Source: Sulaksnha Devi", "Sprouted Mung Lentils"),
+        ("Sprouted Mung Lentils2006-03-28T00:00:00Source: Pat Example", "Sprouted Mung Lentils"),
         ("Kitchiri2006-04-09T00:00:00Based on recipe in a book", "Kitchiri"),
         ("Almond Milk", "Almond Milk"),
     ],
@@ -220,9 +221,9 @@ def test_clean_title_removes_label(line, expected):
         ("PALAK TOFU", "Palak Tofu"),
         ("Low-fat granola", "Low-fat granola"),  # not all capitals: left alone
         ("okra", "Okra"),
-        ("http://wellnessmama.com/8945/natural-ginger-ale/", "Natural Ginger Ale"),
+        ("http://example.com/8945/natural-ginger-ale/", "Natural Ginger Ale"),
         (
-            "Keto Christmas Crinkle Cookies - Explorer Momma https://example.com/171/print",
+            "Keto Christmas Crinkle Cookies - Example Blog https://example.com/171/print",
             "Keto Christmas Crinkle Cookies",
         ),
     ],
@@ -361,7 +362,7 @@ def test_recipe_without_headings_and_wrapped_steps():
     recipe = _parse(
         [
             "RECIPE: Dosa Crepe Pancakes",
-            "SOURCE: Jenny Steichen",
+            "SOURCE: Pat Example",
             "2 cups rice",
             "salt (to taste)",
             "1) Rinse rice in cold water.",
@@ -607,6 +608,66 @@ def test_is_source_candidate(tmp_path, relative, expected):
     ) is (expected)
 
 
+def _damaged_docx(kind, path):
+    if kind == "not a zip":
+        path.write_bytes(b"not a zip file")
+    elif kind == "zip without the Word parts":
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("hello.txt", "hi")
+    else:  # "broken XML"
+        good = path.with_name("good.docx")
+        Document().save(str(good))
+        with zipfile.ZipFile(good) as source, zipfile.ZipFile(path, "w") as z:
+            for name in source.namelist():
+                broken = name == "word/document.xml"
+                z.writestr(name, "<w:document><broken" if broken else source.read(name))
+
+
+@pytest.mark.parametrize("kind", ["not a zip", "zip without the Word parts", "broken XML"])
+def test_a_damaged_docx_falls_back_to_libreoffice(tmp_path, monkeypatch, kind):
+    path = tmp_path / "damaged.docx"
+    _damaged_docx(kind, path)
+    monkeypatch.setattr(recipe_ingest, "_libreoffice_path", lambda: Path("soffice"))
+    monkeypatch.setattr(recipe_ingest, "convert_doc_to_text", lambda doc, soffice: "converted")
+
+    assert recipe_ingest.read_file(path) == "converted"
+
+
+def test_an_unexpected_docx_error_is_not_swallowed(tmp_path, monkeypatch):
+    def broken(path):
+        raise RuntimeError("a bug, not a damaged file")
+
+    def not_called(doc, soffice):
+        raise AssertionError("should not fall back")
+
+    monkeypatch.setattr(recipe_ingest, "read_docx", broken)
+    monkeypatch.setattr(recipe_ingest, "convert_doc_to_text", not_called)
+
+    with pytest.raises(RuntimeError, match="a bug"):
+        recipe_ingest.read_file(tmp_path / "any.docx")
+
+
+def test_one_unreadable_file_does_not_stop_the_run(tmp_path, monkeypatch):
+    recipes = tmp_path / "recipes" / "Soups"
+    recipes.mkdir(parents=True)
+    (recipes / "good.txt").write_text(
+        "Test Soup\nIngredients\n1 cup lentils\nInstructions\n1) Boil the lentils.\n",
+        encoding="utf-8",
+    )
+    (recipes / "bad.docx").write_bytes(b"not a zip file")
+
+    def no_libreoffice():
+        raise RuntimeError("LibreOffice isn't configured")
+
+    monkeypatch.setattr(recipe_ingest, "_libreoffice_path", no_libreoffice)
+    out = tmp_path / "json"
+
+    process_recipe_dir(tmp_path / "recipes", out, nutrition_index=None, contributor="User 1")
+
+    titles = [json.loads(p.read_text(encoding="utf-8"))["title"] for p in out.rglob("*.json")]
+    assert titles == ["Test Soup"]
+
+
 def test_read_docx_includes_tables(tmp_path):
     # Regression (Raw/Barbeque Crackers.docx): the recipe was in a table and
     # only "Ingredients" came through.
@@ -621,7 +682,7 @@ def test_read_docx_includes_tables(tmp_path):
     merged.cell(0, 0).merge(merged.cell(0, 1)).text = "Serves 4"
     # A fill-in content control (Raw/Almond Vanilla Ice Cream.docx keeps its
     # whole recipe in these).
-    paragraph = doc.add_paragraph("Author: Jenny Steichen")._p
+    paragraph = doc.add_paragraph("Author: Pat Example")._p
     sdt, content = OxmlElement("w:sdt"), OxmlElement("w:sdtContent")
     paragraph.addprevious(sdt)
     content.append(paragraph)
@@ -636,7 +697,7 @@ def test_read_docx_includes_tables(tmp_path):
         "2 cups flax seeds",
         "Soak the seeds.",
         "Serves 4",  # once, though the merged cell spans two columns
-        "Author: Jenny Steichen",
+        "Author: Pat Example",
     ]
 
 
@@ -645,8 +706,15 @@ def test_read_docx_includes_tables(tmp_path):
 # -------------------------
 
 
+def test_ingest_credits_the_given_contributor(tmp_path):
+    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None, contributor="User 1")
+
+    recipes = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.rglob("*.json")]
+    assert {r["contributor"] for r in recipes} == {"User 1"}
+
+
 def test_ingest_format_fixtures(tmp_path):
-    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None)
+    process_recipe_dir(FIXTURE_DIR, tmp_path, nutrition_index=None, contributor="User 1")
 
     recipes = [json.loads(p.read_text(encoding="utf-8")) for p in tmp_path.rglob("*.json")]
     titles = sorted(r["title"] for r in recipes)

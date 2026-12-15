@@ -1,0 +1,61 @@
+# Checks for recipe_project on GitHub. See recipe_project/docs/CODE_STANDARDS.md, section 15.
+# Runs on every pull request (and each push to its branch) and on pushes to master, only when
+# recipe_project/ changes. The same four checks as by hand: pytest (with the coverage floor),
+# ruff check, ruff format --check and ty check. All four run even if an earlier one fails.
+name: recipe_project checks
+
+on:
+  pull_request:
+    paths:
+      - "recipe_project/**"
+      - ".github/workflows/recipe_project.yml"
+  push:
+    branches: [master]
+    paths:
+      - "recipe_project/**"
+      - ".github/workflows/recipe_project.yml"
+
+permissions:
+  contents: read
+
+# The actions below are pinned to a commit, not a version label, so they cannot change under us.
+# To update one: look up the new release's commit, replace the hash and the version comment.
+
+concurrency:
+  group: recipe-project-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: recipe_project
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+          cache: pip
+          cache-dependency-path: recipe_project/pyproject.toml
+
+      - name: Install the project tools
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install -e ".[dev]"
+
+      - name: Tests and coverage
+        run: .venv/bin/python -m pytest
+
+      - name: Lint
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ruff check
+
+      - name: Format
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ruff format --check
+
+      - name: Types
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python -m ty check

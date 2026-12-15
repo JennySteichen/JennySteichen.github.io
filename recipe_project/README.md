@@ -7,7 +7,7 @@ recipes, and browsing the resulting collection.
 
 - Read recipe formats enabled in `config/config.yaml`.
 - Parse one or more recipes per source file, normalize ingredients, infer
-  dietary tags, and validate recipe JSON against `code/recipe_schema.json`.
+  dietary tags, and validate recipe JSON against `src/astras_recipe_app/recipe_schema.json`.
 - Show nutrition only when it is stated in the recipe or can be calculated
   from the local USDA FoodData Central index for every counted ingredient;
   otherwise the recipe says nutrition information is not available.
@@ -18,8 +18,8 @@ recipes, and browsing the resulting collection.
 - Export a menu, or a single recipe, to ODT: scaled recipes and a two-column
   grocery list sorted by store section.
 
-See [Project_Plan.md](../docs/Project_Plan.md) for the roadmap and
-[Plan_Log.md](../docs/Plan_Log.md) for implementation status and known
+See [Project_Plan.md](docs/Project_Plan.md) for the roadmap and
+[Plan_Log.md](docs/Plan_Log.md) for implementation status and known
 limitations.
 
 ## Not included yet
@@ -34,11 +34,11 @@ limitations.
 
 ## Setup
 
-Run from `recipe_project/`:
+Run from `recipe_project/`, with Python 3.14 or newer:
 
 - Create the environment: `python -m venv .venv`
-- Install runtime and development tools:
-  `.venv\Scripts\python -m pip install -r requirements-dev.txt`
+- Install the project and its development tools:
+  `.venv\Scripts\python -m pip install -e ".[dev]"`
 - Copy `config/config.example.yaml` to `config/config.yaml`.
 - Copy `.env.example` to `.env`, then set `RECIPE_DIR` and `JSON_RECIPE_DIR`
   to local directories. Set `LIBREOFFICE_PATH` and `TESSERACT_PATH` if those
@@ -55,18 +55,62 @@ All configuration is in `recipe_project/config/`:
 | `food_aliases.yaml` | reviewed matches of ingredient names to USDA foods |
 | `food_addendum.yaml` | nutrition for foods USDA doesn't have, with sources |
 
-Scripts find `config/config.yaml` on their own; `--config` chooses another file.
+Scripts find `config/config.yaml` on their own; `--config` chooses another file. Where the program
+writes is set under `paths` in `config.yaml`, not in the code: `log_file` (leave it out to log to
+the console only), `meal_plan_dir`, `nutrition_review_file`, `html_dir` and `webapp_db`, each
+relative to the `config/` folder. `config.example.yaml` has all of them.
+
+Nutrition uses two settings together. `paths.nutritional_db_dir` is the USDA FoodData Central
+download (the original data, a few GB), and `paths.nutrition_index_cache` is where the program
+stores the small index it builds from it, so the slow build happens once. If you set the folder,
+you must set the cache too, and every command stops with a message if you don't. With neither set,
+nutrition is skipped with a warning. With only the cache set, an index that was already built is
+used.
+
+Set `contributor` in `config.yaml` to the name credited on the recipes you ingest or consolidate.
+If it is missing, the command asks for a name and uses it for that run only; with no terminal to
+ask on, it stops with an error. A recipe that is already ingested and unchanged keeps its old
+contributor.
+
+The only location the code works out for itself is where `config.yaml` is: the file named by the
+environment variable `ASTRAS_RECIPE_CONFIG` when it is set, otherwise `config/config.yaml` next to
+`src/`. The default is right for the editable install above. If you install the project another
+way (a regular `pip install`), set `ASTRAS_RECIPE_CONFIG` to the full path of your `config.yaml`;
+every other folder comes from that file. Two things are found by fixed name instead:
+
+- **The reviewed data files** `food_aliases.yaml`, `food_addendum.yaml` and
+  `grocery_sections.yaml` are expected in the same folder as `config.yaml`, under exactly those
+  names (they rarely change, so they are not settings). A command that needs one that is missing
+  stops with a message naming it, instead of quietly losing every reviewed match. If your
+  `config.yaml` is somewhere else, copy the three files beside it.
+- **`.env`** is read from the folder that holds the `config/` folder, next to it. For a config file
+  kept elsewhere, put `config.yaml` in a folder and `.env` beside that folder, or set real
+  environment variables, which `.env` only supplements.
+
+## Ingest recipes
+
+From `recipe_project/`, read the recipe files in `RECIPE_DIR` into recipe JSON in
+`JSON_RECIPE_DIR`:
+
+```powershell
+.venv\Scripts\python -m astras_recipe_app.recipe_ingest
+```
+
+`--recipe_dir` and `--json_recipe_dir` override the two folders, and `--config` chooses another
+config file. Source files are only read. Running it again updates, moves or skips recipes it has
+already written instead of duplicating them. To clean up a whole collection of copies, use the
+next section.
 
 ## Duplicates and rebuilding
 
-From `recipe_project/code/`:
+From `recipe_project/`:
 
 ```powershell
-..\.venv\Scripts\python.exe recipe_dedup.py --report_dir <dir> --consolidated_dir <new empty dir>
+.venv\Scripts\python -m astras_recipe_app.recipe_dedup --report_dir <dir> --consolidated_dir <new empty dir>
 ```
 
 Identical copies, richer copies and spelling variants are merged automatically
-([the policy](../docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)). Everything
+([the policy](docs/LOCAL_RECIPE_FILE_DEDUPLICATION_POLICY.md)). Everything
 else is kept apart and listed in `review_list.md`. There is no override: to
 change a result, edit the source files and run again.
 
@@ -83,7 +127,7 @@ recipe. Run it from `recipe_project/` with `config/config.yaml` configured.
 ### One recipe
 
 ```powershell
-.venv\Scripts\python code\generate_meal_plan.py --recipe "Black Soybean Fudge Brownies" --servings 24
+.venv\Scripts\python -m astras_recipe_app.generate_meal_plan --recipe "Black Soybean Fudge Brownies" --servings 24
 ```
 
 The document is the scaled recipe, then its grocery list on a new page. There
@@ -150,7 +194,7 @@ menu that has them is refused with a message. Write extra groceries as menu
 lines, and set store sections in `config/grocery_sections.yaml`.
 
 ```powershell
-.venv\Scripts\python code\generate_meal_plan.py --manifest path\to\menu.json
+.venv\Scripts\python -m astras_recipe_app.generate_meal_plan --manifest path\to\menu.json
 ```
 
 The document has three parts: the menu on page one, the scaled recipes from
@@ -197,7 +241,7 @@ version.
 - The list is printed in two columns that read top to bottom, then left to
   right.
 
-Output goes to `data/meal_plans/`: `YYYYMMDDMealPlan.odt` for a menu, or the
+Output goes to `paths.meal_plan_dir` (`data/meal_plans/` in the example config): `YYYYMMDDMealPlan.odt` for a menu, or the
 date and recipe title for one recipe (`20261213BlackSoybeanFudgeBrownies.odt`).
 Use `--output path\to\file.odt` to choose another path. Existing files are
 never overwritten. Text is 12 pt or larger.
@@ -206,14 +250,16 @@ never overwritten. Text is 12 pt or larger.
 
 Operational messages use Python's standard `logging` module. The configured
 `logging.level` controls the minimum severity; messages are written to the
-console and to a rotating local log at `data/logs/recipe_project.log` (5 MiB
-per file, with three backups). The `data/` directory is gitignored. Logs can
+console and, when `paths.log_file` is set (`data/logs/recipe_project.log` in the example
+config), to a rotating local log (5 MiB per file, with three backups). The `data/` directory
+is gitignored. Logs can
 include local file paths, so keep them local and do not commit them.
 
 ## Tests and checks
 
 Run from `recipe_project/`. Standards:
-[docs/CODE_STANDARDS.md](../docs/CODE_STANDARDS.md).
+[docs/CODE_STANDARDS.md](docs/CODE_STANDARDS.md). How to work on the project:
+[CONTRIBUTING.md](docs/CONTRIBUTING.md).
 
 ```powershell
 .venv\Scripts\python -m pytest
@@ -224,10 +270,10 @@ Run from `recipe_project/`. Standards:
 
 ## Run locally
 
-From `recipe_project/code/`, with the project environment and local config set:
+From `recipe_project/`, with the project environment and local config set:
 
 ```powershell
-..\.venv\Scripts\python.exe -m uvicorn webapp:app --reload --host 127.0.0.1
+.venv\Scripts\python -m uvicorn astras_recipe_app.webapp:app --reload --host 127.0.0.1
 ```
 
 Open `http://127.0.0.1:8000/`. The web app is read-only and unauthenticated;

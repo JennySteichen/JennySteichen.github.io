@@ -40,7 +40,7 @@ the ingredients that block a calculation; reviewed matches live in
 ## 3. Menu documents
 
 `generate_meal_plan.py` makes an ODT from a menu file or from one recipe (see
-`code/README.md`):
+`README.md`):
 
 - Menu lines are read: "(already have)" adds nothing, a recipe adds its page
   and ingredients, anything else is a grocery item (per serving, or bought
