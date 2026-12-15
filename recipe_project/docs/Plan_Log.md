@@ -128,8 +128,9 @@ copies or scratch output first; the real folder is only ever read.
   `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7, and the
   code was moved into it on 2026-12-15 (same PR). The top folder is still
   `recipe_project`; rename it when the project gets its own repository.
-- **Other standards still open** (marked 🟡 or ⏳ in the standards): type hints
-  on every public function, and versioned database migrations.
+- **Other standards still open** (marked 🟡 or ⏳ in the standards): versioned
+  database migrations, and the layout details (the top folder is still
+  `recipe_project`, module names are today's).
 
 **Medium priority:**
 - **Add menus to the app** (roadmap step 5). Meal plans as their own kind of
@@ -246,6 +247,13 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   `.odt` files rejected by the XML library for an external reference (131 read)
   and 6 `.pdf` files pdfminer could not read (40 read). Those 15 files are skipped
   with a warning today; they are listed under the recipe data follow-ups.
+- **Type hints everywhere.** All functions in `src/` (about 275 hints in nine
+  modules) have hints, and ruff's `ANN` rules now require them. Typing the code
+  showed three things, all fixed: `load_or_build_index` crashed with an unclear
+  `TypeError` when no USDA folder was configured and no cache existed (now a clear
+  error); `_field_for` could return `None` where a string was needed (now raises);
+  and `Document(path)` passed a `Path` where python-docx declares a string, which
+  changes the error a damaged `.docx` raises (the fallback now covers it).
 - **Test order.** 10 random orders, each test file on its own and reversed file
   order all pass (601 tests), and no test uses the clock, random values or the
   network. `pytest-randomly` is now a dev tool, so every run, CI included, uses a

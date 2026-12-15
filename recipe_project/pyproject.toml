@@ -73,17 +73,24 @@ line-length = 100
 src = ["src", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM", "D101", "D102", "D103", "BLE001"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "D101", "D102", "D103", "BLE001", "ANN"]
+# ANN401 would refuse `Any`; it is used on purpose for JSON-shaped data and untyped libraries.
+ignore = ["ANN401"]
 
 # Docstrings (D101 class, D102 method, D103 function) are required for public
 # names, those without a leading underscore. Tests are exempt.
+# ANN requires type hints on function arguments and returns (tests are exempt).
 # BLE001 refuses a bare `except Exception`; where one file or recipe is isolated from a
 # batch it is allowed with a `# noqa: BLE001 - reason` comment.
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
+[tool.ruff.lint.flake8-annotations]
+# A function that returns nothing needs no `-> None`.
+suppress-none-returning = true
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["D"]
+"tests/**" = ["D", "ANN"]
 
 # -------------------------
 # Type checking

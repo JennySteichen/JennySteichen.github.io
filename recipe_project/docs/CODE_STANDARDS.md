@@ -58,9 +58,9 @@ Run: `python -m pytest` from the project root (coverage report included).
 
 | Check | Command | Rules / notes |
 |---|---|---|
-| Lint | `ruff check` | `E`, `F`, `W` (pycodestyle/pyflakes), `I` (import order), `B` (bugbear), `UP` (pyupgrade), `SIM` (simplify), `D101`/`D102`/`D103` (docstrings on public classes, methods and functions; tests are exempt) |
+| Lint | `ruff check` | `E`, `F`, `W` (pycodestyle/pyflakes), `I` (import order), `B` (bugbear), `UP` (pyupgrade), `SIM` (simplify), `D101`/`D102`/`D103` (docstrings on public classes, methods and functions), `ANN` (type hints), `BLE001` (no blind `except Exception`); tests are exempt from the docstring and type rules |
 | Format | `ruff format` | Line length 100. Use `ruff format --check` to check without changing files. |
-| Types | `ty check` | New or changed functions get type hints. |
+| Types | `ty check` | Checks the hints; ruff's `ANN` rules require them. |
 
 - Existing violations are a **baseline** to burn down, not a reason to skip the checks. When a
   commit touches a file, clean up that file's violations as part of the work. 🟡
@@ -152,8 +152,9 @@ astras-recipe-app/
 
 ## 10. Types and docstrings
 
-- Public functions, and the places where data enters or leaves the app, have type hints. 🟡
-  (New or changed functions get them; the rest is baseline to burn down.)
+- Every function in `src/` has type hints on its arguments and return value (a function that
+  returns nothing needs no `-> None`). Ruff's `ANN` rules enforce this; tests are exempt, and
+  `ANN401` is off because `Any` is used on purpose for JSON-shaped data and untyped libraries. ✅
 - Public classes, methods and functions have a docstring; ruff enforces this (`D101`–`D103`). ✅
   "Public" means no leading underscore (section 13).
 - A docstring says what the function does, its side effects, the exceptions a caller should
