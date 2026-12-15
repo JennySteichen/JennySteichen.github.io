@@ -15,3 +15,4 @@ data/
 .vscode/
 config/config.yaml
 docs/tmp/
+CLAUDE.local.md
