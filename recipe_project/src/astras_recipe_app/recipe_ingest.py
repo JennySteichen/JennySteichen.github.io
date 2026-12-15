@@ -4,6 +4,7 @@ import json
 import logging
 import re
 import uuid
+import zipfile
 from pathlib import Path
 
 import pdfplumber
@@ -528,7 +529,10 @@ def read_file(path):
     if ext == ".docx":
         try:
             return read_docx(path)
-        except Exception as e:
+        except (zipfile.BadZipFile, KeyError, SyntaxError) as e:
+            # Not a zip file, a zip without the Word parts, or broken XML (lxml's XMLSyntaxError
+            # is a SyntaxError): the errors a damaged or mislabeled .docx raised when tried.
+            # LibreOffice can sometimes still read it.
             logger.warning(
                 "Failed to parse DOCX normally; falling back to text conversion: %s (%s)",
                 path,
@@ -997,7 +1001,7 @@ def process_recipe_dir(
 
         try:
             recipes = parse_source_file(file_path, nutrition_index)
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad file must not stop the whole run
             logger.warning("Skipping unreadable file %s: %s", file_path, e)
             continue
 

@@ -5,6 +5,7 @@ Run from recipe_project/:  python -m pytest
 """
 
 import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -605,6 +606,66 @@ def test_is_source_candidate(tmp_path, relative, expected):
     assert is_source_candidate(
         tmp_path / relative, {".pdf", ".jpg", ".txt", ".docx"}, tmp_path
     ) is (expected)
+
+
+def _damaged_docx(kind, path):
+    if kind == "not a zip":
+        path.write_bytes(b"not a zip file")
+    elif kind == "zip without the Word parts":
+        with zipfile.ZipFile(path, "w") as z:
+            z.writestr("hello.txt", "hi")
+    else:  # "broken XML"
+        good = path.with_name("good.docx")
+        Document().save(str(good))
+        with zipfile.ZipFile(good) as source, zipfile.ZipFile(path, "w") as z:
+            for name in source.namelist():
+                broken = name == "word/document.xml"
+                z.writestr(name, "<w:document><broken" if broken else source.read(name))
+
+
+@pytest.mark.parametrize("kind", ["not a zip", "zip without the Word parts", "broken XML"])
+def test_a_damaged_docx_falls_back_to_libreoffice(tmp_path, monkeypatch, kind):
+    path = tmp_path / "damaged.docx"
+    _damaged_docx(kind, path)
+    monkeypatch.setattr(recipe_ingest, "_libreoffice_path", lambda: Path("soffice"))
+    monkeypatch.setattr(recipe_ingest, "convert_doc_to_text", lambda doc, soffice: "converted")
+
+    assert recipe_ingest.read_file(path) == "converted"
+
+
+def test_an_unexpected_docx_error_is_not_swallowed(tmp_path, monkeypatch):
+    def broken(path):
+        raise RuntimeError("a bug, not a damaged file")
+
+    def not_called(doc, soffice):
+        raise AssertionError("should not fall back")
+
+    monkeypatch.setattr(recipe_ingest, "read_docx", broken)
+    monkeypatch.setattr(recipe_ingest, "convert_doc_to_text", not_called)
+
+    with pytest.raises(RuntimeError, match="a bug"):
+        recipe_ingest.read_file(tmp_path / "any.docx")
+
+
+def test_one_unreadable_file_does_not_stop_the_run(tmp_path, monkeypatch):
+    recipes = tmp_path / "recipes" / "Soups"
+    recipes.mkdir(parents=True)
+    (recipes / "good.txt").write_text(
+        "Test Soup\nIngredients\n1 cup lentils\nInstructions\n1) Boil the lentils.\n",
+        encoding="utf-8",
+    )
+    (recipes / "bad.docx").write_bytes(b"not a zip file")
+
+    def no_libreoffice():
+        raise RuntimeError("LibreOffice isn't configured")
+
+    monkeypatch.setattr(recipe_ingest, "_libreoffice_path", no_libreoffice)
+    out = tmp_path / "json"
+
+    process_recipe_dir(tmp_path / "recipes", out, nutrition_index=None, contributor="User 1")
+
+    titles = [json.loads(p.read_text(encoding="utf-8"))["title"] for p in out.rglob("*.json")]
+    assert titles == ["Test Soup"]
 
 
 def test_read_docx_includes_tables(tmp_path):

@@ -160,7 +160,10 @@ astras-recipe-app/
 
 ## 11. Errors and logging
 
-- Catch specific exceptions, where you can recover or explain what failed. 🟡
+- Catch specific exceptions, where you can recover or explain what failed. A broad
+  `except Exception` is allowed only where one file or recipe is isolated from the rest of a
+  batch (a bad file must not stop a run). There it logs or records the item and the error, and
+  carries a `# noqa: BLE001 - reason` comment. Ruff's `BLE001` refuses it anywhere else. ✅
 - Use Python's `logging` module, not `print()`, for progress, warnings and errors. Configure the
   output once, at the executable entry point; use a module-level logger (`logging.getLogger(__name__)`)
   in every module. ✅

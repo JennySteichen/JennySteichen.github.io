@@ -97,6 +97,11 @@ copies or scratch output first; the real folder is only ever read.
   shorten them before hosting.
 
 **Recipe data follow-up:**
+- **15 source files are skipped as unreadable** (2026-12-15 scan): 9 `.odt` files
+  the XML library refuses (an external reference in the file, so
+  `ExternalReferenceForbidden`) and 6 `.pdf` files pdfminer cannot read. Find
+  which they are (`recipe_dedup` lists unreadable files in its report), check
+  whether they hold recipes, and re-save them or read them another way.
 - **Add serving counts to the recipes.** Most recipes have none (601 of 669
   in the 2026-12-11 folder), and a meal plan can't scale a recipe without
   one, so today each needs a `serving_overrides` entry in the menu file. This
@@ -123,10 +128,8 @@ copies or scratch output first; the real folder is only ever read.
   `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7, and the
   code was moved into it on 2026-12-15 (same PR). The top folder is still
   `recipe_project`; rename it when the project gets its own repository.
-- **Other standards still open** (marked 🟡 or ⏳ in the standards): keep SQL
-  in the storage layer (`webapp.py` still opens connections), catch specific
-  exceptions instead of `except Exception` (4 places), type hints on every
-  public function, tests that never touch the clock or the network, and
+- **Other standards still open** (marked 🟡 or ⏳ in the standards): type hints
+  on every public function, tests that never touch the clock or the network, and
   versioned database migrations.
 
 **Medium priority:**
@@ -236,6 +239,14 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   `input_files/FormatTests/` to `tests/fixtures/format_tests/`, and the now empty
   `input_files/` is gone (with the unused `json_files/` and `pdf_files/` ignore
   lines).
+- **Exceptions.** The `.docx` fallback to LibreOffice now catches only the three
+  errors a damaged file raised (not a zip, a zip without the Word parts, broken
+  XML); the other broad catches isolate one file or recipe from a batch, and
+  ruff's `BLE001` now allows them only with a reason beside them. A read-only scan
+  of the real recipe folder (2026-12-15) found no `.docx` failing (45 read), but 9
+  `.odt` files rejected by the XML library for an external reference (131 read)
+  and 6 `.pdf` files pdfminer could not read (40 read). Those 15 files are skipped
+  with a warning today; they are listed under the recipe data follow-ups.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

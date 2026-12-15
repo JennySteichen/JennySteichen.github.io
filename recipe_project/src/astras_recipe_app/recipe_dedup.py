@@ -1190,7 +1190,7 @@ def parse_collection(
         files_read += 1
         try:
             recipes.extend(recipe_ingest.parse_source_file(path))
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - one bad file is reported, not fatal
             failures.append({"file": str(path.resolve()), "error": str(e) or type(e).__name__})
     return recipes, files_read, failures
 
