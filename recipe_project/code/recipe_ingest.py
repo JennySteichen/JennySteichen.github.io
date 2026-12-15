@@ -21,10 +21,22 @@ from calculate_nutrition import calculate_recipe_nutrition, load_or_build_index
 from config_utils import load_config
 from dietary_rules import infer_dietary_tags
 from formatting_utils import normalize_meal_type
-from ingredient_parsing import parse_ingredient_line
+from ingredient_parsing import (
+    is_ingredient_debris,
+    is_ingredient_heading,
+    parse_ingredient_heading,
+    parse_ingredient_line,
+    split_ingredient_line,
+)
 from logging_utils import configure_logging
 from read_file_utils import convert_doc_to_text, read_text_file_safely
 from schema_validator import validate_recipe
+from stated_nutrition import (
+    is_continuation_line,
+    is_nutrition_heading,
+    is_nutrition_line,
+    parse_stated_nutrition,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -206,6 +218,33 @@ def _looks_like_step(line):
     return first_word in _STEP_VERBS or line.rstrip().endswith((".", "!")) or len(line.split()) >= 8
 
 
+def _is_step_sentence(line):
+    """
+    'Pour the wet mixture into the dry ingredients.' -- a full sentence that
+    starts with a cooking verb: the method has begun, even with no heading.
+    """
+    words = line.split()
+    first_word = re.split(r"\W+", line.lower(), maxsplit=1)[0]
+    return (
+        not _QUANTITY_START_RE.match(line)
+        and first_word in _STEP_VERBS
+        and len(words) >= 5
+        and line.rstrip().endswith((".", "!"))
+    )
+
+
+def _amount_follows(lines):
+    """True if a line starting with an amount comes before the next section
+    heading: the ingredient list isn't over yet ("Soak the beans overnight."
+    as a note in the middle of a list)."""
+    for line in lines:
+        if detect_section_headers(line):
+            return False
+        if _QUANTITY_START_RE.match(line):
+            return True
+    return False
+
+
 def _continues_previous_line(previous, line):
     """
     True when a step was hard-wrapped onto the next line ("Soak in a large
@@ -292,6 +331,15 @@ def is_preparation_heading(line):
     return bool(_PREPARATION_HEADING_RE.match(line))
 
 
+# "Preparation", "Steps", "How to make it:" -- a whole line naming the method.
+# Not "Preparation time: 10 minutes". (Longer headings ending in "method" were
+# tried and dropped: a PDF that lost its columns reads "EQUIPMENT INSTRUCTIONS".)
+_METHOD_HEADING_RE = re.compile(
+    r"^(?:preparation|procedure|steps|how\s+to\s+make(?:\s+it)?)\s*:?$",
+    re.IGNORECASE,
+)
+
+
 def detect_section_headers(line):
     """
     "ingredients", "instructions", "nutrition" (a nutrition estimate: not
@@ -302,12 +350,15 @@ def detect_section_headers(line):
     headers = {
         "ingredients": ["ingredients"],
         "instructions": ["instructions", "directions", "method"],
-        "nutrition": ["nutrition estimate", "nutrition facts", "nutrition:"],
     }
     lower = line.lower()
     for section, keywords in headers.items():
         if any(lower.startswith(k) for k in keywords):
             return section
+    if _METHOD_HEADING_RE.match(line):
+        return "instructions"
+    if is_nutrition_heading(line):
+        return "nutrition"
     if _NAMED_INGREDIENTS_RE.match(line) or _NAMED_INGREDIENTS_CAPS_RE.match(line):
         return "ingredients"
     if is_preparation_heading(line):
@@ -601,10 +652,25 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
     current_section = None if has_headings else "ingredients"
     servings = None
     category = None
+    # Nutrition the recipe states itself: one list of lines per "Nutrition"
+    # section or stand-alone nutrition line (with any wrapped continuation).
+    nutrition_sets: list[list[str]] = []
+    after_nutrition_line = False
 
-    for line in block[1:]:
+    body = block[1:]
+    for position, line in enumerate(body):
         if _SEPARATOR_RE.match(line):
             continue
+
+        if current_section != "nutrition":
+            if is_nutrition_line(line) and detect_section_headers(line) != "nutrition":
+                nutrition_sets.append([line])
+                after_nutrition_line = True
+                continue
+            if after_nutrition_line and is_continuation_line(line):
+                nutrition_sets[-1].append(line)  # "658mg Sodium" wrapped onto its own line
+                continue
+        after_nutrition_line = False
 
         category_match = _CATEGORY_RE.match(line)
         if category_match and category is None and current_section != "instructions":
@@ -622,21 +688,42 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
             current_section = section
             if is_preparation_heading(line):
                 instructions.append(line)  # "Early Preparation:" is a useful subheading
+            if section == "nutrition":
+                nutrition_sets.append([line])  # the heading may say "per muffin"
             continue
 
-        starts_method = (current_section != "instructions" and _NUMBERED_STEP_RE.match(line)) or (
-            current_section == "ingredients"
-            and not has_headings
-            and not has_numbered_steps
-            and _looks_like_step(line)
+        starts_method = (
+            (current_section != "instructions" and _NUMBERED_STEP_RE.match(line))
+            or (
+                current_section == "ingredients"
+                and not has_headings
+                and not has_numbered_steps
+                and _looks_like_step(line)
+            )
+            or (
+                current_section == "ingredients"
+                and has_headings
+                and _is_step_sentence(line)
+                and not _amount_follows(body[position + 1 :])
+            )
         )
         if starts_method:
             current_section = "instructions"
 
-        if current_section == "ingredients":
+        if current_section == "nutrition":
+            nutrition_sets[-1].append(line)
+        elif current_section == "ingredients":
             if not has_headings and (_METADATA_LABEL_RE.match(line) or _URL_RE.match(line)):
                 continue  # "SOURCE: Jenny Steichen" or a web address above the list
-            ingredients.append(parse_ingredient_line(line))
+            if is_ingredient_debris(line):
+                logger.debug("Not an ingredient, dropped: %s", line)
+            elif is_ingredient_heading(line):
+                ingredients.append(parse_ingredient_heading(line))  # "Spices", "Optional:"
+            else:
+                # Two ingredients run together on one line become two.
+                ingredients.extend(
+                    parse_ingredient_line(part) for part in split_ingredient_line(line)
+                )
 
         elif current_section == "instructions":
             if instructions and _continues_previous_line(instructions[-1], line):
@@ -646,6 +733,11 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
 
     if not has_headings and not instructions:
         ingredients = []  # no numbered steps either: no structure to go on
+
+    recipe_text = "\n".join([*(i["raw_text"] for i in ingredients), *instructions])
+    stated_nutrition = parse_stated_nutrition(nutrition_sets, servings, recipe_text)
+    if stated_nutrition is not None and servings is None:
+        servings = stated_nutrition["servings"]  # "YIELD: 24" in the nutrition block
 
     recipe = {
         # Placeholder; overwritten once we know whether this is a new
@@ -665,7 +757,9 @@ def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutr
         "nutrition": None,
     }
     recipe["tags"] = infer_dietary_tags(recipe)
-    if nutrition_index is not None:
+    if stated_nutrition is not None:
+        recipe["nutrition"] = stated_nutrition  # trusted as given; not recalculated
+    elif nutrition_index is not None:
         recipe["nutrition"] = calculate_recipe_nutrition(recipe, nutrition_index)
     recipe["content_hash"] = compute_content_hash(recipe)
 

@@ -547,9 +547,13 @@ def test_nutrition_is_calculated_on_the_final_record(monkeypatch):
     def fake_nutrition(recipe, index):
         seen.append([i["raw_text"] for i in recipe["ingredients"]])
         return {
-            "per_serving": {},
+            "status": "calculated",
+            "basis": "recipe",
+            "basis_label": None,
+            "servings": None,
+            "amounts": {},
             "method": "test",
-            "confidence": "low",
+            "excluded_ingredients": [],
             "unmatched_ingredients": [],
         }
 
@@ -560,6 +564,22 @@ def test_nutrition_is_calculated_on_the_final_record(monkeypatch):
 
     assert merged[0]["nutrition"]["method"] == "test"
     assert seen == [OATS]  # raisins moved to a variation before nutrition ran
+    assert validate_recipe(merged[0]) == []
+
+
+def test_stated_nutrition_from_any_copy_is_kept_not_recalculated(monkeypatch):
+    def fail(recipe, index):
+        raise AssertionError("stated nutrition must not be recalculated")
+
+    monkeypatch.setattr(recipe_dedup, "calculate_recipe_nutrition", fail)
+    base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
+    stated_steps = [*OATS_STEPS, "Per serving: 150 calories, 3g fat, 5g protein"]
+    rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], stated_steps, "rich.docx")
+    assert rich["nutrition"]["status"] == "stated"
+
+    merged = consolidate(analyze([base, rich]), nutrition_index={"foods": {}})
+
+    assert merged[0]["nutrition"]["amounts"]["calories_kcal"] == 150
     assert validate_recipe(merged[0]) == []
 
 

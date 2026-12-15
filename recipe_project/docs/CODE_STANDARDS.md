@@ -39,9 +39,8 @@ python -m venv .venv
 - **Isolation:** tests never read or write real user data. Anything a test writes goes into
   pytest's `tmp_path`. ✅
 - **Regression tests:** every bug fix comes with a test that would have caught it. ✅
-- **Coverage:** target **80% overall**. Enforced as a ratchet: `fail_under` in `pyproject.toml`
-  is set to the current baseline, raised whenever coverage goes up, and never lowered. 🟡
-  (recipe_project baseline: 75%.)
+- **Coverage:** at least **80% overall**, enforced by `fail_under` in `pyproject.toml`. The floor
+  may be raised, never lowered. ✅
 
 Run: `python -m pytest` from the project root (coverage report included).
 
@@ -90,3 +89,17 @@ recipe_project: `config.yaml` paths are relative to `code/` or `${NAME}` variabl
 - Generated and cache files are gitignored (`__pycache__/`, `.pytest_cache/`, `.ruff_cache/`,
   `.coverage`, `.venv/`).
 - Commit messages: a topic line, then bullets saying what changed and why. No double quotes.
+
+## 7. Before a pull request
+
+Every pull request meets all of these. The PR description doesn't repeat the list; it ends with
+a short statement that all code standards hold, with the test count and coverage.
+
+- `ruff check` and `ruff format --check` pass.
+- `ty check` passes.
+- `pytest` passes with coverage at or above the `fail_under` floor.
+- `git diff --check` passes (no whitespace errors).
+- No real user data (recipe collection files, USDA data files), credentials or `.env` included.
+- No local paths in committed code or config (section 5).
+- The project's progress log and plan are updated (recipe_project: `docs/Plan_Log.md` and
+  `code/Project_Plan.md`).

@@ -9,17 +9,17 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-11_
 
 | Phase | Status | Notes |
 |---|---|---|
 | 1. Standardize file formats | 🟢 Done (scope narrowed) | Covers recipe *instruction* files only: `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` readers and OCR for photographed recipe-text images (`read_image()` in `recipe_ingest.py`, via `pytesseract` + the Tesseract OCR engine, now installed) are all implemented and verified against real files from the collection (see 2026-10-04 entries). "Preserve originals" turned out to mean dish photos, not source text documents (ingest is already confirmed read-only against every source type) — dish-photo recognition/extraction/storage is its own feature with its own design (resizing for display, S3 backup of the original), explicitly moved out of this phase into a later one, not something left undone here. |
 | 2. Preprocess recipes | 🟢 Done | Ingredient parsing (`ingredient_parsing.py`), dietary auto-tagging (`dietary_rules.py`), duplicate/versioning handling, and nutrition calculation (`calculate_nutrition.py`) all implemented and wired into `recipe_ingest.py`. |
-| 3. Nutrition and validation | 🟡 Partial | Per-recipe `nutrition_summary` now computed (see 2026-08-22 entry) with unmatched ingredients flagged for manual review. Not yet done: any batch/report view of flagged ingredients across the whole collection -- today's work surfaces them per-recipe only. |
+| 3. Nutrition and validation | 🟡 Partial | Recipe pages show nutrition stated in the recipe, or a calculation only when every counted ingredient is known (per serving, or per recipe without servings), else "Nutrition information not available" (see 2026-12-11 entry). Batch view: `nutrition_review.py` writes `data/nutrition_review.md`. Not yet done: most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
 | 4. Menu creation workflow | 🔴 Not started | |
 | 5. Output document generation | 🟡 Partial | Per-recipe HTML rendering exists (`render_recipe_html.py`, `recipe_html_template.html`). No menu overview, grocery list, bulk-cook plan, or PDF export yet. |
 | 6. Automation, UI, integration | 🟡 Partial | `ingest` CLI entry point works (and its `--recipe_dir`/`--json_recipe_dir` overrides now actually work — see bug log). No `preprocess`/`generate-menu`/`export-menu` subcommands. Web app (see below) is the GUI track. |
-| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 76.38% (floor 75%, target 80%), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
+| 7. Testing, QA, CI | 🟡 Started | Standards in `docs/CODE_STANDARDS.md`. pytest suite in project-root `tests/` (`*_test.py`), coverage 86.72% (floor 80%, raised from 75% on 2026-12-11), ruff + ty configured in `pyproject.toml` and clean (0 errors) — see 2026-12-07 (standards) and (lint cleanup) entries. Run `python -m pytest` from `recipe_project/`. No CI pipeline. |
 
 **Web app** (`docs/recipe_app_aws_hosting_plan.md` Implementation Order):
 step 1 (schema) ✅ done. Step 2 (local FastAPI + SQLite) 🟡 MVP working —
@@ -81,13 +81,23 @@ copies or scratch output first; the real folder is only ever read.
   section (a decision, or a guess from the title) or leave them out.
 - **Whole guides read as one recipe:** "Recapping What To Eat" (Vegan Keto,
   800+ lines), "Food" (Raw). A size limit (say over 60 steps) could flag them.
-- **Mixed numbers split wrongly:** "1 1/2 tsp ginger" and "1 ½ tsp salt"
-  parse as quantity 1 plus text "1/2 tsp ginger".
-- **Nutrition is stored but not shown.** Only ~36% of ingredients match the
-  USDA index on average (426 low, 2 medium, 343 no result), so totals are
-  misleading. Improve matching before displaying it.
+- ~~Mixed numbers split wrongly~~ and ~~nutrition stored but not shown~~:
+  done on `feat/nutrition-info` (2026-12-11 entry).
+- **More recipes with nutrition:** 83 recipes are missing only one
+  ingredient. See `data/nutrition_review.md`; add portion weights (almond
+  flour, cashews and shredded coconut by the cup, chia by the tablespoon)
+  and reviewed aliases.
+- **Keto Chocolate Eclairs:** a PDF page footer interrupts the stated
+  nutrition, so fiber (1.9 g) isn't read and the "As written" text shows the
+  footer.
 - The page lists source files with full local paths; fine locally, hide or
   shorten them before hosting.
+
+**Code standards follow-up:**
+- **Decide on a code organization** (folder layout, package vs. loose
+  modules in `code/`, where scripts and libraries go). Look at what standard
+  Python project layouts use, choose one, add it to `docs/CODE_STANDARDS.md`,
+  then move the code in its own PR.
 
 **Medium priority:**
 - **Add menus to the app.** Meal plans as their own kind of page (a week of
@@ -128,14 +138,70 @@ copies or scratch output first; the real folder is only ever read.
   - Non-recipe pieces still listed in Raw ("Food", "Breakfast:", the Nomi
     Shannon plan PDF) and Other ("Chocolate Fudge Bars" is a whole catering
     document, "Option 2: From Scratch-Cooked Chickpeas").
-  - Some recipes still read with 0 steps (Apple Cinnamon Pancakes .odt,
-    Instant Pot Millet–Chia, Keto Chocolate Eclairs): headings not recognized.
+  - Some recipes still read with 0 steps. Fixed 2026-12-11: a bare
+    "Preparation" heading, and a cooking-step sentence in the ingredient list
+    with no amounts after it, now start the method (Apple Cinnamon Pancakes 2,
+    Spring Onion Potato Cake, Weekly Meal Plan — 10 Servings). Still open:
+    - Instant Pot Millet–Chia and Millet & Lentil Pilaf: most of the method
+      is still read as ingredients (short steps like "Rinse the millet very
+      well" with no period). A heading like "Instant Pot Batch Method" would
+      start it, but then the splitter reads Title-Case lines in the method
+      ("Millet", "Water") as new recipe titles. Needs a splitter change
+      (a title should be followed by ingredients or a heading) and a
+      before/after check over the whole collection.
+    - Keto Chocolate Eclairs (PDF lost its two columns: "EQUIPMENT
+      INSTRUCTIONS"), Paneer & Vegetable Kabobs, Fried Plantains,
+      "Cheesy" Risotto: no method found.
+    - Interleaved formats repeat ingredients inside the method ("In a large
+      mixing bowl, combine: 1 cup flour ..."), so those lines stay in the
+      ingredient list twice.
   - Near-identical numbered pairs to merge or keep: Holiday Rice / 2,
     Baingan Bertha / 2, Basil Walnut Pesto / 2, Chickpea Fudge / 2.
 
 ---
 
 ## Session Log
+
+### 2026-12-11 — Honest nutrition information (`feat/nutrition-info`)
+
+Recipe pages now show nutrition stated in the recipe (kept as given, with
+its serving label), else a USDA calculation only when every counted
+ingredient is known, else "Nutrition information not available". Unknown
+amounts are never counted as zero. Phases, commits and details are in
+[`pull_requests/nutrition-info.md`](pull_requests/nutrition-info.md).
+
+Real run: `recipe_dedup.py` wrote 669 recipes to a new consolidated folder
+dated 2026-12-11 (report in `data/dedup_2026-12-11`), with the USDA cache
+rebuilt (version 2, 8,158 foods). `webapp.db` was backed up to
+`webapp.db.bak-20261211` and re-imported with `--reset`: 423 recipes, the
+other 246 in hidden sections. Nutrition: 15 stated, 23 calculated (3 per
+serving, 20 per recipe), 631 unavailable (83 of them missing one
+ingredient). Five more merges than on 2026-12-09 (Flax Crackers PDF and
+text copies, Spinach Quiche PDF, Kitchiri (Lentil Stew) 4) are correct.
+
+Fixes found by the run, each with tests:
+- **Two ingredients on one line** (the line break between them was lost,
+  as in Flax Crackers 2, whose whole run-together line had been dropped
+  as optional) are split into two ingredients; the second keeps its own
+  "optional". Amounts joined by
+  "or", "+", "/" or a joining word stay one ingredient.
+- **Stated nutrition** read in the "TOTAL FAT (g) 33" layout, and a serving
+  label is no longer taken from nutrient text or a unit in parentheses.
+- **Flaxseed** uses the user's package labels: whole brown (3 Tbsp = 30 g)
+  and ground (2 Tbsp = 15 g).
+- **Piece sizes** ("tempeh, sliced ½-inch thick", "paneer, cut into 1-inch
+  cubes") move to the notes, so the food matches.
+
+Open, deferred:
+- The "Apple Cinnamon Pancakes (Cronometer printout)" entry in
+  `data/dedup_decisions.json` is stale (`review_decision_problems: 1`): the
+  Cronometer page is now read as the pancakes' stated nutrition. Remove it.
+- Recipe-splitting leftovers: meal-plan pieces in Menus titled "Calories:
+  540" or "Salt"; "Lasagna" (To Try) holds another recipe's ingredients; a
+  line with an unclosed parenthesis isn't split (Kitchiri's "(regular green
+  lentils 2 bay leaves").
+- Local `code/config.yaml` still points `json_recipe_dir` at the 2026-12-09
+  folder; update it to the 2026-12-11 one.
 
 ### 2026-12-10 — Preparing the first recipe-project pull request
 

@@ -51,6 +51,12 @@
       margin-left: 0.25rem;
     }
 
+    .nutrition-amounts th {
+      font-weight: normal;
+      text-align: left;
+      padding-right: 2rem;
+    }
+
     .instr-heading {
         margin-top: 1rem;
         margin-bottom: 0.25rem;
@@ -73,6 +79,9 @@
   <h2>Ingredients</h2>
   <ul class="ingredients">
     {% for ing in recipe.ingredients %}
+      {% if ing.kind == "heading" %}
+      <li class="ingredient-heading"><strong>{{ ing.name }}</strong></li>
+      {% else %}
       <li>
         {% if ing.quantity is not none %}
           <span class="quantity">{{ ing.quantity|qty }}</span>
@@ -85,6 +94,7 @@
           <span class="notes">({{ ing.notes }})</span>
         {% endif %}
       </li>
+      {% endif %}
     {% endfor %}
   </ul>
 </section>
@@ -128,6 +138,58 @@
   {% endfor %}
 </section>
 {% endif %}
+
+{% set n = recipe.nutrition %}
+<section class="nutrition">
+  <h2>Nutrition</h2>
+  {% if n and n.status in ("stated", "calculated") and n.amounts %}
+    <p class="nutrition-basis">
+      {% if n.basis == "recipe" %}
+        Per recipe (the whole recipe{% if n.status == "calculated" %}; the number of servings isn't given{% endif %})
+      {% elif n.basis == "serving" %}
+        Per serving{% if n.basis_label %} ({{ n.basis_label }}){% endif %}{% if n.servings %} · serves {{ n.servings|qty }}{% endif %}
+      {% else %}
+        As stated in the recipe (serving size not given)
+      {% endif %}
+    </p>
+    <table class="nutrition-amounts">
+      {% for field, label, unit in [
+          ("calories_kcal", "Calories", ""),
+          ("fat_g", "Fat", "g"),
+          ("saturated_fat_g", "Saturated fat", "g"),
+          ("sodium_mg", "Sodium", "mg"),
+          ("carbohydrates_g", "Carbohydrates", "g"),
+          ("fiber_g", "Fiber", "g"),
+          ("sugar_alcohols_g", "Sugar alcohols", "g"),
+          ("net_carbs_g", "Net carbs", "g"),
+          ("protein_g", "Protein", "g"),
+        ] %}
+        {% if field in n.amounts %}
+          <tr>
+            <th scope="row">{{ label }}</th>
+            <td>{% if n.amounts[field] is not none %}{{ "%g"|format(n.amounts[field]|round(1)) }}{% if unit %} {{ unit }}{% endif %}{% else %}not known{% endif %}</td>
+          </tr>
+        {% endif %}
+      {% endfor %}
+    </table>
+    {% if n.status == "stated" %}
+      <p class="meta">As given in the recipe.</p>
+      {% if n.stated_text %}
+        <details class="meta">
+          <summary>As written</summary>
+          {% for line in n.stated_text %}<div>{{ line }}</div>{% endfor %}
+        </details>
+      {% endif %}
+    {% else %}
+      <p class="meta">Calculated from USDA FoodData Central.</p>
+    {% endif %}
+    {% if n.excluded_ingredients %}
+      <p class="meta">Not included: {{ n.excluded_ingredients | join("; ") }}</p>
+    {% endif %}
+  {% else %}
+    <p>Nutrition information not available.</p>
+  {% endif %}
+</section>
 
 {% if recipe.sources and recipe.sources | length > 1 %}
 <section class="meta">
