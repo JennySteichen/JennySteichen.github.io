@@ -455,6 +455,7 @@ PREPARATION_WORDS = COSMETIC_PREP_WORDS | IDENTITY_PREP_WORDS
 
 
 def singularize(word: str) -> str:
+    """A word in its singular form, by simple suffix rules (`tomatoes` -> `tomato`)."""
     if word.endswith("ies"):
         return word[:-3] + "y"
     if word.endswith("oes"):  # potatoes, tomatoes

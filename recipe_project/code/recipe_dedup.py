@@ -221,6 +221,7 @@ def normalize_title(title: str) -> str:
 
 
 def normalize_file_stem(path: str) -> str:
+    """A file name without its extension and copy suffix, lowercased, for comparing names."""
     stem = Path(path).name.split(".")[0].lower()
     stem = _FILE_COPY_SUFFIX_RE.sub("", stem)
     return "".join(_tokens(stem))
@@ -288,6 +289,8 @@ def _diet_tag(word: str) -> str:
 
 @dataclass
 class Features:
+    """What is compared about one recipe: title, ingredient lines and names, instruction words."""
+
     index: int
     title_key: str
     stem_key: str
@@ -320,6 +323,7 @@ def _ingredient_counter(raw_lines: list[str]) -> tuple[Counter[str], dict[str, s
 
 
 def recipe_features(index: int, recipe: dict) -> Features:
+    """The comparison features of a recipe, where `index` is its place in the collection."""
     raw_ingredients = [ing["raw_text"] for ing in recipe["ingredients"]]
     lines, raw_by_line = _ingredient_counter(raw_ingredients)
     names = frozenset(n for n in (ingredient_name(r) for r in raw_ingredients) if n)
@@ -486,6 +490,8 @@ def _without_adaptations(f: Features) -> Features:
 
 @dataclass
 class PairResult:
+    """How two candidate recipes relate: the category, why, and the differences between them."""
+
     category: str
     reason: str
     canonical: int | None = None  # RICHER/SPELLING: index of the copy to keep
@@ -651,6 +657,8 @@ def find_candidate_pairs(
 
 @dataclass
 class Analysis:
+    """The outcome of comparing a collection: exact copies, candidate pairs and merge clusters."""
+
     recipes: list[dict]
     features: list[Features]
     exact_groups: list[list[int]]  # every group of 2+ identical copies
@@ -662,6 +670,15 @@ class Analysis:
 
 
 def analyze(recipes: list[dict]) -> Analysis:
+    """Find exact copies and classify the candidate pairs in a collection.
+
+    Args:
+        recipes: Parsed recipes.
+
+    Returns:
+        The Analysis: groups of identical copies, classified pairs, and the clusters
+        that can be merged.
+    """
     features = [recipe_features(i, r) for i, r in enumerate(recipes)]
     comparable = [f for f in features if f.comparable]
 
@@ -926,6 +943,7 @@ def _move_unclear_additions(recipe: dict, rich: Features, base: Features) -> Non
 
 
 def summarize(analysis: Analysis, files_read: int, read_failures: list[dict]) -> dict:
+    """Counts for the report summary: files read, copies found and pairs by category."""
     counts: Counter[str] = Counter(result.category for _, _, result in analysis.pairs)
     near = sum(1 for _, _, r in analysis.pairs if r.category == AMBIGUOUS and r.near_identical)
     comparable = sum(1 for f in analysis.features if f.comparable)
@@ -961,6 +979,7 @@ def _best_title(analysis: Analysis, indexes: list[int]) -> str:
 
 
 def build_report(analysis: Analysis, files_read: int, read_failures: list[dict]) -> dict:
+    """The full report as a dict: the summary, exact copies, pairs and clusters."""
     recipes = analysis.recipes
     return {
         "summary": summarize(analysis, files_read, read_failures),
@@ -1005,6 +1024,7 @@ _SECTION_TITLES = {
 
 
 def report_markdown(report: dict) -> str:
+    """The report as Markdown text, for the review list."""
     s = report["summary"]
     out = [
         "# Local recipe deduplication report",
@@ -1208,6 +1228,24 @@ def run(
     nutrition_index: dict | None = None,
     sections: SectionRules | None = None,
 ) -> dict:
+    """Read the collection, compare the recipes and write the reports.
+
+    Source files are only read. Writes dedup_report.json, dedup_report.md and
+    review_list.md to `report_dir`, and the consolidated recipes only when
+    `consolidated_dir` is given.
+
+    Args:
+        recipe_dir: The folder of source recipe files.
+        report_dir: Where the reports are written.
+        supported_extensions: File types to read.
+        consolidated_dir: Where to write one JSON per merged recipe, or None to skip.
+        skip_dirs: Folders inside `recipe_dir` to leave out.
+        nutrition_index: When given, nutrition is calculated for the merged recipes.
+        sections: How recipes get their section.
+
+    Returns:
+        The report dict.
+    """
     sections = sections or SectionRules()
     recipes, files_read, failures = parse_collection(recipe_dir, supported_extensions, skip_dirs)
     assign_sections(recipes, recipe_dir, sections)

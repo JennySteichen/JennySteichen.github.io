@@ -31,7 +31,15 @@ line-length = 100
 src = ["code", "tests"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "I", "B", "UP", "SIM"]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "D101", "D102", "D103"]
+
+# Docstrings (D101 class, D102 method, D103 function) are required for public
+# names, those without a leading underscore. Tests are exempt.
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D"]
 
 # -------------------------
 # Type checking

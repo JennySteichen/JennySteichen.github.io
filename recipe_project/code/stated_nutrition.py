@@ -117,6 +117,7 @@ def _strip_leading_symbols(line):
 
 
 def is_nutrition_heading(line):
+    """True for a short line that heads a nutrition block, such as `Nutrition Facts`."""
     stripped = _strip_leading_symbols(line)
     return len(stripped) <= 100 and bool(_NUTRITION_HEADING_RE.match(stripped))
 

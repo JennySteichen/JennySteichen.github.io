@@ -45,6 +45,7 @@ class SectionRules:
 
     @classmethod
     def from_config(cls, config: dict) -> "SectionRules":
+        """The rules from the `sections` part of the config (hidden, collections, categories)."""
         sections = config.get("sections") or {}
         collections = frozenset(normalize_meal_type(f) for f in sections.get("collections") or [])
         hidden = frozenset(normalize_meal_type(f) for f in sections.get("hidden") or [])

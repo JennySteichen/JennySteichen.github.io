@@ -70,11 +70,13 @@ DbConn = Annotated[sqlite3.Connection, Depends(get_db)]
 
 @router.get("/")
 def home():
+    """Send the home page to the recipe list."""
     return RedirectResponse(url="/recipes")
 
 
 @router.get("/recipes", response_class=HTMLResponse)
 def recipe_list(request: Request, conn: DbConn):
+    """The recipe list page, with recipes grouped by meal type."""
     grouped = defaultdict(list)
     for row in webapp_db.list_recipes(conn):
         grouped[row["meal_type"]].append(row)
@@ -88,6 +90,11 @@ def recipe_list(request: Request, conn: DbConn):
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(request: Request, recipe_id: str, conn: DbConn):
+    """One recipe's page.
+
+    Raises:
+        HTTPException: 404 when there is no recipe with this id.
+    """
     recipe = webapp_db.get_recipe(conn, recipe_id)
     if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
@@ -105,6 +112,16 @@ def create_app(
     config: dict[str, Any] | None = None,
     db_path: Path | None = None,
 ) -> FastAPI:
+    """Build the web app.
+
+    Args:
+        config: The settings; loaded from the config file when None.
+        db_path: The database file; `paths.webapp_db` from the config when None.
+
+    Returns:
+        The FastAPI app. Starting it creates the database schema but imports no recipes.
+    """
+
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         app_config = config if config is not None else load_config(CONFIG_PATH)

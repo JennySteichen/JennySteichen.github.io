@@ -11,6 +11,18 @@ FILE_HANDLER_NAME = "recipe_project_file"
 
 
 def configure_logging(level: str = "INFO", log_file: Path | None = None) -> Path:
+    """Log to the console and to a rotating file; safe to call more than once.
+
+    Args:
+        level: A logging level name such as `INFO` or `DEBUG`.
+        log_file: The log file; the default log file when None.
+
+    Returns:
+        The absolute path of the log file.
+
+    Raises:
+        ValueError: `level` is not a logging level.
+    """
     level_name = level.upper()
     numeric_level = getattr(logging, level_name, None)
     if not isinstance(numeric_level, int):

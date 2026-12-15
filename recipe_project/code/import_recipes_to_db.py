@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 
 
 def main():
+    """Command line: import recipe JSON into the web app's database; `--reset` empties it first."""
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )

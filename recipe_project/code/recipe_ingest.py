@@ -61,6 +61,7 @@ config: dict = {}
 
 
 def generate_id(title):
+    """A new recipe id: the title as a slug plus a random suffix."""
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
 
@@ -143,6 +144,7 @@ def load_existing_index(json_recipe_dir):
 
 
 def clean_lines(text):
+    """The non-blank lines of a text, stripped, without any byte-order mark."""
     # "﻿" is a byte-order mark some editors put at the start of a file;
     # it's invisible but isn't whitespace, so strip() alone keeps it.
     text = text.replace("﻿", "")
@@ -266,6 +268,7 @@ def _continues_previous_line(previous, line):
 
 
 def is_labeled_title(line):
+    """True for a line that labels its title, such as `Title: Almond Milk` or `RECIPE: Mush`."""
     return bool(_TITLE_LABEL_RE.match(line))
 
 
@@ -339,6 +342,7 @@ _NUMBERED_STEP_RE = re.compile(r"^\(?\d{1,2}[.)]\s+[A-Za-z]")
 
 
 def is_preparation_heading(line):
+    """True for a line that is a preparation heading, such as `Preparation` or `Steps`."""
     return bool(_PREPARATION_HEADING_RE.match(line))
 
 
@@ -475,6 +479,7 @@ def read_odt(path):
 
 
 def read_pdf(path):
+    """The text of every page of a PDF."""
     with pdfplumber.open(path) as pdf:
         pages = [page.extract_text() or "" for page in pdf.pages]
     return "\n".join(pages)
@@ -504,6 +509,14 @@ def _libreoffice_path():
 
 
 def read_file(path):
+    """The text of a recipe file, read the way its type needs.
+
+    Args:
+        path: A supported recipe file.
+
+    Returns:
+        The text of the file.
+    """
     ext = path.suffix.lower()
 
     # --- Legacy Word: always convert to text ---
@@ -686,6 +699,20 @@ def split_into_recipes(lines):
 
 
 def parse_recipe_block(block, meal_type, source_path, resolved_source_path, nutrition_index=None):
+    """Parse one recipe's lines into a recipe dict.
+
+    The id is left as None; the caller decides the recipe's identity.
+
+    Args:
+        block: The recipe's lines, title first.
+        meal_type: The section of the file's folder.
+        source_path: The source file.
+        resolved_source_path: The source file's absolute path, as stored.
+        nutrition_index: When given, nutrition is calculated.
+
+    Returns:
+        The recipe dict.
+    """
     title = clean_title(block[0]) or block[0]
 
     ingredients = []
@@ -868,6 +895,7 @@ _BUNDLE_FOLDER_SUFFIXES = (".scriv", ".tex", ".html", ".htm")
 
 
 def is_bundle_folder(name: str) -> bool:
+    """True for a folder an application keeps a document's parts in (`_files`, `.scriv`)."""
     lower = name.lower()
     return lower.endswith(_BUNDLE_FOLDER_SUFFIXES) or lower.endswith("_files")
 
@@ -940,6 +968,20 @@ def _has_structure(block):
 def process_recipe_dir(
     recipe_dir, json_recipe_dir, nutrition_index=None, supported_extensions=None, *, contributor
 ):
+    """Ingest every recipe file under a folder into JSON files.
+
+    Recipes are matched to those already written by source file and title or by
+    content, so a rerun updates, moves or skips them instead of duplicating them.
+    Source files are only read; unreadable files and invalid recipes are skipped
+    with a warning.
+
+    Args:
+        recipe_dir: The folder of source recipe files.
+        json_recipe_dir: Where the recipe JSON is written; created if needed.
+        nutrition_index: When given, nutrition is calculated.
+        supported_extensions: File types to read; the defaults when None.
+        contributor: The name credited on the ingested recipes.
+    """
     recipe_dir = Path(recipe_dir)
     json_recipe_dir = Path(json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)

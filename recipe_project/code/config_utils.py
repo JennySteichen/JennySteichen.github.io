@@ -35,6 +35,8 @@ _VARIABLE_RE = re.compile(r"\$\{(\w+)\}")
 
 
 class ConfigError(Exception):
+    """A setting is missing or wrong, so the script cannot go on."""
+
     pass
 
 
@@ -66,6 +68,22 @@ def resolve_path(value, base_dir):
 
 
 def load_config(config_path, env_path=DEFAULT_ENV_FILE):
+    """Read config.yaml and fill in its `paths`.
+
+    Loads the `.env` file first so `${NAME}` variables resolve. Checks no paths and
+    creates nothing; scripts ask for the ones they need with `require_path`.
+
+    Args:
+        config_path: The YAML file to read.
+        env_path: A `NAME=value` file of machine-specific variables.
+
+    Returns:
+        The settings as a dict, with each `paths` value made absolute, or None when
+        its variable is not set.
+
+    Raises:
+        ConfigError: The config file does not exist.
+    """
     config_path = Path(config_path)
 
     if not config_path.exists():

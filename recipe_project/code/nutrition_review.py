@@ -61,6 +61,7 @@ class Problem:
     match: object = None  # the last FoodMatch, for its candidates
 
     def add(self, raw_text, reason=None, match=None):
+        """Count one more occurrence, keeping up to EXAMPLES_KEPT distinct example lines."""
         self.count += 1
         if reason is not None:
             self.reasons[reason] += 1
@@ -138,6 +139,12 @@ def _cell(text):
 
 
 def report_markdown(result, limit=150):
+    """The nutrition review report as Markdown text.
+
+    Args:
+        result: The review result, with `statuses` and the problem lists.
+        limit: The most problems to list in each table.
+    """
     lines = ["# Nutrition review", ""]
     statuses = result["statuses"]
     lines += [
@@ -216,6 +223,7 @@ def report_markdown(result, limit=150):
 
 
 def load_recipes(json_recipe_dir):
+    """Every recipe JSON under the folder, skipping files that cannot be read."""
     recipes = []
     for path in sorted(Path(json_recipe_dir).rglob("*.json")):
         try:
@@ -226,6 +234,11 @@ def load_recipes(json_recipe_dir):
 
 
 def main(argv=None):
+    """Command line: write the nutrition review report.
+
+    Args:
+        argv: Command-line arguments; None reads `sys.argv`.
+    """
     parser = argparse.ArgumentParser(description="Write the nutrition review report.")
     parser.add_argument(
         "--config",

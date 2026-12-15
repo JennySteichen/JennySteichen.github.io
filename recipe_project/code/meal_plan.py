@@ -28,6 +28,8 @@ class MealPlanError(ValueError):
 
 @dataclass(frozen=True)
 class MenuManifest:
+    """The selected menu read from a manifest file: its meals, recipes and servings."""
+
     duration_days: int | None
     target_servings: int
     menu: dict[str, list[str]]
@@ -75,6 +77,8 @@ class MenuGrocery:
 
 @dataclass(frozen=True)
 class ScaledIngredient:
+    """One ingredient with its amount scaled to the menu's servings."""
+
     name: str
     normalized_name: str
     quantity: float | None
@@ -85,6 +89,8 @@ class ScaledIngredient:
 
 @dataclass(frozen=True)
 class ScaledRecipe:
+    """A recipe scaled to the menu's servings, with its ingredients and scaling notes."""
+
     recipe: dict[str, Any]
     original_servings: float
     yield_source: str
@@ -97,6 +103,8 @@ class ScaledRecipe:
 
 @dataclass(frozen=True)
 class GroceryItem:
+    """One line of the grocery list: an ingredient with its total amount and store section."""
+
     category: str
     name: str  # the base, as written: "avocado"
     quantity: float | None

@@ -388,6 +388,21 @@ def load_or_build_index(
     alias_path=DEFAULT_ALIAS_PATH,
     addendum_path=DEFAULT_ADDENDUM_PATH,
 ):
+    """Load the nutrition index from its cache, or build and cache it.
+
+    The cache is rebuilt when `force_rebuild` is set, the file is missing, or it was
+    written by an older INDEX_VERSION.
+
+    Args:
+        fdc_dir: Folder with the USDA FoodData Central CSV files.
+        cache_path: Where the built index is stored as JSON.
+        force_rebuild: Ignore any existing cache.
+        alias_path: Reviewed ingredient-to-food matches (YAML).
+        addendum_path: Nutrition for foods USDA doesn't have (YAML).
+
+    Returns:
+        The index: the foods, their nutrients and portions, and the aliases.
+    """
     cache_path = Path(cache_path)
 
     index = None

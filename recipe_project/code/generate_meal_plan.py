@@ -29,6 +29,14 @@ PROJECT_ROOT = CODE_DIR.parent
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Export a menu manifest or a single recipe to a scaled ODT document.
+
+    Args:
+        argv: Command-line arguments; None reads `sys.argv`.
+
+    Returns:
+        The exit code: 0 on success.
+    """
     parser = argparse.ArgumentParser(
         description=(
             "Export a selected menu manifest, or one recipe, to a scaled ODT document "
