@@ -38,8 +38,8 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   description in `docs/pull_requests/code-standards.md`): done and committed
   2026-12-15: contributor from the config, docstring checks and the 43 missing
   docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`, the CI
-  workflow. Left: the PR itself. Moving the code into the target layout
-  is a later, separate PR.
+  workflow, and the move into the `src/astras_recipe_app/` layout. Left: the
+  PR itself.
 
 ---
 
@@ -120,8 +120,9 @@ copies or scratch output first; the real folder is only ever read.
   docstrings are written (the earlier count of 47 was an estimate).
 - ~~**Decide on a code organization**~~ Decided 2026-12-15: the target layout
   (`astras-recipe-app/`, package `src/astras_recipe_app/`, tests as
-  `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7.
-  **Still to do:** move the code into it, in its own PR, once it is worth doing.
+  `tests/<module>_test.py`) is in `docs/CODE_STANDARDS.md` section 7, and the
+  code was moved into it on 2026-12-15 (same PR). The top folder is still
+  `recipe_project`; rename it when the project gets its own repository.
 - **Other standards still open** (marked 🟡 or ⏳ in the standards): keep SQL
   in the storage layer (`webapp.py` still opens connections), catch specific
   exceptions instead of `except Exception` (4 places), type hints on every
@@ -223,6 +224,14 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   check on pull requests, on Python 3.14. Tests were run on a copy holding only
   committed files first: they need no USDA data, `.env` or `config.yaml`. The
   first real run will be on this PR.
+- **Layout move.** `code/` became `src/astras_recipe_app/` (a package with one
+  `__init__.py`, templates and schema beside the modules); the README moved to
+  the project root. Dependencies moved from the two requirements files into
+  `pyproject.toml` (`pip install -e ".[dev]"`). Imports are
+  `from astras_recipe_app.<module> import ...`, and scripts run as
+  `python -m astras_recipe_app.<module>`. No function changed; tests, coverage
+  and the checks are the same. `CONTRIBUTING.md` moved to `docs/`, and
+  `CLAUDE.md` became an ignored local file.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

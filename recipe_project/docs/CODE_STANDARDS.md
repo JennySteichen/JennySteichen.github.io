@@ -10,16 +10,17 @@ they can be copied to other projects later. Tool settings live in the project's 
 ## 1. Environment
 
 - One virtual environment per project, at the project root: `<project>/.venv/` (gitignored). ✅
-- Runtime dependencies in `requirements.txt`; development tools in `requirements-dev.txt`, which
-  includes the runtime file with `-r`. ✅
+- Dependencies in `pyproject.toml`: runtime packages under `dependencies`, development tools under
+  the `dev` extra. The project installs itself in editable mode, so the code is importable as
+  `astras_recipe_app`. ✅
 - Pin versions of tools that must match across machines and hooks (currently `ruff`, `ty`). ✅
 
 Setup:
 
 ```bash
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements-dev.txt   # Windows
-.venv/bin/python -m pip install -r requirements-dev.txt       # macOS/Linux
+.venv/Scripts/python -m pip install -e ".[dev]"   # Windows
+.venv/bin/python -m pip install -e ".[dev]"       # macOS/Linux
 ```
 
 ## 2. Testing
@@ -39,9 +40,9 @@ python -m venv .venv
 - **Isolation:** tests never read or write real user data. Anything a test writes goes into
   pytest's `tmp_path`. ✅
 - **Regression tests:** every bug fix comes with a test that would have caught it. ✅
-- **Coverage:** line coverage over the source folder (`code/` today, `src/astras_recipe_app/`
-  after the move), at least **80%**, enforced by `fail_under` in `pyproject.toml`. The floor may
-  be raised, never lowered. Quote coverage as a whole percentage (88%). ✅
+- **Coverage:** line coverage over the source folder (`src/astras_recipe_app/`), at least
+  **80%**, enforced by `fail_under` in `pyproject.toml`. The floor may be raised, never lowered.
+  Quote coverage as a whole percentage (89%). ✅
 - **What to test:** important behavior directly, including valid imports, malformed input,
   duplicate imports and failed writes. ✅
 - **Database tests** use a temporary SQLite database, never the real one. ✅
@@ -70,7 +71,7 @@ The three checks above run automatically on staged Python files before each comm
 - **Turn on:** `pre-commit install` (once per clone).
 - **Turn off:** `pre-commit uninstall`. The config file can stay; nothing else needs undoing.
 - **Run by hand on everything:** `pre-commit run --all-files`.
-- Keep the ruff/ty versions in `.pre-commit-config.yaml` in sync with `requirements-dev.txt`.
+- Keep the ruff/ty versions in `.pre-commit-config.yaml` in sync with the `dev` extra in `pyproject.toml`.
 - This is a trial. If the overhead is too much, turn it off and run the checks by hand instead.
 
 ## 5. No local paths
@@ -95,34 +96,38 @@ recipe_project: configuration lives in `config/`. `config/config.yaml` paths are
 
 ## 7. Project layout
 
-The target layout. ⏳ Nothing moves until it is worth doing; files are not deleted to fit it, and
-files the project needs stay (data, docs, templates, scripts).
+The layout below is in place. ✅ Files the project needs, such as data, docs, templates and
+scripts, stay; nothing is deleted to fit the layout.
 
 ```
 astras-recipe-app/
-├── pyproject.toml
+├── pyproject.toml           # package, dependencies and tool settings
 ├── README.md
 ├── docs/                    # standards, contributing guide, plan, log, PR descriptions
 ├── config/                  # checked-in runtime configuration the app reads
 ├── src/
-│   └── astras_recipe_app/
+│   └── astras_recipe_app/   # the package: one __init__.py, one module per job
 │       ├── __init__.py
-│       ├── recipes.py       # recipe processing and validation
-│       ├── storage.py       # SQLite queries and persistence
-│       └── settings.py      # loads and validates runtime settings
+│       ├── recipe_ingest.py, ingredient_parsing.py, ...   # recipe processing and validation
+│       ├── webapp_db.py     # SQLite queries and persistence
+│       ├── config_utils.py  # loads and validates runtime settings
+│       └── *.html, recipe_schema.json                     # templates and schema it reads
 └── tests/
-    ├── recipes_test.py
-    └── storage_test.py
+    ├── recipe_ingest_test.py
+    └── webapp_db_test.py
 ```
 
 - The app is named **astras-recipe-app**. That name, with hyphens, is the top folder and the
   `name` in `pyproject.toml`. Python package names can't contain hyphens (PEP 8 asks for
   lowercase with underscores), so the importable package is `astras_recipe_app`.
-- Tests are named `<module>_test.py` (section 2).
-- recipe_project today: `code/` holds the modules (about 20, so more than the three above),
-  `tests/` holds the tests, `config/` is already in place. `settings.py` is `config_utils.py`
-  and `storage.py` is `webapp_db.py`; `recipes.py` is the group of ingest, parsing, nutrition
-  and dedup modules.
+- Tests are named `<module>_test.py` (section 2). Only the package has an `__init__.py`.
+- Run a script as a module, after `pip install -e ".[dev]"`:
+  `python -m astras_recipe_app.recipe_ingest`.
+- recipe_project today: the top folder is still `recipe_project`, because the project lives inside
+  the website repository; it is renamed when the project gets its own repository. The package
+  has about 20 modules, so more than the three in the sample layout. `config_utils.py` loads the
+  settings and `webapp_db.py` holds the SQL; the recipe modules are named for what they do.
+  🟡
 
 ## 8. Code organization
 
@@ -199,7 +204,7 @@ pushes to `master`, only when `recipe_project/` changes. ✅
   skipped; CI covers the whole project, runs `pytest` and can't be skipped.
 - It checks the final commit of a push, not every commit.
 - The workflow is `.github/workflows/recipe_project.yml` at the repository root. It runs on
-  Python 3.14 on Linux, in a fresh virtual environment built from `requirements-dev.txt`, so it
+  Python 3.14 on Linux, in a fresh virtual environment built from `pyproject.toml`, so it
   also shows a missing dependency or a test that needs a file that isn't committed.
 - All four checks run even if one fails, so one run shows everything that is wrong.
 

@@ -14,6 +14,7 @@ the code is laid out and how the project is worked on.
 | Contributor | `contributor` is a required setting in `config/config.yaml`, not a name written in the code. If it is missing, ingest asks for a name; with nobody to ask, it stops with an error. The user's name in comments and tests is replaced by a made-up one | a7befce |
 | Docstrings | Ruff checks that public classes, methods and functions have a docstring (tests are exempt). The 43 missing docstrings are written in 13 modules | d261311 |
 | Standards | `CODE_STANDARDS.md` gets the target project layout, code organization, configuration, types and docstrings, errors and logging, data integrity, naming and visibility, branches and PRs, and CI. Coverage is defined as line coverage and quoted as a whole percentage | 81d2a4a |
+| Layout | `code/` becomes `src/astras_recipe_app/`, with one `__init__.py`; templates and the schema stay beside the modules; the README moves to the project root. Dependencies move from the two requirements files into `pyproject.toml`. Imports, the few lookups of the project folder, the pytest, coverage, ruff and `ty` paths, pre-commit, CI and the docs follow. No function changes | (next commit) |
 | Contributing | New `CONTRIBUTING.md`: setup, the working loop, the PR description and review. It links to the standards instead of repeating them | e7181ab |
 | CI | A GitHub Actions workflow runs pytest with the coverage floor, ruff check, ruff format --check and ty check on pull requests that change `recipe_project/` (Python 3.14, Linux) | (this commit) |
 | Real names | Names of a recipe author, a blog and a meal-plan author are replaced by made-up names in a code comment, two tests and the Plan_Log; a real blog address in a test becomes `example.com`. Nothing else in the tests changes | (this commit) |
@@ -28,7 +29,11 @@ the code is laid out and how the project is worked on.
   rebuilt.
 - **Public names now need a docstring.** Ruff, the pre-commit hook and the checks before a PR fail
   without one. Names that start with an underscore are exempt.
-- Nothing moves. The new project layout is a target in the standards; the code stays in `code/`.
+- **The code moved.** Modules are now in `src/astras_recipe_app/`, so run `pip install -e ".[dev]"`
+  once in your environment (the requirements files are gone), and run scripts as modules, for
+  example `python -m astras_recipe_app.recipe_ingest` and
+  `python -m uvicorn astras_recipe_app.webapp:app`. The README has each command.
+- The top folder is still `recipe_project`; the rename waits for the project's own repository.
 
 ## How it was checked
 

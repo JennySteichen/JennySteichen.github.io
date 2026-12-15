@@ -11,15 +11,15 @@ Run from `recipe_project/`:
 
 1. Create the environment and install the tools:
    - `python -m venv .venv`
-   - `.venv/Scripts/python -m pip install -r requirements-dev.txt` (macOS/Linux:
-     `.venv/bin/python`)
+   - `.venv/Scripts/python -m pip install -e ".[dev]"` (macOS/Linux: `.venv/bin/python`). This
+     installs the project itself and its development tools.
 2. Copy `config/config.example.yaml` to `config/config.yaml`, and set `contributor` to your name.
 3. Copy `.env.example` to `.env` and set the folders and tool locations it lists.
    `config/config.yaml` and `.env` stay on your machine; never commit them.
 4. Optional: `pre-commit install` (once per clone) to run ruff and `ty` on staged files before each
    commit.
 
-More detail is in [code/README.md](../code/README.md).
+More detail is in [README.md](../README.md).
 
 ## The loop
 
