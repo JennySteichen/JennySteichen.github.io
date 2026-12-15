@@ -132,6 +132,8 @@ def _field_for(label):
 def _to_number(text, unit, field):
     value = float(text.replace(",", ""))
     unit = (unit or "").lower()
+    if unit in ("gram", "grams"):
+        unit = "g"
     if field.endswith("_mg") and unit == "g":
         value *= 1000
     elif field.endswith("_g") and unit == "mg":
