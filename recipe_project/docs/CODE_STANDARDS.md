@@ -39,8 +39,14 @@ python -m venv .venv
 - **Isolation:** tests never read or write real user data. Anything a test writes goes into
   pytest's `tmp_path`. ✅
 - **Regression tests:** every bug fix comes with a test that would have caught it. ✅
-- **Coverage:** at least **80% overall**, enforced by `fail_under` in `pyproject.toml`. The floor
-  may be raised, never lowered. ✅
+- **Coverage:** line coverage over the source folder (`code/` today, `src/astras_recipe_app/`
+  after the move), at least **80%**, enforced by `fail_under` in `pyproject.toml`. The floor may
+  be raised, never lowered. Quote coverage as a whole percentage (88%). ✅
+- **What to test:** important behavior directly, including valid imports, malformed input,
+  duplicate imports and failed writes. ✅
+- **Database tests** use a temporary SQLite database, never the real one. ✅
+- **Reliable tests:** no network, no real clock, a fixed seed for any random values, and no test
+  depends on the order tests run in. 🟡
 
 Run: `python -m pytest` from the project root (coverage report included).
 
@@ -48,7 +54,7 @@ Run: `python -m pytest` from the project root (coverage report included).
 
 | Check | Command | Rules / notes |
 |---|---|---|
-| Lint | `ruff check` | `E`, `F`, `W` (pycodestyle/pyflakes), `I` (import order), `B` (bugbear), `UP` (pyupgrade), `SIM` (simplify) |
+| Lint | `ruff check` | `E`, `F`, `W` (pycodestyle/pyflakes), `I` (import order), `B` (bugbear), `UP` (pyupgrade), `SIM` (simplify), `D101`/`D102`/`D103` (docstrings on public classes, methods and functions; tests are exempt) |
 | Format | `ruff format` | Line length 100. Use `ruff format --check` to check without changing files. |
 | Types | `ty check` | New or changed functions get type hints. |
 
@@ -84,23 +90,128 @@ recipe_project: configuration lives in `config/`. `config/config.yaml` paths are
 ## 6. General
 
 - Never commit secrets (API keys, passwords, `.env`).
-- Use Python's standard `logging` module instead of `print()` for runtime
-  progress, warnings, and errors. Configure console and ignored local-file
-  output at executable entry points; use module-level loggers in libraries.
 - Generated and cache files are gitignored (`__pycache__/`, `.pytest_cache/`, `.ruff_cache/`,
   `.coverage`, `.venv/`).
-- Commit messages: a topic line, then bullets saying what changed and why. No double quotes.
 
-## 7. Before a pull request
+## 7. Project layout
+
+The target layout. ⏳ Nothing moves until it is worth doing; files are not deleted to fit it, and
+files the project needs stay (data, docs, templates, scripts).
+
+```
+astras-recipe-app/
+├── pyproject.toml
+├── README.md
+├── CONTRIBUTING.md
+├── config/                  # checked-in runtime configuration the app reads
+├── src/
+│   └── astras_recipe_app/
+│       ├── __init__.py
+│       ├── recipes.py       # recipe processing and validation
+│       ├── storage.py       # SQLite queries and persistence
+│       └── settings.py      # loads and validates runtime settings
+└── tests/
+    ├── recipes_test.py
+    └── storage_test.py
+```
+
+- The app is named **astras-recipe-app**. That name, with hyphens, is the top folder and the
+  `name` in `pyproject.toml`. Python package names can't contain hyphens (PEP 8 asks for
+  lowercase with underscores), so the importable package is `astras_recipe_app`.
+- Tests are named `<module>_test.py` (section 2).
+- recipe_project today: `code/` holds the modules (about 20, so more than the three above),
+  `tests/` holds the tests, `config/` is already in place. `settings.py` is `config_utils.py`
+  and `storage.py` is `webapp_db.py`; `recipes.py` is the group of ingest, parsing, nutrition
+  and dedup modules.
+
+## 8. Code organization
+
+- Each module has one clear responsibility. 🟡
+- Recipe validation and transformations work without SQLite or the UI. ✅
+- SQL stays in the storage layer (`webapp_db.py` today), so callers work with recipes and menus
+  without knowing the schema. 🟡 (`webapp.py` still opens connections itself.)
+
+## 9. Configuration
+
+- Tool settings (ruff, pytest, `ty`, coverage) are in `pyproject.toml`. ✅
+- `config/` holds only files the app reads at run time, and safe example files
+  (`config.example.yaml`). ✅
+- Settings are loaded in one place (`config_utils.load_config`) and checked where they are used:
+  each script asks for the folders and settings it needs. 🟡
+- Secrets come from the environment (`.env`, gitignored), never from committed files. ✅
+- A committed example (`config.example.yaml`, `.env.example`) lets a collaborator get started. ✅
+
+## 10. Types and docstrings
+
+- Public functions, and the places where data enters or leaves the app, have type hints. 🟡
+  (New or changed functions get them; the rest is baseline to burn down.)
+- Public classes, methods and functions have a docstring; ruff enforces this (`D101`–`D103`). ✅
+  "Public" means no leading underscore (section 13).
+- A docstring says what the function does, its side effects, the exceptions a caller should
+  handle, and conventions such as serving units or date formats where they matter.
+- Signatures and docstrings change together.
+
+## 11. Errors and logging
+
+- Catch specific exceptions, where you can recover or explain what failed. 🟡
+- Use Python's `logging` module, not `print()`, for progress, warnings and errors. Configure the
+  output once, at the executable entry point; use a module-level logger (`logging.getLogger(__name__)`)
+  in every module. ✅
+- Log a failure once, with enough context to diagnose it: the operation and the recipe ID or file. 🟡
+- Use `print` only where the output is the command's interface. ✅
+
+## 12. Data integrity
+
+- Check imported data before writing it (`validate_recipe`, the JSON schema). ✅
+- Use parameterized SQL, and transactions for changes that must succeed together. ✅
+- Importing the same recipe twice has a defined result (`recipe_ingest` identity rules and
+  `recipe_dedup`). ✅
+- Changes to the SQLite schema use versioned migrations. ⏳
+
+## 13. Naming and visibility
+
+- A leading `_` marks a module-private name. Every other name is public: it has type hints and a
+  docstring. ✅
+- Modules and functions use `snake_case`, with no unclear abbreviations in public names. ✅
+- **No real names or personal details** in code, comments, tests, docs or sample data. Use
+  User 1, User 2 and so on, or made-up names. The contributor on recipes comes from the local
+  `config/config.yaml`. ✅
+
+## 14. Branches, commits and pull requests
+
+- Branch names start with `feat/`, `fix/` or `docs/`. ✅
+- Stacked pull requests are merged in order, earliest first. ✅
+- Each pull request has a description file in `docs/pull_requests/`. ✅
+- Commits are focused (one topic each), and each commit passes the checks in section 16. 🟡
+- Commit messages: a topic line, then bullets saying what changed and why. No double quotes.
+- Plans and working notes go in `docs/tmp/` (gitignored). What is worth keeping goes in
+  `docs/` (`Plan_Log.md`, `Project_Plan.md`, `pull_requests/`).
+
+## 15. Continuous integration (CI)
+
+GitHub Actions runs the checks on every pull request and on every push to a PR branch, only when
+`recipe_project/` changes. ⏳
+
+- It runs `pytest` (with the coverage floor), `ruff check`, `ruff format --check` and `ty check`
+  on the whole project.
+- It complements pre-commit (section 4): pre-commit is quick, runs on staged files and can be
+  skipped; CI covers the whole project, runs `pytest` and can't be skipped.
+- It checks the final commit of a push, not every commit.
+- The workflow is `.github/workflows/recipe_project.yml` at the repository root.
+
+## 16. Before a pull request
 
 Every pull request meets all of these. The PR description doesn't repeat the list; it ends with
-a short statement that all code standards hold, with the test count and coverage.
+a short statement that all code standards hold, with the test count and coverage (a whole
+percentage).
 
 - `ruff check` and `ruff format --check` pass.
 - `ty check` passes.
 - `pytest` passes with coverage at or above the `fail_under` floor.
+- Public names have docstrings (ruff checks this), and there are no real names (section 13).
 - `git diff --check` passes (no whitespace errors).
 - No real user data (recipe collection files, USDA data files), credentials or `.env` included.
 - No local paths in committed code or config (section 5).
+- The pull request has a description file in `docs/pull_requests/` (section 14).
 - The project's progress log and plan are updated (recipe_project: `docs/Plan_Log.md` and
   `docs/Project_Plan.md`).
