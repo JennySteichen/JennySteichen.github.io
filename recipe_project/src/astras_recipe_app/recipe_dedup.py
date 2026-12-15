@@ -43,8 +43,7 @@ from spellchecker import SpellChecker
 from astras_recipe_app import recipe_ingest
 from astras_recipe_app.calculate_nutrition import (
     calculate_recipe_nutrition,
-    load_or_build_index,
-    require_reviewed_food_files,
+    load_configured_index,
 )
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
@@ -1320,23 +1319,10 @@ if __name__ == "__main__":
     )
     # Generated JSON may live inside the recipe folder; it is output, not a source.
     skip = tuple(Path(p) for p in [config["paths"].get("json_recipe_dir")] if p)
-    # Nutrition for consolidated records, same source and cache as recipe_ingest.py.
-    # Optional: without the FDC data, records keep nutrition: null.
-    nutrition_index = None
-    fdc_dir = config["paths"].get("nutritional_db_dir")
-    cache_setting = config["paths"].get("nutrition_index_cache")
-    cache = Path(cache_setting) if cache_setting else None
-    if (
-        args.consolidated_dir
-        and cache is not None
-        and (cache.exists() or (fdc_dir and Path(fdc_dir).exists()))
-    ):
-        require_reviewed_food_files()
-        nutrition_index = load_or_build_index(Path(fdc_dir) if fdc_dir else None, cache)
-    logger.info(
-        "Nutrition: %s",
-        "calculated" if nutrition_index else "skipped (no FDC data)",
-    )
+    # Nutrition for consolidated records, from the same data as recipe_ingest.py. Optional:
+    # without the USDA data, records keep nutrition: null.
+    nutrition_index = load_configured_index(config) if args.consolidated_dir else None
+    logger.info("Nutrition: %s", "calculated" if nutrition_index else "skipped")
     result = run(
         recipe_dir,
         Path(args.report_dir),

@@ -679,3 +679,55 @@ def test_missing_reviewed_food_files_are_an_error_not_silence(tmp_path, monkeypa
 
     with pytest.raises(ConfigError, match="food_addendum.yaml"):
         calculate_nutrition.require_reviewed_food_files()
+
+
+def _nutrition_config(**paths):
+    return {"paths": paths}
+
+
+def test_a_usda_folder_without_a_cache_setting_is_an_error(tmp_path):
+    config = _nutrition_config(nutritional_db_dir=str(tmp_path))
+
+    with pytest.raises(ConfigError, match="nutrition_index_cache"):
+        calculate_nutrition.nutrition_paths(config)
+    with pytest.raises(ConfigError, match="nutrition_index_cache"):
+        calculate_nutrition.load_configured_index(config)
+
+
+def test_neither_setting_means_no_nutrition_and_a_warning(caplog):
+    with caplog.at_level("WARNING"):
+        assert calculate_nutrition.load_configured_index(_nutrition_config()) is None
+
+    assert "nutritional_db_dir is not set" in caplog.text
+
+
+def test_a_cache_with_no_usda_folder_is_used_when_it_exists(tmp_path, monkeypatch):
+    cache = tmp_path / "nutrition_index.json"
+    cache.write_text("{}", encoding="utf-8")
+    seen = {}
+
+    def fake_load(fdc_dir, cache_path):
+        seen["args"] = (fdc_dir, cache_path)
+        return {"foods": [1, 2, 3]}
+
+    monkeypatch.setattr(calculate_nutrition, "require_reviewed_food_files", lambda: None)
+    monkeypatch.setattr(calculate_nutrition, "load_or_build_index", fake_load)
+
+    index = calculate_nutrition.load_configured_index(
+        _nutrition_config(nutrition_index_cache=str(cache))
+    )
+
+    assert index == {"foods": [1, 2, 3]}
+    assert seen["args"] == (None, cache)
+
+
+def test_no_cache_file_and_no_usda_folder_means_no_nutrition_and_a_warning(tmp_path, caplog):
+    config = _nutrition_config(
+        nutritional_db_dir=str(tmp_path / "missing"),
+        nutrition_index_cache=str(tmp_path / "nutrition_index.json"),
+    )
+
+    with caplog.at_level("WARNING"):
+        assert calculate_nutrition.load_configured_index(config) is None
+
+    assert "skipping nutrition calculation" in caplog.text

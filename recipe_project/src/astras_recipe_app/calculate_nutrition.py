@@ -25,6 +25,7 @@ the cook decides ("salt to taste") are left out on purpose and listed in
 
 import csv
 import json
+import logging
 import re
 from collections.abc import Container
 from dataclasses import dataclass, field
@@ -33,7 +34,9 @@ from typing import Any
 
 import yaml
 
-from astras_recipe_app.config_utils import CONFIG_DIR, require_existing_files
+from astras_recipe_app.config_utils import CONFIG_DIR, ConfigError, require_existing_files
+
+logger = logging.getLogger(__name__)
 
 # One food in the index, and the whole index, as the JSON cache stores them.
 Food = dict[str, Any]
@@ -395,6 +398,58 @@ def require_reviewed_food_files() -> None:
             and recipes would quietly lose their nutrition.
     """
     require_existing_files(DEFAULT_ALIAS_PATH, DEFAULT_ADDENDUM_PATH)
+
+
+def nutrition_paths(config: dict[str, Any]) -> tuple[Path | None, Path | None]:
+    """The USDA folder and the nutrition index cache named in the config; either may be None.
+
+    The cache setting is required whenever the USDA folder is set: it says where the index, which
+    is slow to build from the USDA files, is stored and found again.
+
+    Raises:
+        ConfigError: `paths.nutritional_db_dir` is set but `paths.nutrition_index_cache` is not.
+    """
+    paths = config["paths"]
+    fdc_setting = paths.get("nutritional_db_dir")
+    cache_setting = paths.get("nutrition_index_cache")
+    if fdc_setting and not cache_setting:
+        raise ConfigError(
+            "paths.nutrition_index_cache is not configured; it is required whenever "
+            "paths.nutritional_db_dir is set (it says where the built nutrition index is stored)"
+        )
+    return (
+        Path(fdc_setting) if fdc_setting else None,
+        Path(cache_setting) if cache_setting else None,
+    )
+
+
+def load_configured_index(config: dict[str, Any]) -> NutritionIndex | None:
+    """The nutrition index the config describes, or None when nutrition cannot be calculated.
+
+    Nutrition is optional: with no USDA folder and no cache file, the commands that use it carry
+    on and recipes get no calculated nutrition. A warning says why.
+
+    Raises:
+        ConfigError: A USDA folder is set without a cache setting, or a reviewed food file is
+            missing from beside config.yaml.
+    """
+    fdc_dir, cache = nutrition_paths(config)
+    if cache is None:  # no folder either: nutrition_paths requires a cache when a folder is set
+        logger.warning("paths.nutritional_db_dir is not set; skipping nutrition calculation.")
+        return None
+    if not (cache.exists() or (fdc_dir is not None and fdc_dir.exists())):
+        logger.warning(
+            "No nutrition index at %s and no USDA folder to build it from (%s); "
+            "skipping nutrition calculation.",
+            cache,
+            fdc_dir or "paths.nutritional_db_dir is not set",
+        )
+        return None
+    require_reviewed_food_files()
+    logger.info("Loading nutrition index (cached at %s)...", cache)
+    index = load_or_build_index(fdc_dir, cache)
+    logger.info("Nutrition index ready: %s foods.", len(index["foods"]))
+    return index
 
 
 def load_or_build_index(

@@ -29,12 +29,12 @@ from astras_recipe_app.calculate_nutrition import (
     alias_problems,
     calculate_recipe_nutrition,
     check_ingredient,
-    load_or_build_index,
+    load_configured_index,
     match_name,
-    require_reviewed_food_files,
 )
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
+    ConfigError,
     load_config,
     require_dir,
     require_path,
@@ -259,13 +259,12 @@ def main(argv: list[str] | None = None) -> dict:
 
     config = load_config(args.config)
     configure_logging_from_config(config)
-    paths = config["paths"]
-    fdc_dir = paths.get("nutritional_db_dir")
-    require_reviewed_food_files()
-    index = load_or_build_index(
-        Path(fdc_dir) if fdc_dir else None,
-        require_path(config, "nutrition_index_cache"),
-    )
+    index = load_configured_index(config)
+    if index is None:
+        raise ConfigError(
+            "The nutrition review needs a nutrition index: set paths.nutritional_db_dir and "
+            "paths.nutrition_index_cache in config.yaml"
+        )
     recipes = load_recipes(require_dir(config, "json_recipe_dir", args.json_recipe_dir))
     result = review(recipes, index)
 

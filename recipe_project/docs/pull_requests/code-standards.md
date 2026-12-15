@@ -80,6 +80,11 @@ Everything else is moves, hints and docstrings. These few places behave differen
   every recipe the deduplication step wrote had it. With the name moved to the config, a
   consolidated collection would have had none; `recipe_dedup --consolidated_dir` now asks for or
   reads the configured name and writes it on each record. A report-only run needs no name.
+- **One rule for the nutrition settings.** If `paths.nutritional_db_dir` is set,
+  `paths.nutrition_index_cache` must be set too; every command (`recipe_ingest`, `recipe_dedup`,
+  `nutrition_review`) stops with a message naming it otherwise. Before, `recipe_ingest` crashed and
+  `recipe_dedup` quietly skipped nutrition while logging a misleading "no FDC data". With neither
+  setting, nutrition is skipped with a warning. All three commands share one function.
 - **A missing reviewed data file is an error** (see above), where aliases and addendum foods used
   to be dropped without a word.
 - **Consolidating needs a contributor.** `recipe_dedup.run` and `consolidate` refuse to write
@@ -96,7 +101,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## How it was checked
 
-- **Tests:** 617 pass, with 89% coverage (80% floor). New tests cover the contributor paths (ingest
+- **Tests:** 622 pass, with 90% coverage (80% floor). New tests cover the contributor paths (ingest
   and consolidated output), the
   three damaged-file cases and an unexpected reader error, a run that continues past an unreadable
   file, the record count, and the missing-folder error.
@@ -130,7 +135,7 @@ Everything else is moves, hints and docstrings. These few places behave differen
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 617 tests pass with 89%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 622 tests pass with 90%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)

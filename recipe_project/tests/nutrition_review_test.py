@@ -7,8 +7,11 @@ Run from recipe_project/:  python -m pytest
 
 import json
 
-from astras_recipe_app import nutrition_review
+import pytest
+
+from astras_recipe_app import calculate_nutrition, nutrition_review
 from astras_recipe_app.calculate_nutrition import _tokenize
+from astras_recipe_app.config_utils import ConfigError
 from astras_recipe_app.nutrition_review import (
     load_recipes,
     reparse_ingredients,
@@ -135,8 +138,10 @@ def test_main_writes_the_report(tmp_path, monkeypatch):
         "logging": {"level": "WARNING"},
     }
     monkeypatch.setattr(nutrition_review, "load_config", lambda path: config)
+    (tmp_path / "cache.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(calculate_nutrition, "require_reviewed_food_files", lambda: None)
     monkeypatch.setattr(
-        nutrition_review, "load_or_build_index", lambda fdc_dir, cache: make_index()
+        calculate_nutrition, "load_or_build_index", lambda fdc_dir, cache: make_index()
     )
 
     output = tmp_path / "out" / "review.md"
@@ -159,10 +164,22 @@ def test_main_writes_to_the_configured_report_file_by_default(tmp_path, monkeypa
         },
     }
     monkeypatch.setattr(nutrition_review, "load_config", lambda path: config)
+    (tmp_path / "cache.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(calculate_nutrition, "require_reviewed_food_files", lambda: None)
     monkeypatch.setattr(
-        nutrition_review, "load_or_build_index", lambda fdc_dir, cache: make_index()
+        calculate_nutrition, "load_or_build_index", lambda fdc_dir, cache: make_index()
     )
 
     nutrition_review.main([])
 
     assert report.read_text(encoding="utf-8").startswith("# Nutrition review")
+
+
+def test_main_without_a_nutrition_index_is_a_clear_error(tmp_path, monkeypatch):
+    recipes_dir = tmp_path / "json"
+    recipes_dir.mkdir()
+    config = {"paths": {"json_recipe_dir": str(recipes_dir)}}
+    monkeypatch.setattr(nutrition_review, "load_config", lambda path: config)
+
+    with pytest.raises(ConfigError, match="nutrition_index_cache"):
+        nutrition_review.main(["--output", str(tmp_path / "review.md")])

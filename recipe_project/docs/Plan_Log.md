@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 595 tests, coverage 89% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 622 tests, coverage 90% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -283,8 +283,13 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   data files (`food_aliases.yaml`, `food_addendum.yaml`, `grocery_sections.yaml`)
   beside it; a missing reviewed file now stops the command instead of quietly
   dropping every reviewed match. Found in a second review of the PR: the config
-  path now has one name (`DEFAULT_CONFIG_PATH`), and a consolidated recipe always
-  gets a contributor (`recipe_dedup` refuses to write one without).
+  path now has one name (`DEFAULT_CONFIG_PATH`), a consolidated recipe always
+  gets a contributor (`recipe_dedup` refuses to write one without), and the
+  nutrition settings follow one rule in every command (one shared
+  `load_configured_index`): a USDA folder needs a cache setting, with neither the
+  commands skip nutrition with a warning. Before, `recipe_ingest` crashed and
+  `recipe_dedup` skipped silently with a misleading log line when only the folder
+  was set.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

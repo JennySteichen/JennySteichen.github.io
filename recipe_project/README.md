@@ -60,6 +60,13 @@ writes is set under `paths` in `config.yaml`, not in the code: `log_file` (leave
 the console only), `meal_plan_dir`, `nutrition_review_file`, `html_dir` and `webapp_db`, each
 relative to the `config/` folder. `config.example.yaml` has all of them.
 
+Nutrition uses two settings together. `paths.nutritional_db_dir` is the USDA FoodData Central
+download (the original data, a few GB), and `paths.nutrition_index_cache` is where the program
+stores the small index it builds from it, so the slow build happens once. If you set the folder,
+you must set the cache too, and every command stops with a message if you don't. With neither set,
+nutrition is skipped with a warning. With only the cache set, an index that was already built is
+used.
+
 Set `contributor` in `config.yaml` to the name credited on the recipes you ingest or consolidate.
 If it is missing, the command asks for a name and uses it for that run only; with no terminal to
 ask on, it stops with an error. A recipe that is already ingested and unchanged keeps its old

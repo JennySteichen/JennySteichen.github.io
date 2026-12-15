@@ -24,8 +24,7 @@ from slugify import slugify
 from astras_recipe_app.calculate_nutrition import (
     NutritionIndex,
     calculate_recipe_nutrition,
-    load_or_build_index,
-    require_reviewed_food_files,
+    load_configured_index,
 )
 from astras_recipe_app.config_utils import (
     DEFAULT_CONFIG_PATH,
@@ -1129,28 +1128,9 @@ if __name__ == "__main__":
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
     contributor = require_contributor(config)  # last, so a config error comes before the prompt
 
-    # Nutrition calculation is optional: if the FDC dump isn't configured
-    # or isn't present, ingest still runs -- recipes just get
-    # nutrition: null, same as before this feature existed.
-    nutrition_index = None
-    nutritional_db_dir = config["paths"].get("nutritional_db_dir")
-    if nutritional_db_dir:
-        nutritional_db_dir = Path(nutritional_db_dir)
-        if nutritional_db_dir.exists():
-            require_reviewed_food_files()
-            cache_path = require_path(config, "nutrition_index_cache")
-            logger.info("Loading nutrition index (cached at %s)...", cache_path)
-            nutrition_index = load_or_build_index(nutritional_db_dir, cache_path)
-            logger.info("Nutrition index ready: %s foods.", len(nutrition_index["foods"]))
-        else:
-            logger.warning(
-                "nutritional_db_dir does not exist (%s); skipping nutrition calculation.",
-                nutritional_db_dir,
-            )
-    else:
-        logger.warning(
-            "paths.nutritional_db_dir not set in config; skipping nutrition calculation."
-        )
+    # Nutrition calculation is optional: without the USDA data, ingest still runs and recipes
+    # just get nutrition: null (a warning says why).
+    nutrition_index = load_configured_index(config)
 
     supported_extensions = set(
         config.get("processing", {}).get("supported_extensions", DEFAULT_SUPPORTED_EXTENSIONS)
