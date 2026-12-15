@@ -53,6 +53,8 @@ before it was committed.
   contributor until the collection is rebuilt.
 - **Tests run in a random order.** Each run prints its seed; repeat an order with
   `pytest -p randomly --randomly-seed=<seed>`, or turn the shuffle off with `-p no:randomly`.
+- **Dependencies are pinned** to exact versions. To update one, change its version in
+  `pyproject.toml`, run the checks, and say so in the PR.
 - **New code must pass more checks.** Ruff now requires docstrings on public names, type hints on
   every function in `src/`, and a reason beside any broad `except Exception`.
 - `CLAUDE.md` is no longer in the repository. Anyone who wants it keeps the same text in the
@@ -100,7 +102,9 @@ Everything else is moves, hints and docstrings. These few places behave differen
 - **Names.** The project is `astras-recipe-app` (with hyphens); the importable package is
   `astras_recipe_app` (with underscores). Tests stay named `<module>_test.py`. Module names are
   unchanged, and the top folder is renamed when the project gets its own repository.
-- **Dependencies live in `pyproject.toml`** only, so there is one list to keep.
+- **Dependencies live in `pyproject.toml`** only, so there is one list to keep, and all of them
+  are pinned to exact versions (the packages they pull in are not; a lock file is a later step).
+  The CI actions are pinned to commit hashes.
 - **The minimum Python is the tested one (3.14)**, set in `requires-python`, ruff's `target-version`
   and CI together, instead of claiming 3.12 without testing it.
 - **Broad catches stay at three batch boundaries** (one file, one recipe), enforced by a lint rule

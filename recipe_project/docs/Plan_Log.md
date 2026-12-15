@@ -264,6 +264,10 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   3.12 to 3.14, the only version run locally and in CI, so no untested version is
   claimed. Ruff then removed two pairs of quotes in annotations and wrote
   `except TypeError, ValueError:` (valid since 3.14, PEP 758) in two places.
+- **Pinned versions.** Every dependency in `pyproject.toml` is pinned to the exact
+  version in use (the packages they pull in are not; a lock file is a later step),
+  `httpx2` has a comment, and the CI actions are pinned to commit hashes with the
+  version in a comment. A fresh install of the pins passes all four checks.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

@@ -20,7 +20,8 @@ Run from `recipe_project/`:
 4. Optional: `pre-commit install` (once per clone) to run ruff and `ty` on staged files before each
    commit.
 
-More detail is in [README.md](../README.md).
+More detail is in [README.md](../README.md). To update a dependency, change its exact version in
+`pyproject.toml` (see the standards, section 1) and run the checks.
 
 ## The loop
 

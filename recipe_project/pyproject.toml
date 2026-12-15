@@ -9,33 +9,37 @@ name = "astras-recipe-app"
 version = "0.1.0"
 description = "Read recipe files into JSON, review them, browse them and plan menus."
 requires-python = ">=3.14"
-# Runtime packages. Install the project and its tools with: pip install -e ".[dev]"
+# Runtime packages, at exact versions so every install gets the same code. To update one, change
+# its version here, run the tests, and note it in the PR. Install the project and its tools with:
+# pip install -e ".[dev]"
 dependencies = [
-    "python-docx",
-    "odfpy",
-    "pdfplumber",
-    "rapidfuzz",
-    "pyspellchecker",
-    "python-slugify",
-    "pytesseract",
-    "Pillow",
-    "pyyaml",
-    "jinja2",
-    "jsonschema",
-    "fastapi",
-    "uvicorn",
+    "python-docx==1.2.0",
+    "odfpy==1.4.1",
+    "pdfplumber==0.11.11",
+    "rapidfuzz==3.14.7",
+    "pyspellchecker==0.9.1",
+    "python-slugify==9.2.1",
+    "pytesseract==0.3.13",
+    "Pillow==13.0.0",
+    "pyyaml==6.0.4",
+    "jinja2==3.1.6",
+    "jsonschema==4.26.0",
+    "fastapi==0.165.2",
+    "uvicorn==0.56.0",
 ]
 
 [project.optional-dependencies]
 # Development tools. Keep the ruff and ty versions in sync with .pre-commit-config.yaml.
 dev = [
-    "pytest",
-    "pytest-cov",
-    "pytest-randomly",
-    "httpx2",
+    "pytest==9.2.0",
+    "pytest-cov==7.1.0",
+    "pytest-randomly==5.1.0",
+    # The HTTP client behind FastAPI's TestClient. httpx2 is the next-generation httpx (same
+    # author); the name is not a typo.
+    "httpx2==2.18.1",
     "ruff==0.17.6",
     "ty==1.3.0",
-    "pre-commit",
+    "pre-commit==4.7.0",
 ]
 
 [tool.setuptools]

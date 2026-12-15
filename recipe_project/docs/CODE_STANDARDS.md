@@ -16,7 +16,11 @@ they can be copied to other projects later. Tool settings live in the project's 
 - Dependencies in `pyproject.toml`: runtime packages under `dependencies`, development tools under
   the `dev` extra. The project installs itself in editable mode, so the code is importable as
   `astras_recipe_app`. ✅
-- Pin versions of tools that must match across machines and hooks (currently `ruff`, `ty`). ✅
+- Pin every dependency to an exact version (`name==1.2.3`), runtime and development alike, so
+  every machine and CI run gets the same code. To update one, change its version in
+  `pyproject.toml`, run the checks, and say so in the PR. `ruff` and `ty` must also match the
+  pre-commit hook. (Only direct dependencies are pinned; a lock file for the packages they pull in
+  is a later step.) ✅
 
 Setup:
 
@@ -214,6 +218,8 @@ pushes to `master`, only when `recipe_project/` changes. ✅
 - It complements pre-commit (section 4): pre-commit is quick, runs on staged files and can be
   skipped; CI covers the whole project, runs `pytest` and can't be skipped.
 - It checks the final commit of a push, not every commit.
+- Its actions are pinned to a commit hash (with the version in a comment), not a version label that
+  the action's owner can move. To update one, look up the new release's commit and replace both.
 - The workflow is `.github/workflows/recipe_project.yml` at the repository root. It runs on
   Python 3.14 on Linux, in a fresh virtual environment built from `pyproject.toml`, so it
   also shows a missing dependency or a test that needs a file that isn't committed.
