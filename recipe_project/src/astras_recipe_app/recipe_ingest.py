@@ -1123,10 +1123,10 @@ if __name__ == "__main__":
     config = load_config(args.config)
     configure_logging(config.get("logging", {}).get("level", "INFO"))
 
-    contributor = require_contributor(config)
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
+    contributor = require_contributor(config)  # last, so a config error comes before the prompt
 
     # Nutrition calculation is optional: if the FDC dump isn't configured
     # or isn't present, ingest still runs -- recipes just get

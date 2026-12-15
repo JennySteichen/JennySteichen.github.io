@@ -505,6 +505,30 @@ def write_txt(path: Path, title: str, ingredients: list[str], steps: list[str]) 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def test_consolidated_recipes_are_credited_to_the_contributor(tmp_path):
+    first = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/a.txt")
+    second = make_recipe("Granola", OATS, [*OATS_STEPS, "Cool."], "Recipes/b.txt")
+    analysis = analyze([first, second])
+
+    credited = consolidate(analysis, contributor="User 1")
+    uncredited = consolidate(analysis)
+
+    assert {r["contributor"] for r in credited} == {"User 1"}
+    assert {r["contributor"] for r in uncredited} == {None}
+
+
+def test_run_writes_the_contributor_on_consolidated_recipes(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+
+    run(src, tmp_path / "report", {".txt"}, tmp_path / "out", contributor="User 1")
+
+    written = [
+        json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
+    ]
+    assert [r["contributor"] for r in written] == ["User 1"]
+
+
 def test_run_reports_consolidates_and_leaves_sources_untouched(tmp_path):
     src = tmp_path / "Recipes"
     write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
