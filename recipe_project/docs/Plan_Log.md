@@ -260,6 +260,10 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
   order all pass (601 tests), and no test uses the clock, random values or the
   network. `pytest-randomly` is now a dev tool, so every run, CI included, uses a
   new order and prints its seed.
+- **Python 3.14 or newer.** `requires-python` and ruff's `target-version` moved from
+  3.12 to 3.14, the only version run locally and in CI, so no untested version is
+  claimed. Ruff then removed two pairs of quotes in annotations and wrote
+  `except TypeError, ValueError:` (valid since 3.14, PEP 758) in two places.
 - **Gitignore:** `config/config.yaml` and `docs/tmp/` are ignored; the other
   files in `config/` are tracked.
 

@@ -9,7 +9,7 @@ website.)
 
 Run from `recipe_project/`:
 
-1. Create the environment and install the tools:
+1. Create the environment (Python 3.14 or newer) and install the tools:
    - `python -m venv .venv`
    - `.venv/Scripts/python -m pip install -e ".[dev]"` (macOS/Linux: `.venv/bin/python`). This
      installs the project itself and its development tools.

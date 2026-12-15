@@ -314,7 +314,7 @@ def _portions(fdc_dir: Path, wanted_ids: Container[str]) -> dict[str, dict[str, 
             try:
                 amount = float(row["amount"])
                 gram_weight = float(row["gram_weight"])
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 continue
             if amount <= 0 or gram_weight <= 0:
                 continue
@@ -348,7 +348,7 @@ def _nutrients_per_100g(fdc_dir: Path, wanted_ids: Container[str]) -> dict[str, 
                 continue
             try:
                 amount = float(row["amount"])
-            except (TypeError, ValueError):
+            except TypeError, ValueError:
                 continue
             nutrients.setdefault(fdc_id, {})[field] = amount
     return nutrients

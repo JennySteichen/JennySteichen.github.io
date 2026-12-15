@@ -43,6 +43,9 @@ before it was committed.
   example `python -m astras_recipe_app.recipe_ingest` and
   `python -m uvicorn astras_recipe_app.webapp:app`. The README has each command. The top folder is
   still `recipe_project`; the rename waits for the project's own repository.
+- **Python 3.14 or newer is required** (`requires-python` and ruff's target were 3.12, but only
+  3.14 was ever run). Ruff's 3.14 target removes quotes from two annotations and writes
+  `except TypeError, ValueError:` without parentheses in two places (PEP 758); nothing else changes.
 - **Add `contributor` to your `config/config.yaml`.** Without it, ingest (and `recipe_dedup` when
   you pass `--consolidated_dir`) asks for a name each time it runs, and stops with an error when it
   is run without a terminal. The example file has a
@@ -98,6 +101,8 @@ Everything else is moves, hints and docstrings. These few places behave differen
   `astras_recipe_app` (with underscores). Tests stay named `<module>_test.py`. Module names are
   unchanged, and the top folder is renamed when the project gets its own repository.
 - **Dependencies live in `pyproject.toml`** only, so there is one list to keep.
+- **The minimum Python is the tested one (3.14)**, set in `requires-python`, ruff's `target-version`
+  and CI together, instead of claiming 3.12 without testing it.
 - **Broad catches stay at three batch boundaries** (one file, one recipe), enforced by a lint rule
   instead of narrowed to lists that the next unusual file would outgrow.
 - **Coverage** is quoted as a whole percentage, not to two decimals.

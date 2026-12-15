@@ -42,7 +42,7 @@ class MenuManifest:
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
     # Menu lines that are neither a recipe nor "(already have)", read as groceries.
-    menu_groceries: list["MenuGrocery"]
+    menu_groceries: list[MenuGrocery]
     # recipes entries linked only from "(already have)" lines: no page, no groceries.
     already_have_recipes: list[str]
     warnings: list[str]

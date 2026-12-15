@@ -34,7 +34,7 @@ limitations.
 
 ## Setup
 
-Run from `recipe_project/`:
+Run from `recipe_project/`, with Python 3.14 or newer:
 
 - Create the environment: `python -m venv .venv`
 - Install the project and its development tools:

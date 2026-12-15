@@ -8,7 +8,7 @@ build-backend = "setuptools.build_meta"
 name = "astras-recipe-app"
 version = "0.1.0"
 description = "Read recipe files into JSON, review them, browse them and plan menus."
-requires-python = ">=3.12"
+requires-python = ">=3.14"
 # Runtime packages. Install the project and its tools with: pip install -e ".[dev]"
 dependencies = [
     "python-docx",
@@ -68,7 +68,7 @@ fail_under = 80
 # Lint + format
 # -------------------------
 [tool.ruff]
-target-version = "py312"
+target-version = "py314"
 line-length = 100
 src = ["src", "tests"]
 

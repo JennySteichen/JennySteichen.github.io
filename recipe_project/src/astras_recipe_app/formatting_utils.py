@@ -44,7 +44,7 @@ class SectionRules:
     categories: dict[str, str] = field(default_factory=dict)
 
     @classmethod
-    def from_config(cls, config: dict) -> "SectionRules":
+    def from_config(cls, config: dict) -> SectionRules:
         """The rules from the `sections` part of the config (hidden, collections, categories)."""
         sections = config.get("sections") or {}
         collections = frozenset(normalize_meal_type(f) for f in sections.get("collections") or [])

@@ -10,6 +10,9 @@ they can be copied to other projects later. Tool settings live in the project's 
 ## 1. Environment
 
 - One virtual environment per project, at the project root: `<project>/.venv/` (gitignored). ✅
+- **Python version:** the oldest version the project supports is the one it is tested on. Set
+  `requires-python` and ruff's `target-version` to it, and run CI on it (recipe_project: 3.14).
+  Raise all three together; don't claim versions that no check runs. ✅
 - Dependencies in `pyproject.toml`: runtime packages under `dependencies`, development tools under
   the `dev` extra. The project installs itself in editable mode, so the code is importable as
   `astras_recipe_app`. ✅
