@@ -545,3 +545,38 @@ def test_the_contributors_rating_has_one_row_and_no_stars(
 
         assert page.count('class="mark-row"') == 1
         assert "Shown to the family" in page
+
+
+# -------------------------
+# Print and the copyright note
+# -------------------------
+
+
+def test_the_recipe_page_has_one_print_button_and_hides_the_app_when_printed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        page = client.get("/recipes/soup-1").text
+
+        assert "window.print()" in page
+        assert "download" not in page.lower()  # one button: the print dialog saves a PDF
+        assert "@media print" in page
+        for part in ("top-links", "sharing", "marks"):
+            assert f"no-print {part}" in page or f"{part} no-print" in page
+
+
+def test_every_page_carries_the_copyright_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        pages = [client.get("/login").text, client.get("/nowhere", headers=BROWSER).text]
+        sign_in(client, db_path, "User 1")
+        pages += [client.get("/recipes").text, client.get("/recipes/soup-1").text]
+
+        for page in pages:
+            assert "private use" in page
+            assert "protected by copyright" in page

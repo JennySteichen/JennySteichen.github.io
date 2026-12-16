@@ -72,9 +72,34 @@
         color: #555;
     }
 
-    .back {
-      display: inline-block;
+    .top-links {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      justify-content: space-between;
       margin-bottom: 1rem;
+    }
+
+    .link-button {
+      background: none;
+      border: 0;
+      color: #1a5f3f;
+      cursor: pointer;
+      font: inherit;
+      padding: 0;
+      text-decoration: underline;
+    }
+
+    /* On paper: just the recipe (and the copyright note), none of the app. */
+    @media print {
+      .no-print {
+        display: none !important;
+      }
+
+      body {
+        margin: 0;
+      }
     }
 
     .sharing {
@@ -171,7 +196,12 @@
 </head>
 <body>
 
-{% if user %}<a class="back" href="/recipes">&larr; All recipes</a>{% endif %}
+{% if user %}
+<div class="top-links no-print">
+  <a class="back" href="/recipes">&larr; All recipes</a>
+  <button type="button" class="link-button" onclick="window.print()">Print or save as PDF</button>
+</div>
+{% endif %}
 
 <h1>{{ recipe.title }}</h1>
 
@@ -183,7 +213,7 @@
 
 {% if user %}
   {% if recipe.is_owner %}
-    <div class="sharing {{ 'shared' if recipe.visibility == 'family' else 'private' }}">
+    <div class="no-print sharing {{ 'shared' if recipe.visibility == 'family' else 'private' }}">
       {% if recipe.visibility == "family" %}
         <span><strong>Shared:</strong> everyone in the family can see this recipe.</span>
         <form method="post" action="/recipes/{{ recipe.id }}/visibility">
@@ -199,12 +229,12 @@
       {% endif %}
     </div>
   {% elif recipe.owner %}
-    <p class="meta">Shared by {{ recipe.owner }}{% if contributor_mark %} ({{ experience_labels[contributor_mark.experience] }}){% endif %}.</p>
+    <p class="meta no-print">Shared by {{ recipe.owner }}{% if contributor_mark %} ({{ experience_labels[contributor_mark.experience] }}){% endif %}.</p>
   {% endif %}
 {% endif %}
 
 {% if user %}
-<section class="marks">
+<section class="marks no-print">
   <h2>Your rating</h2>
   <form method="post" action="/recipes/{{ recipe.id }}/mark">
     <div class="mark-row">
@@ -305,7 +335,7 @@
 {% endif %}
 
 {% if family_marks %}
-<section class="family-marks">
+<section class="family-marks no-print">
   <h2>What the family says</h2>
   <ul>
     {% for m in family_marks %}
@@ -371,5 +401,6 @@
   {% endif %}
 </section>
 
+{% include "disclaimer_partial.html" %}
 </body>
 </html>

@@ -120,7 +120,16 @@ today is local work only. In order:
      shows source files (they stay in the recipe's JSON).
    - Not done: a rating saves with a button, not on one tap as the plan says.
      Not tried in a browser yet.
-6. **Print page, download button and copyright disclaimer.**
+6. **Print page and copyright disclaimer.** **Done** (715 tests pass):
+   - Print: one "Print or save as PDF" button (`window.print()`, the one bit
+     of JavaScript) and a print stylesheet that hides the back link, sharing
+     bar, rating box and family marks, leaving the recipe and the copyright
+     note. A JSON download was built and removed on 2026-12-16 (JSON means
+     nothing to most users); the print dialog's Save as PDF covers saving. A
+     one-click PDF made on the server needs a PDF library: step 7.
+   - Copyright note (`disclaimer_partial.html`) at the foot of every page and
+     of the saved HTML. The wording is a draft for User 3 to approve. The
+     upload page doesn't exist yet; it gets the same partial when it does.
 7. If time is left: the edit form with required-field checks.
 
 ---

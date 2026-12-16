@@ -145,10 +145,11 @@ with the nutrition record's `confidence` ("high" or "low").
 to `config.yaml` the first time it is asked for, so it is never asked again. In
 the app, the contributor is the signed-in person.
 
-**Print and download.** A print-friendly recipe page (no menus or buttons), so
-the browser's Print and "Save as PDF" cover both printing and printing to a
-file. A "Download" button saves the recipe as JSON. PDF and ZIP exports stay in
-step 7.
+**Print.** One button, "Print or save as PDF", opens the browser's print dialog,
+which prints the recipe or saves it as a PDF file. A print layout leaves out the
+menus, buttons and ratings. There is no separate download button: a file of the
+recipe's data (JSON) means nothing to most people. A one-click PDF made on the
+server is in step 7.
 
 **Copyright disclaimer.** A line in the footer and on the upload page: recipes
 uploaded from books or websites are for the family's private use, and sharing
@@ -270,7 +271,7 @@ in the Plan_Log follow-up lists):
 - Sharing with chosen people only (a third sharing setting).
 - Save a copy of someone else's recipe as your own.
 - Dish photos shown with recipes.
-- PDF and ZIP exports.
+- A one-click "Download as PDF" button (a PDF made on the server), and ZIP exports.
 - Install on the phone's home screen (a PWA).
 - Menu suggestions from tags and nutrition, and nutrition for a whole plan.
 - Automatic checks on every push (CI).

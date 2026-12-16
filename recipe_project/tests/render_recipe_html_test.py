@@ -223,3 +223,7 @@ def test_the_saved_html_page_has_no_sign_in_parts(tmp_path):
 def test_stars_show_as_filled_and_empty():
     assert star_text(3) == "\u2605\u2605\u2605\u2606\u2606"
     assert star_text(5) == "\u2605" * 5
+
+
+def test_the_saved_html_page_carries_the_copyright_note(tmp_path):
+    assert "protected by copyright" in render(tmp_path, RECIPE)
