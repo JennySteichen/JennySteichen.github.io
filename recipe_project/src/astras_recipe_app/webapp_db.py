@@ -34,6 +34,19 @@ Row = sqlite3.Row
 
 VISIBILITIES = ("private", "family")
 
+# How well a person knows a recipe. `recommended` ("someone else made it and I liked it") is
+# for the contributor, who got the recipe from somebody; others pick from the rest.
+EXPERIENCES = ("made_often", "made_once", "recommended", "to_try")
+CONTRIBUTOR_ONLY_EXPERIENCES = frozenset({"recommended"})
+STAR_RANGE = range(1, 6)
+
+# The list filters on a person's own marks: filter name -> a condition on their mark `m`.
+MARK_FILTERS = {
+    "stars5": "m.stars = 5",
+    "made_often": "m.experience = 'made_often'",
+    "want_to_try": "m.experience = 'to_try'",
+}
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -52,6 +65,16 @@ CREATE TABLE IF NOT EXISTS recipes (
     visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
+CREATE TABLE IF NOT EXISTS marks (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    experience TEXT CHECK (experience IN ('made_often', 'made_once', 'recommended', 'to_try')),
+    stars INTEGER CHECK (stars BETWEEN 1 AND 5),
+    experience_public INTEGER NOT NULL DEFAULT 0,
+    stars_public INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, recipe_id)
+);
 """
 
 # Columns added after the first version of the recipes table, for databases that predate them.
@@ -295,19 +318,29 @@ def get_user(conn: Connection, user_id: int) -> Row | None:
     return conn.execute("SELECT id, name, is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
 
 
-def list_recipes_for(conn: Connection, user_id: int) -> list[Row]:
-    """(id, title, meal_type, visibility) of the recipes this user may see, ordered for a
-    grouped list.
+def list_recipes_for(conn: Connection, user_id: int, mark_filter: str | None = None) -> list[Row]:
+    """(id, title, meal_type, visibility, my_stars) of the recipes this user may see, ordered
+    for a grouped list.
 
-    A user sees the recipes shared with the family and their own, private or not.
+    A user sees the recipes shared with the family and their own, private or not. With a
+    `mark_filter` (a key of MARK_FILTERS) only the recipes whose mark by this user matches.
+
+    Raises:
+        ValueError: `mark_filter` is not one of MARK_FILTERS.
     """
+    if mark_filter is not None and mark_filter not in MARK_FILTERS:
+        raise ValueError(f"mark_filter must be one of {sorted(MARK_FILTERS)}, not {mark_filter!r}")
+    # The condition comes from the fixed MARK_FILTERS table, never from the request.
+    condition = f"AND {MARK_FILTERS[mark_filter]}" if mark_filter else ""
     return conn.execute(
-        """
-        SELECT id, title, meal_type, visibility FROM recipes
-        WHERE visibility = 'family' OR owner_id = ?
-        ORDER BY meal_type, title
+        f"""
+        SELECT r.id, r.title, r.meal_type, r.visibility, m.stars AS my_stars
+        FROM recipes r
+        LEFT JOIN marks m ON m.recipe_id = r.id AND m.user_id = :user
+        WHERE (r.visibility = 'family' OR r.owner_id = :user) {condition}
+        ORDER BY r.meal_type, r.title
         """,
-        (user_id,),
+        {"user": user_id},
     ).fetchall()
 
 
@@ -349,3 +382,129 @@ def set_visibility(conn: Connection, recipe_id: str, user_id: int, visibility: s
     )
     conn.commit()
     return cursor.rowcount == 1
+
+
+# -------------------------
+# Experience and stars
+# -------------------------
+
+
+def get_mark(conn: Connection, user_id: int, recipe_id: str) -> dict | None:
+    """This user's mark on a recipe: experience, stars and whether each is shown to the
+    family; or None when they have none."""
+    row = conn.execute(
+        """
+        SELECT experience, stars, experience_public, stars_public FROM marks
+        WHERE user_id = ? AND recipe_id = ?
+        """,
+        (user_id, recipe_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "experience": row["experience"],
+        "stars": row["stars"],
+        "experience_public": bool(row["experience_public"]),
+        "stars_public": bool(row["stars_public"]),
+    }
+
+
+def set_mark(
+    conn: Connection,
+    user_id: int,
+    recipe_id: str,
+    experience: str | None = None,
+    stars: int | None = None,
+    experience_public: bool = False,
+    stars_public: bool = False,
+) -> bool:
+    """Save this user's mark on a recipe, replacing any earlier one; with neither an
+    experience nor stars, remove it.
+
+    The recipe's contributor has an experience that is always shown to the family, and gives
+    no stars. Everyone else's experience and stars are private unless the matching `*_public`
+    switch is on. A user can only mark a recipe they may see.
+
+    Returns:
+        True when saved (or removed); False when there is no such recipe or this user may
+        not see it.
+
+    Raises:
+        ValueError: An unknown experience, stars outside 1 to 5, stars from the contributor,
+            or `recommended` from someone who isn't the contributor.
+    """
+    if experience is not None and experience not in EXPERIENCES:
+        raise ValueError(f"experience must be one of {EXPERIENCES}, not {experience!r}")
+    if stars is not None and stars not in STAR_RANGE:
+        raise ValueError(f"stars must be from 1 to 5, not {stars!r}")
+    recipe = conn.execute(
+        "SELECT owner_id, visibility FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if recipe is None or not (recipe["visibility"] == "family" or recipe["owner_id"] == user_id):
+        return False
+    if recipe["owner_id"] == user_id:
+        if stars is not None:
+            raise ValueError("the contributor does not give their own recipe stars")
+        experience_public = experience is not None
+    elif experience in CONTRIBUTOR_ONLY_EXPERIENCES:
+        raise ValueError(f"only the contributor can choose {experience!r}")
+
+    if experience is None and stars is None:
+        conn.execute("DELETE FROM marks WHERE user_id = ? AND recipe_id = ?", (user_id, recipe_id))
+    else:
+        conn.execute(
+            """
+            INSERT INTO marks
+                (user_id, recipe_id, experience, stars, experience_public, stars_public,
+                 updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, recipe_id) DO UPDATE SET
+                experience=excluded.experience,
+                stars=excluded.stars,
+                experience_public=excluded.experience_public,
+                stars_public=excluded.stars_public,
+                updated_at=excluded.updated_at
+            """,
+            (
+                user_id,
+                recipe_id,
+                experience,
+                stars,
+                int(experience is not None and experience_public),
+                int(stars is not None and stars_public),
+                datetime.now(UTC).isoformat(),
+            ),
+        )
+    conn.commit()
+    return True
+
+
+def public_marks(conn: Connection, recipe_id: str) -> list[dict]:
+    """What people have chosen to show about a recipe: for each, their name, whether they
+    are the contributor, and the experience and stars they made public (the other is None).
+
+    The contributor first, then the rest by name. People who show nothing are left out.
+    """
+    rows = conn.execute(
+        """
+        SELECT users.name, marks.user_id = recipes.owner_id AS is_owner,
+               CASE WHEN marks.experience_public THEN marks.experience END AS experience,
+               CASE WHEN marks.stars_public THEN marks.stars END AS stars
+        FROM marks
+        JOIN users ON users.id = marks.user_id
+        JOIN recipes ON recipes.id = marks.recipe_id
+        WHERE marks.recipe_id = ?
+        ORDER BY is_owner DESC, users.name
+        """,
+        (recipe_id,),
+    ).fetchall()
+    return [
+        {
+            "name": row["name"],
+            "is_owner": bool(row["is_owner"]),
+            "experience": row["experience"],
+            "stars": row["stars"],
+        }
+        for row in rows
+        if row["experience"] is not None or row["stars"] is not None
+    ]

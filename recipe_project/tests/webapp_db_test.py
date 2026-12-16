@@ -316,3 +316,146 @@ def test_a_database_made_before_owners_gains_the_columns_and_keeps_its_recipes(t
 
     assert (row["owner_id"], row["visibility"]) == (None, "private")
     conn.close()
+
+
+# -------------------------
+# Experience and stars
+# -------------------------
+
+
+def test_a_mark_is_saved_replaced_and_removed(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+
+    assert webapp_db.get_mark(conn, two, "soup-1") is None
+    assert webapp_db.set_mark(conn, two, "soup-1", "made_once", 4)
+    assert webapp_db.get_mark(conn, two, "soup-1") == {
+        "experience": "made_once",
+        "stars": 4,
+        "experience_public": False,
+        "stars_public": False,
+    }
+
+    assert webapp_db.set_mark(conn, two, "soup-1", None, 5, stars_public=True)
+    mark = webapp_db.get_mark(conn, two, "soup-1")
+    assert mark is not None
+    assert (mark["experience"], mark["stars"], mark["stars_public"]) == (None, 5, True)
+
+    assert webapp_db.set_mark(conn, two, "soup-1")
+    assert webapp_db.get_mark(conn, two, "soup-1") is None
+    conn.close()
+
+
+def test_a_public_switch_without_a_value_is_not_kept(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+
+    webapp_db.set_mark(
+        conn, two, "soup-1", "to_try", None, experience_public=True, stars_public=True
+    )
+
+    mark = webapp_db.get_mark(conn, two, "soup-1")
+    assert mark is not None
+    assert (mark["experience_public"], mark["stars_public"]) == (True, False)
+    conn.close()
+
+
+def test_marks_start_private_and_public_ones_show_with_names(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+    webapp_db.set_mark(conn, one, "soup-1", "made_often")
+    webapp_db.set_mark(conn, two, "soup-1", "made_once", 5)
+
+    assert webapp_db.public_marks(conn, "soup-1") == [
+        {"name": "User 1", "is_owner": True, "experience": "made_often", "stars": None}
+    ]
+
+    webapp_db.set_mark(conn, two, "soup-1", "made_once", 5, stars_public=True)
+    assert webapp_db.public_marks(conn, "soup-1") == [
+        {"name": "User 1", "is_owner": True, "experience": "made_often", "stars": None},
+        {"name": "User 2", "is_owner": False, "experience": None, "stars": 5},
+    ]
+    conn.close()
+
+
+def test_the_contributors_experience_is_always_public_and_they_give_no_stars(tmp_path):
+    conn, one, _ = setup_two_users(tmp_path)
+
+    assert webapp_db.set_mark(conn, one, "soup-1", "to_try", experience_public=False)
+    mark = webapp_db.get_mark(conn, one, "soup-1")
+    assert mark is not None
+    assert mark["experience_public"] is True
+    with pytest.raises(ValueError, match="stars"):
+        webapp_db.set_mark(conn, one, "soup-1", "made_once", 5)
+    conn.close()
+
+
+def test_only_the_contributor_can_choose_recommended(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+
+    assert webapp_db.set_mark(conn, one, "soup-1", "recommended")
+    with pytest.raises(ValueError, match="contributor"):
+        webapp_db.set_mark(conn, two, "soup-1", "recommended")
+    conn.close()
+
+
+def test_a_recipe_you_cannot_see_cannot_be_marked(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+
+    assert not webapp_db.set_mark(conn, two, "soup-1", "made_once", 5)
+    assert not webapp_db.set_mark(conn, two, "no-such-recipe", "made_once")
+    assert webapp_db.get_mark(conn, two, "soup-1") is None
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "experience, stars", [("great", None), (None, 0), (None, 6), ("made_once", 2.5)]
+)
+def test_an_unknown_experience_or_star_count_is_refused(tmp_path, experience, stars):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+
+    with pytest.raises(ValueError):
+        webapp_db.set_mark(conn, two, "soup-1", experience, stars)
+    conn.close()
+
+
+def test_the_list_can_show_only_what_a_user_marked(tmp_path):
+    write_recipe(tmp_path / "json", owned("a-1", "Apple Pie", "User 1"))
+    write_recipe(tmp_path / "json", owned("b-1", "Bean Stew", "User 1"))
+    write_recipe(tmp_path / "json", owned("c-1", "Carrot Soup", "User 1"))
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    webapp_db.import_json_recipes(conn, tmp_path / "json")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    two = webapp_db.get_or_create_user(conn, "User 2")
+    for recipe_id in ("a-1", "b-1", "c-1"):
+        webapp_db.set_visibility(conn, recipe_id, one, "family")
+    webapp_db.set_mark(conn, two, "a-1", "made_often", 5)
+    webapp_db.set_mark(conn, two, "b-1", "to_try", 3)
+    webapp_db.set_mark(conn, one, "c-1", "made_often")
+
+    def titles(user, mark_filter=None):
+        return [r["title"] for r in webapp_db.list_recipes_for(conn, user, mark_filter)]
+
+    assert titles(two) == ["Apple Pie", "Bean Stew", "Carrot Soup"]
+    assert titles(two, "stars5") == ["Apple Pie"]
+    assert titles(two, "made_often") == ["Apple Pie"]
+    assert titles(two, "want_to_try") == ["Bean Stew"]
+    assert titles(one, "made_often") == ["Carrot Soup"]
+    assert titles(one, "stars5") == []
+    stars = {r["title"]: r["my_stars"] for r in webapp_db.list_recipes_for(conn, two)}
+    assert stars == {"Apple Pie": 5, "Bean Stew": 3, "Carrot Soup": None}
+    with pytest.raises(ValueError, match="mark_filter"):
+        webapp_db.list_recipes_for(conn, two, "all; DROP TABLE recipes")
+    conn.close()
+
+
+def test_resetting_the_recipes_removes_their_marks(tmp_path):
+    conn, one, _ = setup_two_users(tmp_path)
+    webapp_db.set_mark(conn, one, "soup-1", "made_often")
+
+    webapp_db.reset_db(conn)
+
+    assert conn.execute("SELECT COUNT(*) AS n FROM marks").fetchone()["n"] == 0
+    conn.close()
