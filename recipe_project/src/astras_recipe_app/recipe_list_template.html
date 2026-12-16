@@ -40,6 +40,17 @@
       text-decoration: underline;
     }
 
+    .who {
+      color: #555;
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .who form {
+      margin: 0;
+    }
+
     .empty {
       color: #666;
       font-style: italic;
@@ -50,8 +61,15 @@
 
 <h1>Family Recipes</h1>
 
+{% if user %}
+  <div class="who">
+    Signed in as {{ user.name }}
+    <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+  </div>
+{% endif %}
+
 {% if not grouped %}
-  <p class="empty">No recipes found. Run import_recipes_to_db.py to add some.</p>
+  <p class="empty">No recipes to show. Run import_recipes_to_db.py to add some; private recipes show only for their owner.</p>
 {% endif %}
 
 {% for meal_type, recipes in grouped.items() %}

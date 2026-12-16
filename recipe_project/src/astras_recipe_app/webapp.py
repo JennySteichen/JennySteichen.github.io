@@ -1,16 +1,16 @@
 """
 Local recipe browser (MVP).
 
-Read-only: lists recipes and shows recipe detail pages, reusing the same
-Jinja2 template render_recipe_html.py uses for static HTML export. No
-auth, no upload, no cloud -- this is Implementation Order step 2 of
-docs/recipe_app_aws_hosting_plan.md. Everything after this (ownership,
-upload, sharing, deploy) builds on top of it.
+Lists recipes and shows recipe detail pages, reusing the same Jinja2 template
+render_recipe_html.py uses for static HTML export. No upload, no cloud -- this is
+Implementation Order step 2 of docs/recipe_app_aws_hosting_plan.md. Everything
+after this (upload, editing, deploy) builds on top of it.
 
-Authentication is intentionally out of scope for this local-only
-placeholder. Keep the server bound to 127.0.0.1; do not expose it on a
-network or deploy it publicly until authentication and authorization are
-implemented.
+Sign-in is a stand-in (see auth.py): pick a user, no password. Keep the
+server bound to 127.0.0.1; do not expose it on a network or deploy it publicly
+until Cognito replaces it. Each recipe has an owner and is `private` (only its
+owner sees it) or `family` (everyone signed in sees it); the list and detail
+pages show only what the signed-in user may see.
 
 Adding recipes and running the web app are deliberately two separate
 steps. This file only ever *reads* from data/webapp.db -- it never
@@ -34,12 +34,13 @@ from collections import defaultdict
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from astras_recipe_app import webapp_db
+from astras_recipe_app import auth, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
@@ -67,34 +68,100 @@ def get_db(request: Request):
 DbConn = Annotated[webapp_db.Connection, Depends(get_db)]
 
 
+def get_current_user(request: Request, conn: DbConn) -> webapp_db.Row:
+    """The signed-in user.
+
+    Raises:
+        auth.NotSignedIn: There is no valid sign-in; the app redirects to the login page.
+    """
+    user_id = auth.read_session(request.cookies.get(auth.COOKIE_NAME), request.app.state.secret)
+    user = webapp_db.get_user(conn, user_id) if user_id is not None else None
+    if user is None:
+        raise auth.NotSignedIn
+    return user
+
+
+CurrentUser = Annotated[webapp_db.Row, Depends(get_current_user)]
+
+
+def redirect(url: str) -> RedirectResponse:
+    """A redirect that turns a POST into a GET (303)."""
+    return RedirectResponse(url=url, status_code=303)
+
+
 @router.get("/")
 def home() -> RedirectResponse:
     """Send the home page to the recipe list."""
     return RedirectResponse(url="/recipes")
 
 
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, conn: DbConn) -> HTMLResponse:
+    """The stand-in sign-in page: the users to pick from (none unless `auth.mode` is dev)."""
+    dev_login = request.app.state.auth_mode == auth.DEV_MODE
+    users = webapp_db.list_users(conn) if dev_login else []
+    return templates.TemplateResponse(
+        request, "login_template.html", {"dev_login": dev_login, "users": users}
+    )
+
+
+@router.post("/login")
+async def login(request: Request, conn: DbConn) -> Response:
+    """Sign in as the chosen user (stand-in sign-in; dev mode only).
+
+    Raises:
+        HTTPException: 403 when stand-in sign-in is off; 400 for a user that doesn't exist.
+    """
+    if request.app.state.auth_mode != auth.DEV_MODE:
+        raise HTTPException(status_code=403, detail="Sign-in is not available")
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    raw_id = (fields.get("user_id") or [""])[0]
+    user = webapp_db.get_user(conn, int(raw_id)) if raw_id.isdigit() else None
+    if user is None:
+        raise HTTPException(status_code=400, detail="Unknown user")
+    response = redirect("/recipes")
+    response.set_cookie(
+        auth.COOKIE_NAME,
+        auth.make_session(user["id"], request.app.state.secret),
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@router.post("/logout")
+def logout() -> Response:
+    """Sign out and go to the login page."""
+    response = redirect("/login")
+    response.delete_cookie(auth.COOKIE_NAME)
+    return response
+
+
 @router.get("/recipes", response_class=HTMLResponse)
-def recipe_list(request: Request, conn: DbConn) -> HTMLResponse:
-    """The recipe list page, with recipes grouped by meal type."""
+def recipe_list(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The recipe list page: the recipes this user may see, grouped by meal type."""
     grouped = defaultdict(list)
-    for row in webapp_db.list_recipes(conn):
+    for row in webapp_db.list_recipes_for(conn, user["id"]):
         grouped[row["meal_type"]].append(row)
 
     return templates.TemplateResponse(
         request,
         "recipe_list_template.html",
-        {"grouped": dict(sorted(grouped.items()))},
+        {"grouped": dict(sorted(grouped.items())), "user": user},
     )
 
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
-def recipe_detail(request: Request, recipe_id: str, conn: DbConn) -> HTMLResponse:
+def recipe_detail(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> HTMLResponse:
     """One recipe's page.
 
     Raises:
-        HTTPException: 404 when there is no recipe with this id.
+        HTTPException: 404 when there is no recipe with this id, or this user may not see it
+            (the same answer for both, so a private recipe's existence isn't given away).
     """
-    recipe = webapp_db.get_recipe(conn, recipe_id)
+    recipe = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
     if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
 
@@ -103,8 +170,13 @@ def recipe_detail(request: Request, recipe_id: str, conn: DbConn) -> HTMLRespons
     return templates.TemplateResponse(
         request,
         "recipe_html_template.html",
-        {"recipe": recipe},
+        {"recipe": recipe, "user": user},
     )
+
+
+def send_to_login(_request: Request, _exc: Exception) -> Response:
+    """Answer a request with no sign-in by redirecting to the login page."""
+    return redirect("/login")
 
 
 def create_app(
@@ -127,6 +199,8 @@ def create_app(
         configure_logging_from_config(app_config)
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
+        application.state.auth_mode = (app_config.get("auth") or {}).get("mode")
+        application.state.secret = auth.new_secret()
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
         conn.close()
@@ -134,6 +208,7 @@ def create_app(
 
     application = FastAPI(title="Family Recipes", lifespan=lifespan)
     application.include_router(router)
+    application.add_exception_handler(auth.NotSignedIn, send_to_login)
     return application
 
 

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 500px; }
+    button { font: inherit; padding: 0.6rem 1rem; margin: 0.25rem 0; display: block; width: 100%; text-align: left; }
+    .note { color: #666; }
+  </style>
+</head>
+<body>
+<h1>Family Recipes</h1>
+{% if not dev_login %}
+  <p>Sign-in is not set up on this copy of the app, so nobody can sign in.</p>
+{% elif not users %}
+  <p>There are no users yet. Add one with
+  <code>python -m astras_recipe_app.manage_users add "Your Name"</code>.</p>
+{% else %}
+  <p>Who is using the app?</p>
+  <form method="post" action="/login">
+    {% for u in users %}
+      <button type="submit" name="user_id" value="{{ u.id }}">{{ u.name }}</button>
+    {% endfor %}
+  </form>
+  <p class="note">This stand-in sign-in has no password. It is only for running the app on your own computer.</p>
+{% endif %}
+</body>
+</html>

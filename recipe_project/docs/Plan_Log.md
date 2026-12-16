@@ -47,7 +47,7 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
 
 Decisions today (2026-12-16), after talking with User 2: the feature list is in
 `Project_Plan.md` step 4 (phase 1) and step 7 (phases 2 and 3). Phase 1 gained
-the confidence score, the share button, print and download, the copyright
+the experience and stars marks, the share button, print and download, the copyright
 disclaimer, saving the contributor name, minimal prompts for missing recipe
 parts, and the admin email for unknown ingredients. Two-page recipes, full
 nutrition, "did you mean" help and pantry editing are phase 2; nested recipes
@@ -65,13 +65,31 @@ today is local work only. In order:
      becoming the kept one, gives it a new id.
    - `record_written_recipe` (ingest) and `import_json_recipes` (database)
      drop a recipe's old hash when it is updated and record the new one.
-2. **Contributor name saved** to `config.yaml` when first asked for.
-3. **`confidence` field** in `recipe_schema.json`, kept through ingest, dedup
-   and the database.
-4. **Owners and sharing:** an owner and a private/family setting on each
+2. **Contributor name saved** to `config.yaml` when first asked for. **Done**
+   (635 tests pass).
+3. **Owners and sharing:** an owner and a private/family setting on each
    recipe, a users table, and a stand-in sign-in for local use that Cognito
-   replaces later.
-5. **Share button** on the recipe page.
+   replaces later. **Done** (675 tests pass, coverage 90.4%, ruff and ty clean):
+   - `users` table (id, name, is_admin); `recipes` gains `owner_id` and
+     `visibility` (`private` or `family`, default `private`); an older database
+     gets the columns when the app starts.
+   - Import makes the contributor a user and the owner of each new recipe,
+     starting `private`; re-importing keeps the owner and the sharing setting,
+     and gives an owner to a recipe that has none.
+   - `list_recipes_for`, `get_recipe_for` and `set_visibility` (owner only);
+     a recipe the user may not see answers 404, like a missing one.
+   - Stand-in sign-in (`auth.py`, `/login`, `/logout`): signed cookie, no
+     password, only when `auth.mode: dev` is in config.yaml (otherwise nobody
+     can sign in). `manage_users add|list` adds the users.
+   - Not yet: the share button (step 4), a way to see or change sharing in the
+     app, and a name on the recipe page.
+4. **Share button** on the recipe page.
+5. **Experience and stars:** a per-person mark on each recipe (decided
+   2026-12-16, replacing the earlier plan for a `confidence` field with A to D
+   in the recipe JSON, which would have been one value per recipe). It comes
+   after step 3 because it needs the users table. The contributor's
+   `experience` is public; others' `experience` and `stars` are private unless
+   the person switches each on. Details in `Project_Plan.md` step 4.
 6. **Print page, download button and copyright disclaimer.**
 7. If time is left: the edit form with required-field checks.
 

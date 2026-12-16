@@ -5,6 +5,11 @@
 # answer here.
 contributor: "User 1"
 
+# Sign-in for the local app. "dev" lets you pick a user with no password: only for
+# running on your own computer. Leave it out and nobody can sign in.
+auth:
+  mode: "dev"
+
 paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${JSON_RECIPE_DIR}"
