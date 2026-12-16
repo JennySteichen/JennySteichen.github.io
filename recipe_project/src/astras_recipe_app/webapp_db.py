@@ -63,7 +63,8 @@ CREATE TABLE IF NOT EXISTS recipes (
     imported_at TEXT NOT NULL,
     owner_id INTEGER REFERENCES users(id),
     visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family')),
-    edited_at TEXT
+    edited_at TEXT,
+    photo_file TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
 CREATE TABLE IF NOT EXISTS marks (
@@ -83,6 +84,7 @@ _ADDED_RECIPE_COLUMNS = {
     "owner_id": "INTEGER REFERENCES users(id)",
     "visibility": "TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))",
     "edited_at": "TEXT",
+    "photo_file": "TEXT",
 }
 
 
@@ -549,3 +551,60 @@ def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) 
     )
     conn.commit()
     return cursor.rowcount == 1
+
+
+def create_recipe(
+    conn: Connection, recipe: dict, owner_id: int, photo_file: str | None = None
+) -> None:
+    """Add a new recipe owned by this user, private, such as a draft read from a photo.
+
+    Args:
+        conn: The connection.
+        recipe: The recipe; its `id` must be new.
+        owner_id: The user who owns it.
+        photo_file: The name of the photo it was read from, kept so the owner can compare.
+
+    Raises:
+        sqlite3.IntegrityError: A recipe with this id already exists.
+    """
+    conn.execute(
+        """
+        INSERT INTO recipes
+            (id, title, meal_type, content_hash, source_file_path, json_blob, imported_at,
+             owner_id, photo_file)
+        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+        """,
+        (
+            recipe["id"],
+            recipe["title"],
+            recipe["meal_type"],
+            recipe["content_hash"],
+            json.dumps(recipe, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            owner_id,
+            photo_file,
+        ),
+    )
+    conn.commit()
+
+
+def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None:
+    """The name of the photo a recipe was read from, only for its owner (a photo of a
+    cookbook page is not for the family to browse); None for anyone else or when there is none."""
+    row = conn.execute(
+        "SELECT photo_file FROM recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
+    ).fetchone()
+    return row["photo_file"] if row else None
+
+
+def list_sections(conn: Connection, user_id: int) -> list[str]:
+    """The sections (meal types) of the recipes this user may see, alphabetically."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT meal_type FROM recipes
+        WHERE visibility = 'family' OR owner_id = ?
+        ORDER BY meal_type
+        """,
+        (user_id,),
+    ).fetchall()
+    return [row["meal_type"] for row in rows]

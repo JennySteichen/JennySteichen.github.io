@@ -172,6 +172,11 @@ def load_existing_index(json_recipe_dir: str | Path) -> tuple[SourceIndex, HashI
     return by_source, by_hash
 
 
+def starts_with_quantity(line: str) -> bool:
+    """True for a line that opens with an amount ("1 cup", "½ tsp"): an ingredient, not a title."""
+    return bool(_QUANTITY_START_RE.match(line))
+
+
 def clean_lines(text: str) -> list[str]:
     """The non-blank lines of a text, stripped, without any byte-order mark."""
     # "﻿" is a byte-order mark some editors put at the start of a file;

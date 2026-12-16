@@ -519,3 +519,62 @@ def test_a_database_made_before_editing_gains_the_column(tmp_path):
     columns = {row["name"] for row in conn.execute("PRAGMA table_info(recipes)")}
     assert "edited_at" in columns
     conn.close()
+
+
+# -------------------------
+# Drafts from photos
+# -------------------------
+
+
+def test_a_new_recipe_is_private_and_owned_by_its_creator(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    two = webapp_db.get_or_create_user(conn, "User 2")
+
+    webapp_db.create_recipe(conn, recipe("draft-1", "Draft", "Uploaded"), one, "draft-1.jpg")
+
+    mine = webapp_db.get_recipe_for(conn, "draft-1", one)
+    assert mine is not None
+    assert (mine["owner"], mine["visibility"]) == ("User 1", "private")
+    assert webapp_db.get_recipe_for(conn, "draft-1", two) is None
+    conn.close()
+
+
+def test_a_recipe_id_cannot_be_used_twice(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    webapp_db.create_recipe(conn, recipe("draft-1", "Draft", "Uploaded"), one)
+
+    with pytest.raises(sqlite3.IntegrityError):
+        webapp_db.create_recipe(conn, recipe("draft-1", "Again", "Uploaded"), one)
+    conn.close()
+
+
+def test_only_the_owner_gets_the_photo_name_even_when_the_recipe_is_shared(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    two = webapp_db.get_or_create_user(conn, "User 2")
+    webapp_db.create_recipe(conn, recipe("draft-1", "Draft", "Uploaded"), one, "draft-1.jpg")
+    webapp_db.create_recipe(conn, recipe("plain-1", "Plain", "Uploaded"), one)
+    webapp_db.set_visibility(conn, "draft-1", one, "family")
+
+    assert webapp_db.get_photo_file(conn, "draft-1", one) == "draft-1.jpg"
+    assert webapp_db.get_photo_file(conn, "draft-1", two) is None
+    assert webapp_db.get_photo_file(conn, "plain-1", one) is None
+    assert webapp_db.get_photo_file(conn, "no-such-recipe", one) is None
+    conn.close()
+
+
+def test_the_sections_listed_are_the_ones_the_user_can_see(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    two = webapp_db.get_or_create_user(conn, "User 2")
+    webapp_db.create_recipe(conn, recipe("a-1", "A", "Soups"), one)
+    webapp_db.create_recipe(conn, recipe("b-1", "B", "Desserts"), two)
+    webapp_db.create_recipe(conn, recipe("c-1", "C", "Soups"), two)
+    webapp_db.set_visibility(conn, "b-1", two, "family")
+
+    assert webapp_db.list_sections(conn, one) == ["Desserts", "Soups"]
+    assert webapp_db.list_sections(conn, two) == ["Desserts", "Soups"]
+    assert webapp_db.list_sections(conn, 999) == ["Desserts"]
+    conn.close()
