@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add a recipe from a photo - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 600px; }
+    a { color: #1a5f3f; }
+    label { display: block; font-weight: 600; margin-top: 1.1rem; }
+    .help { color: #666; font-size: 0.9rem; font-weight: normal; margin: 0.1rem 0 0.4rem; }
+    input[type=file], select { font: inherit; max-width: 100%; }
+    .problem { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
+    .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+    button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+  </style>
+</head>
+<body>
+<a href="/recipes">&larr; All recipes</a>
+<h1>Add a recipe from a photo</h1>
+<p>Take a photo of a recipe, or pick one you already took. We read the writing and start a
+private draft that only you can see. You check it against your photo and fix anything wrong,
+then share it when you're ready.</p>
+
+{% if problem %}<div class="problem"><strong>{{ problem }}</strong></div>{% endif %}
+
+<form method="post" action="/upload" enctype="multipart/form-data">
+  <label for="photo">Photo of the recipe</label>
+  <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time; for a recipe on two pages, photograph the first page and add the rest by hand for now.</p>
+  <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required>
+
+  <label for="section">Where should it go?</label>
+  <select id="section" name="section">
+    {% for name in sections %}<option value="{{ name }}"{% if name == section %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+
+  <p class="help" style="margin-top: 1.25rem;">Only add recipes for your family's own use. Many recipes are protected by copyright; please don't share them outside the family.</p>
+
+  <div class="actions">
+    <button type="submit">Read the photo</button>
+    <a href="/recipes">Cancel</a>
+  </div>
+</form>
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

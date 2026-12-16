@@ -227,3 +227,10 @@ def test_stars_show_as_filled_and_empty():
 
 def test_the_saved_html_page_carries_the_copyright_note(tmp_path):
     assert "protected by copyright" in render(tmp_path, RECIPE)
+
+
+def test_the_saved_html_page_shows_the_source_when_there_is_one(tmp_path):
+    with_source = render(tmp_path, {**RECIPE, "credit": "Simply Mushrooms by Jane Doe"})
+
+    assert "Source: Simply Mushrooms by Jane Doe" in with_source
+    assert "Source:" not in render(tmp_path, RECIPE)

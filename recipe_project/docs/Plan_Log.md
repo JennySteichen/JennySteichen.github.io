@@ -142,10 +142,19 @@ today is local work only. In order:
      result is checked against the schema (`notes` is a new optional field).
    - Errors stop the save and the form comes back (422) with what was typed
      and what to fix: no title, no ingredient (headings alone don't count),
-     servings or times that aren't numbers. Warnings still save: no steps, no
-     servings, a title that looks like a heading or page header or has
-     unreadable text; the form stays open with a note, and shows the same
-     warnings whenever it is opened.
+     servings or times that aren't numbers, a source over 300 letters.
+     Everything else saves, and a save always returns to the recipe page with a
+     green "Saved." note (`?saved=1`, owner only, shown once). Warnings are
+     listed in that note, with a link to edit again: no steps, a title that
+     looks like a heading or page header or has unreadable text. The edit form
+     shows the same warnings whenever it is opened. Servings are always
+     optional (changed 2026-12-16: most recipes don't say, and a rough idea has
+     no amounts at all), so a missing serving count never warns.
+   - Source: an optional free-text `credit` field in the recipe (schema), a
+     "Source" box in the edit form, shown as "Source: ..." under the title on
+     the recipe page and the saved HTML. For crediting a cookbook and its
+     author, or a website; not the same as `source`, the file a recipe was read
+     from. The recipe's `author` field is still unused.
    - Edited recipes are marked `edited_at`, and importing the original files
      again skips them, so an edit is never undone by a re-import.
    - Nutrition: not recalculated (the app doesn't load the USDA data). A
@@ -153,7 +162,29 @@ today is local work only. In order:
      the page says "not available" until it is calculated again (phase 2);
      nutrition the recipe stated is kept.
    - Not done: changing a recipe's section (meal type), and adding a recipe
-     from scratch or from a photo (next).
+     from scratch.
+8. **Photo upload and OCR.** **Done** (796 tests pass, 1 skipped, coverage
+   91.2%, ruff and ty clean; also run end to end with the real Tesseract on a
+   rendered recipe image; not yet tried with a phone photo):
+   - "+ Add a recipe from a photo" on the list opens `/upload` (JPEG or PNG,
+     up to 15 MB, and a section to file it under). The photo is read with
+     Tesseract after turning it upright (phones store a rotation flag), to grey
+     and a size OCR likes (`recipe_photo.py`), the text is parsed by the same
+     code as recipe files, and the result is saved as a private draft owned by
+     the uploader (title "Recipe from a photo" if the text starts with an
+     amount), then opened in the edit form with the photo beside it
+     (`?new=photo`). Whatever the reader can't sort stays empty for the form.
+   - Plain messages, nothing saved, form shown again: not a photo / wrong
+     type / too large / no file / no writing found / Tesseract not set up.
+   - The photo is kept in `uploads/` beside the database (`data/uploads/`),
+     named after the recipe id, and only its owner can see it
+     (`/recipes/{id}/photo`), even after the recipe is shared (a photo of a
+     cookbook page is not for the family to browse).
+   - New runtime dependency, pinned: `python-multipart==0.0.34` (reads the
+     uploaded file from the form). Existing installs need
+     `pip install -e ".[dev]"`.
+   - Not done: a recipe on two pages (phase 2), photos of dishes, deleting a
+     photo, S3 storage (the plan drops it first if time is short).
 
 ---
 

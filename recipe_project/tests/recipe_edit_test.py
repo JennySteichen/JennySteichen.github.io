@@ -147,11 +147,25 @@ def test_a_complete_recipe_has_no_warnings():
     assert warnings_for(cleaned) == {}
 
 
-def test_missing_steps_and_servings_are_warned_about():
-    cleaned, errors = parse_form(typed(instructions="", servings=""))
+def test_missing_steps_are_warned_about():
+    cleaned, errors = parse_form(typed(instructions=""))
 
     assert errors == {}
-    assert set(warnings_for(cleaned)) == {"instructions", "servings"}
+    assert set(warnings_for(cleaned)) == {"instructions"}
+
+
+def test_a_rough_idea_with_no_amounts_or_servings_is_a_complete_recipe():
+    idea = typed(
+        servings="", ingredients="mushrooms\nliquid aminos or tamari", instructions="Soak."
+    )
+
+    cleaned, errors = parse_form(idea)
+
+    assert errors == {}
+    assert warnings_for(cleaned) == {}
+    assert cleaned["servings"] is None
+    assert [i["quantity"] for i in cleaned["ingredients"]] == [None, None]
+    assert apply_edit(stored_recipe(), cleaned)["servings"] is None
 
 
 @pytest.mark.parametrize(
@@ -260,3 +274,38 @@ def test_an_edit_that_breaks_the_schema_is_refused():
 
     with pytest.raises(ValueError, match="invalid"):
         apply_edit(stored_recipe(), cleaned)
+
+
+# -------------------------
+# The source (credit)
+# -------------------------
+
+
+def test_the_source_is_cleaned_and_optional():
+    cleaned, _ = parse_form(typed(credit="  Simply   Mushrooms by\nJane Doe "))
+
+    assert cleaned["credit"] == "Simply Mushrooms by Jane Doe"
+    assert parse_form(typed(credit="   "))[0]["credit"] is None
+    assert recipe_to_form(stored_recipe())["credit"] == ""
+
+
+def test_a_source_that_is_a_whole_paragraph_is_refused():
+    _, errors = parse_form(typed(credit="x" * 301))
+
+    assert list(errors) == ["credit"]
+    assert parse_form(typed(credit="x" * 300))[1] == {}
+
+
+def test_a_source_can_be_added_changed_and_removed():
+    recipe = stored_recipe()
+
+    added = apply_edit(recipe, parse_form(typed(credit="Simply Mushrooms by Jane Doe"))[0])
+    changed = apply_edit(added, parse_form(typed(credit="The Mushroom Book by Sam Roe"))[0])
+    removed = apply_edit(changed, parse_form(typed(credit=""))[0])
+
+    assert "credit" not in apply_edit(recipe, parse_form(typed())[0])
+    assert added["credit"] == "Simply Mushrooms by Jane Doe"
+    assert recipe_to_form(changed)["credit"] == "The Mushroom Book by Sam Roe"
+    assert removed["credit"] is None
+    assert validate_recipe(removed) == []
+    assert removed["content_hash"] == recipe["content_hash"]  # the source is not the content

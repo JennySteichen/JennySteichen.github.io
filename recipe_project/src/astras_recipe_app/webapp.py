@@ -37,12 +37,14 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import HTMLResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from astras_recipe_app import auth, recipe_edit, webapp_db
+from astras_recipe_app import auth, recipe_edit, recipe_photo, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import (
@@ -198,9 +200,12 @@ def recipe_list(
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(
-    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, saved: str | None = None
 ) -> HTMLResponse:
     """One recipe's page.
+
+    `?saved=1` (where a save sends the owner) adds a "Saved." note, with anything worth
+    checking in the recipe and a link to edit it again.
 
     Raises:
         HTTPException: 404 when there is no recipe with this id, or this user may not see it
@@ -211,6 +216,11 @@ def recipe_detail(
         raise HTTPException(status_code=404, detail="Recipe not found")
 
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
+
+    to_check: dict[str, str] = {}
+    if saved and recipe["is_owner"]:
+        cleaned, _ = recipe_edit.parse_form(recipe_edit.recipe_to_form(recipe))
+        to_check = recipe_edit.warnings_for(cleaned)
 
     marks = webapp_db.public_marks(conn, recipe_id)
     return templates.TemplateResponse(
@@ -224,6 +234,8 @@ def recipe_detail(
             "experience_labels": EXPERIENCE_LABELS,
             "contributor_mark": next((m for m in marks if m["is_owner"] and m["experience"]), None),
             "family_marks": [m for m in marks if not m["is_owner"]],
+            "just_saved": bool(saved) and recipe["is_owner"],
+            "to_check": to_check,
         },
     )
 
@@ -252,10 +264,15 @@ def edit_page(
     values: dict[str, str],
     errors: dict[str, str] | None = None,
     warnings: dict[str, str] | None = None,
-    notice: str | None = None,
     status_code: int = 200,
+    from_photo: bool = False,
+    has_photo: bool = False,
 ) -> HTMLResponse:
-    """The edit form with the given text in its fields and any messages."""
+    """The edit form with the given text in its fields and any messages.
+
+    `has_photo` shows the photo the recipe was read from beside the form; `from_photo` adds
+    the note saying the text came from a photo.
+    """
     return templates.TemplateResponse(
         request,
         "edit_template.html",
@@ -266,19 +283,33 @@ def edit_page(
             "values": values,
             "errors": errors or {},
             "warnings": warnings or {},
-            "notice": notice,
+            "from_photo": from_photo,
+            "has_photo": has_photo,
         },
         status_code=status_code,
     )
 
 
 @router.get("/recipes/{recipe_id}/edit", response_class=HTMLResponse)
-def edit_form(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> HTMLResponse:
-    """The edit form for a recipe, filled in; only its owner may open it."""
+def edit_form(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, new: str | None = None
+) -> HTMLResponse:
+    """The edit form for a recipe, filled in; only its owner may open it.
+
+    `?new=photo` is how a freshly read photo arrives: the form says the text came from it.
+    """
     recipe = owned_recipe(conn, recipe_id, user)
     values = recipe_edit.recipe_to_form(recipe)
     cleaned, _ = recipe_edit.parse_form(values)
-    return edit_page(request, recipe, user, values, warnings=recipe_edit.warnings_for(cleaned))
+    return edit_page(
+        request,
+        recipe,
+        user,
+        values,
+        warnings=recipe_edit.warnings_for(cleaned),
+        from_photo=new == "photo",
+        has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+    )
 
 
 @router.post("/recipes/{recipe_id}/edit")
@@ -286,8 +317,8 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     """Check and save an edited recipe; only its owner may.
 
     A missing title or ingredient shows the form again with what to fix (status 422), and
-    nothing is saved. Anything else is saved; if something looks off (no steps, no servings, a
-    title like a page header) the form stays open with a note, otherwise the recipe page opens.
+    nothing is saved. Anything else is saved and the recipe page opens with a "Saved." note,
+    which also lists anything that looks off (no steps, a title like a page header).
     """
     recipe = owned_recipe(conn, recipe_id, user)
     fields = parse_qs(
@@ -296,21 +327,95 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
     cleaned, errors = recipe_edit.parse_form(typed)
     if errors:
-        return edit_page(request, recipe, user, typed, errors=errors, status_code=422)
+        return edit_page(
+            request,
+            recipe,
+            user,
+            typed,
+            errors=errors,
+            status_code=422,
+            has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+        )
 
     edited = recipe_edit.apply_edit(recipe, cleaned)
     webapp_db.update_recipe(conn, recipe_id, user["id"], edited)
-    warnings = recipe_edit.warnings_for(cleaned)
-    if warnings:
-        return edit_page(
-            request,
-            edited,
-            user,
-            recipe_edit.recipe_to_form(edited),
-            warnings=warnings,
-            notice="Saved. A few things to check:",
+    return redirect(f"/recipes/{recipe_id}?saved=1")
+
+
+DEFAULT_UPLOAD_SECTION = "Uploaded"
+
+
+def upload_page(
+    request: Request,
+    conn: webapp_db.Connection,
+    user: webapp_db.Row,
+    problem: str | None = None,
+    section: str = DEFAULT_UPLOAD_SECTION,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The page for adding a recipe from a photo, with what went wrong if something did."""
+    sections = [DEFAULT_UPLOAD_SECTION]
+    sections += [s for s in webapp_db.list_sections(conn, user["id"]) if s not in sections]
+    return templates.TemplateResponse(
+        request,
+        "upload_template.html",
+        {"user": user, "sections": sections, "section": section, "problem": problem},
+        status_code=status_code,
+    )
+
+
+@router.get("/upload", response_class=HTMLResponse)
+def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The page for adding a recipe from a photo."""
+    return upload_page(request, conn, user)
+
+
+@router.post("/upload")
+async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
+    """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
+
+    A photo that can't be used (not an image, too large, no writing, reading photos not set
+    up) shows the upload page again with a plain message (status 400), and nothing is saved.
+    """
+    form = await request.form()
+    photo = form.get("photo")
+    choices = [DEFAULT_UPLOAD_SECTION, *webapp_db.list_sections(conn, user["id"])]
+    chosen = form.get("section")
+    section = chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_UPLOAD_SECTION
+    if not isinstance(photo, UploadFile):
+        return upload_page(request, conn, user, "Choose a photo first.", section, 400)
+    data = await photo.read(recipe_photo.MAX_PHOTO_BYTES + 1)
+    try:
+        extension = recipe_photo.photo_extension(data)
+        text = await run_in_threadpool(
+            recipe_photo.ocr_photo, data, request.app.state.tesseract_cmd
         )
-    return redirect(f"/recipes/{recipe_id}")
+        recipe = recipe_photo.draft_from_text(text, section, user["name"])
+    except recipe_photo.PhotoError as error:
+        return upload_page(request, conn, user, str(error), section, 400)
+
+    upload_dir: Path = request.app.state.upload_dir
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    photo_file = f"{recipe['id']}{extension}"
+    (upload_dir / photo_file).write_bytes(data)
+    webapp_db.create_recipe(conn, recipe, user["id"], photo_file)
+    return redirect(f"/recipes/{recipe['id']}/edit?new=photo")
+
+
+@router.get("/recipes/{recipe_id}/photo")
+def recipe_photo_file(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """The photo a recipe was read from; only its owner may see it.
+
+    Raises:
+        HTTPException: 404 when the recipe has no photo or it isn't this user's.
+    """
+    name = webapp_db.get_photo_file(conn, recipe_id, user["id"])
+    path = request.app.state.upload_dir / Path(name).name if name else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return FileResponse(path, media_type=recipe_photo.MEDIA_TYPES.get(path.suffix, "image/jpeg"))
 
 
 @router.post("/recipes/{recipe_id}/visibility")
@@ -432,6 +537,9 @@ def create_app(
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
         application.state.auth_mode = (app_config.get("auth") or {}).get("mode")
+        # Uploaded photos live beside the database, in the same folder the program writes to.
+        application.state.upload_dir = Path(app_db_path).parent / "uploads"
+        application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
         application.state.secret = auth.new_secret()
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)

@@ -72,6 +72,21 @@
         color: #555;
     }
 
+    .saved {
+      background: #e6f2ea;
+      border-radius: 0.5rem;
+      margin-bottom: 1rem;
+      padding: 0.6rem 1rem;
+    }
+
+    .saved.check {
+      background: #fdf3e3;
+    }
+
+    .saved ul {
+      margin: 0.25rem 0;
+    }
+
     .top-links {
       align-items: center;
       display: flex;
@@ -210,12 +225,24 @@
 </div>
 {% endif %}
 
+{% if just_saved %}
+<div class="saved no-print{% if to_check %} check{% endif %}">
+  <strong>Saved.</strong>
+  {% if to_check %}
+    A few things to check:
+    <ul>{% for message in to_check.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+    <a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a>
+  {% endif %}
+</div>
+{% endif %}
+
 <h1>{{ recipe.title }}</h1>
 
 <div class="meta">
   {{ recipe.meal_type }}
   {% if recipe.servings %} · Servings: {{ recipe.servings }}{% endif %}
   {% if recipe.tags %} · {{ recipe.tags | join(", ") }}{% endif %}
+  {% if recipe.credit %}<br>Source: {{ recipe.credit }}{% endif %}
 </div>
 
 {% if user %}

@@ -8,8 +8,8 @@ back into the recipe's structure, with the same ingredient parsing as ingest.
 
 Two kinds of problem, so a person is never stuck:
 - errors stop the save: no title, no ingredient, a servings or time that isn't a number;
-- warnings are said plainly but the recipe still saves: no steps, no servings, a title
-  that looks like a page header.
+- warnings are said plainly but the recipe still saves: no steps, a title that looks like a
+  heading or page header. Servings may always be left blank.
 
 Nutrition is not recalculated here (the app doesn't load the USDA data). A calculated
 nutrition record stops being true when the ingredients or servings change, so it is
@@ -31,6 +31,7 @@ from astras_recipe_app.schema_validator import validate_recipe
 
 FIELDS = (
     "title",
+    "credit",
     "servings",
     "prep_minutes",
     "cook_minutes",
@@ -39,6 +40,7 @@ FIELDS = (
     "instructions",
     "notes",
 )
+MAX_CREDIT_CHARACTERS = 300
 MAX_TITLE_WORDS_FOR_PAGE_HEADER = 3
 LONG_TITLE_CHARACTERS = 80
 
@@ -62,6 +64,7 @@ def recipe_to_form(recipe: dict[str, Any]) -> dict[str, str]:
     time = recipe.get("time") or {}
     return {
         "title": recipe["title"],
+        "credit": recipe.get("credit") or "",
         "servings": _number_text(recipe.get("servings")),
         "prep_minutes": _number_text(time.get("prep_minutes")),
         "cook_minutes": _number_text(time.get("cook_minutes")),
@@ -106,6 +109,13 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
     if not title:
         errors["title"] = "Every recipe needs a title."
 
+    credit = " ".join(fields.get("credit", "").split())
+    if len(credit) > MAX_CREDIT_CHARACTERS:
+        errors["credit"] = (
+            f"The source is too long (over {MAX_CREDIT_CHARACTERS} letters). "
+            "Give the book or website and its author, not a paragraph."
+        )
+
     servings = _parse_number(fields.get("servings", ""), "Servings", errors, "servings")
     if servings == 0:
         errors["servings"] = "Servings should be at least 1. Leave it blank if you don't know."
@@ -129,6 +139,7 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
 
     cleaned = {
         "title": title,
+        "credit": credit or None,
         "servings": servings,
         "time": {"prep_minutes": prep, "cook_minutes": cook},
         "tags": tags,
@@ -158,15 +169,17 @@ def title_problem(title: str) -> str | None:
 
 
 def warnings_for(values: dict[str, Any]) -> dict[str, str]:
-    """Things worth a second look in cleaned values, by field name. They never stop a save."""
+    """Things worth a second look in cleaned values, by field name. They never stop a save.
+
+    Missing servings is not one of them: most recipes in a family collection don't say, and a
+    rough idea of a recipe has no amounts at all.
+    """
     found: dict[str, str] = {}
     problem = title_problem(values["title"])
     if problem:
         found["title"] = problem
     if not values["instructions"]:
         found["instructions"] = "There are no steps yet. Add the directions, one step per line."
-    if values["servings"] is None:
-        found["servings"] = "Servings are missing, so the recipe can't be scaled for a menu."
     return found
 
 
@@ -196,8 +209,9 @@ def apply_edit(old: dict[str, Any], cleaned: dict[str, Any]) -> dict[str, Any]:
     recipe["tags"] = cleaned["tags"]
     recipe["ingredients"] = cleaned["ingredients"]
     recipe["instructions"] = cleaned["instructions"]
-    if cleaned["notes"] is not None or "notes" in recipe:
-        recipe["notes"] = cleaned["notes"]
+    for optional in ("credit", "notes"):  # only recipes that have one carry the field
+        if cleaned[optional] is not None or optional in recipe:
+            recipe[optional] = cleaned[optional]
     recipe["nutrition"] = _nutrition_after_edit(old, recipe)
     recipe["content_hash"] = compute_content_hash(recipe)
     problems = validate_recipe(recipe)
