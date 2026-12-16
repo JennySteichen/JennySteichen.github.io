@@ -110,16 +110,36 @@ blocks anyone. A one-page "How to add and share a recipe" help page in the app.
 you can see this") with one button to change it ("Share with the family" /
 "Make private"). User 1 should never need the edit form to share.
 
-**Confidence score.** Each recipe has a `confidence` value its owner sets in the
-edit form, and it shows on the recipe page:
+**Experience and stars.** Each person keeps their own marks on recipes, in the
+database (the recipe's JSON doesn't carry them). A person has at most one mark
+per recipe, with two parts:
 
-- `A`: made many times.
-- `B`: made at least once.
-- `C`: someone else made it and the owner liked it.
-- `D`: to try.
+- `experience`, how well they know the recipe, set from a dropdown with the
+  stored values `made_often`, `made_once`, `recommended` and `to_try`. They show
+  as "Made many times", "Made once", "Someone else made it and recommended it"
+  and "Want to try". Which of the first two to pick is the person's call; the
+  help text says that a recipe made more than once without changes may be "made
+  many times", and one that was changed each time may be either.
+- `stars`, from 1 to 5.
 
-This adds one optional field to `recipe_schema.json`, so it goes in now, before
-there is data to migrate. Existing recipes have no score until their owner sets one.
+Who sees them:
+
+- The contributor's `experience` on their own recipe is always public, shown on
+  the recipe page, and they can change it as it changes ("to try", later "made
+  once").
+- Everyone else's `experience` and `stars` are **private by default**, so
+  nobody feels judged. Each of the two has its own "Show to the family" switch,
+  and when it is on, the person's name and the mark show on the recipe page.
+  That is how User 1 learns that someone made or loved her recipe.
+- The contributor doesn't star their own recipe.
+
+Where they show: a "Your rating" box at the top of the recipe page (the
+dropdown and the stars, saved with one tap), and filters in search for **my
+5 stars**, **made often** and **want to try**, which combine with the diet,
+quick and fridge filters. The recipe edit form shows the same `experience`
+dropdown for the contributor. Existing recipes have no experience until their
+contributor sets one. The name `experience` (not `confidence`) avoids a clash
+with the nutrition record's `confidence` ("high" or "low").
 
 **Contributor name.** In the command-line tools, the contributor name is saved
 to `config.yaml` the first time it is asked for, so it is never asked again. In
@@ -230,6 +250,12 @@ in the Plan_Log follow-up lists):
   the admins for review, whether or not the person fills them in.
 - **Conversational prompts for unclear recipes**, going beyond the edit form's
   checks: asking about an unclear title, a missing ingredient list, and so on.
+- **Notes and comments on recipes.** A personal note on a recipe ("I used less
+  salt"), and notes the family can read. Phase 1 has no notes.
+- **Telling a contributor about feedback.** An email or a "feedback on your
+  recipes" page when someone shares their stars or experience (phase 1 only
+  shows them on the recipe page).
+- **Family rating.** An average of the public stars on a recipe.
 - **Pantry editing.** An easier way to add and remove the usual pantry items
   (phase 1 has the list in the profile).
 
