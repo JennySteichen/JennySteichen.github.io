@@ -119,6 +119,10 @@
       "type": "array",
       "items": { "type": "string" }
     },
+    "notes": {
+      "type": ["string", "null"],
+      "description": "The cook's own notes about the recipe, added in the edit form (what to change, what went well). Absent on recipes that have none."
+    },
     "tags": {
       "type": "array",
       "items": { "type": "string" }

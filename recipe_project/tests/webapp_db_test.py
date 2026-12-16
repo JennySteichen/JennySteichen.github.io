@@ -459,3 +459,63 @@ def test_resetting_the_recipes_removes_their_marks(tmp_path):
 
     assert conn.execute("SELECT COUNT(*) AS n FROM marks").fetchone()["n"] == 0
     conn.close()
+
+
+# -------------------------
+# Editing
+# -------------------------
+
+
+def stored_recipe(conn, recipe_id):
+    found = webapp_db.get_recipe(conn, recipe_id)
+    assert found is not None
+    return found
+
+
+def test_the_owner_can_replace_a_recipe_and_nobody_else_can(tmp_path):
+    conn, one, two = setup_two_users(tmp_path)
+    webapp_db.set_visibility(conn, "soup-1", one, "family")
+    edited = {**stored_recipe(conn, "soup-1"), "title": "Better Soup", "content_hash": "new"}
+
+    assert not webapp_db.update_recipe(conn, "soup-1", two, edited)
+    assert not webapp_db.update_recipe(conn, "no-such-recipe", one, edited)
+    assert stored_recipe(conn, "soup-1")["title"] == "Soup"
+
+    assert webapp_db.update_recipe(conn, "soup-1", one, edited)
+    stored = webapp_db.get_recipe(conn, "soup-1")
+    assert stored is not None
+    assert stored["title"] == "Better Soup"
+    listed = [r["title"] for r in webapp_db.list_recipes_for(conn, one)]
+    assert listed == ["Better Soup"]
+    row = conn.execute("SELECT content_hash, edited_at FROM recipes WHERE id = 'soup-1'").fetchone()
+    assert row["content_hash"] == "new"
+    assert row["edited_at"] is not None
+    conn.close()
+
+
+def test_importing_the_original_file_again_does_not_undo_an_edit(tmp_path):
+    conn, one, _ = setup_two_users(tmp_path)
+    edited = {**stored_recipe(conn, "soup-1"), "title": "Better Soup", "content_hash": "new"}
+    webapp_db.update_recipe(conn, "soup-1", one, edited)
+
+    result = webapp_db.import_json_recipes(conn, tmp_path / "json")
+
+    assert result == (0, 1, 1)  # the unedited stew refreshes; the edited soup is skipped
+    stored = webapp_db.get_recipe(conn, "soup-1")
+    assert stored is not None
+    assert stored["title"] == "Better Soup"
+    conn.close()
+
+
+def test_a_database_made_before_editing_gains_the_column(tmp_path):
+    db_path = tmp_path / "old.db"
+    conn = webapp_db.init_db(db_path)
+    conn.execute("ALTER TABLE recipes DROP COLUMN edited_at")
+    conn.commit()
+    conn.close()
+
+    conn = webapp_db.init_db(db_path)
+
+    columns = {row["name"] for row in conn.execute("PRAGMA table_info(recipes)")}
+    assert "edited_at" in columns
+    conn.close()

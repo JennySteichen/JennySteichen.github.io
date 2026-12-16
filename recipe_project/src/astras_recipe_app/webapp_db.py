@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS recipes (
     json_blob TEXT NOT NULL,
     imported_at TEXT NOT NULL,
     owner_id INTEGER REFERENCES users(id),
-    visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))
+    visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family')),
+    edited_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
 CREATE TABLE IF NOT EXISTS marks (
@@ -81,6 +82,7 @@ CREATE TABLE IF NOT EXISTS marks (
 _ADDED_RECIPE_COLUMNS = {
     "owner_id": "INTEGER REFERENCES users(id)",
     "visibility": "TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))",
+    "edited_at": "TEXT",
 }
 
 
@@ -161,6 +163,8 @@ def import_json_recipes(
       content_hash happens to collide. A refreshed recipe's hash is
       replaced, not added to: its old content no longer counts as present.
 
+    A recipe that has been edited in the app is left as it is and counted as skipped.
+
     A new recipe is owned by the user named as its contributor and starts
     `private`. An existing recipe keeps its owner and its sharing setting; it
     gets an owner only if it had none.
@@ -183,6 +187,11 @@ def import_json_recipes(
     }
     hash_counts = Counter(h for h in hash_of_id.values() if h is not None)
     owner_ids: dict[str, int] = {}  # contributor name -> user id, looked up once per name
+    # Recipes someone has edited in the app: the database copy is the real one, so an import
+    # of the original file must not overwrite it.
+    edited_ids = {
+        row["id"] for row in conn.execute("SELECT id FROM recipes WHERE edited_at IS NOT NULL")
+    }
 
     for json_path in sorted(json_recipe_dir.rglob("*.json")):
         try:
@@ -197,6 +206,10 @@ def import_json_recipes(
             continue
 
         if meal_type in hidden_sections:
+            skipped += 1
+            continue
+
+        if recipe_id in edited_ids:
             skipped += 1
             continue
 
@@ -508,3 +521,31 @@ def public_marks(conn: Connection, recipe_id: str) -> list[dict]:
         for row in rows
         if row["experience"] is not None or row["stars"] is not None
     ]
+
+
+def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) -> bool:
+    """Replace a recipe's content with an edited version. Only its owner may.
+
+    The stored title and content hash follow the new content, and the recipe is marked as
+    edited so that importing the original file again leaves it alone.
+
+    Returns:
+        True when saved; False when there is no such recipe or the user doesn't own it.
+    """
+    cursor = conn.execute(
+        """
+        UPDATE recipes
+        SET title = ?, content_hash = ?, json_blob = ?, edited_at = ?
+        WHERE id = ? AND owner_id = ?
+        """,
+        (
+            recipe["title"],
+            recipe["content_hash"],
+            json.dumps(recipe, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            recipe_id,
+            user_id,
+        ),
+    )
+    conn.commit()
+    return cursor.rowcount == 1
