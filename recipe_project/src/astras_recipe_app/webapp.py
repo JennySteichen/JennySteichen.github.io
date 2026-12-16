@@ -45,14 +45,42 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from astras_recipe_app import auth, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.logging_utils import configure_logging_from_config
-from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
+from astras_recipe_app.render_recipe_html import (
+    build_instruction_blocks,
+    format_quantity,
+    star_text,
+)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity
+templates.env.filters["stars"] = star_text
 
 router = APIRouter()
+
+# How each stored experience reads on the page. The contributor can choose all four; everyone
+# else is offered the ones that fit someone trying another person's recipe.
+EXPERIENCE_LABELS = {
+    "made_often": "Made many times",
+    "made_once": "Made once",
+    "recommended": "Someone else made it and recommended it",
+    "to_try": "Want to try",
+}
+LIST_FILTERS = {
+    "stars5": "My 5 stars",
+    "made_often": "Made many times",
+    "want_to_try": "Want to try",
+}
+
+
+def experience_choices(is_contributor: bool) -> list[tuple[str, str]]:
+    """The (stored value, label) pairs offered in the experience menu."""
+    return [
+        (value, EXPERIENCE_LABELS[value])
+        for value in webapp_db.EXPERIENCES
+        if is_contributor or value not in webapp_db.CONTRIBUTOR_ONLY_EXPERIENCES
+    ]
 
 
 def get_db(request: Request):
@@ -140,16 +168,31 @@ def logout() -> Response:
 
 
 @router.get("/recipes", response_class=HTMLResponse)
-def recipe_list(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
-    """The recipe list page: the recipes this user may see, grouped by meal type."""
+def recipe_list(
+    request: Request, conn: DbConn, user: CurrentUser, show: str | None = None
+) -> HTMLResponse:
+    """The recipe list page: the recipes this user may see, grouped by meal type.
+
+    `?show=` narrows it to the user's own marks: `stars5`, `made_often` or `want_to_try`.
+
+    Raises:
+        HTTPException: 400 for a `show` value that isn't one of those.
+    """
+    if show is not None and show not in LIST_FILTERS:
+        raise HTTPException(status_code=400, detail="Unknown filter")
     grouped = defaultdict(list)
-    for row in webapp_db.list_recipes_for(conn, user["id"]):
+    for row in webapp_db.list_recipes_for(conn, user["id"], show):
         grouped[row["meal_type"]].append(row)
 
     return templates.TemplateResponse(
         request,
         "recipe_list_template.html",
-        {"grouped": dict(sorted(grouped.items())), "user": user},
+        {
+            "grouped": dict(sorted(grouped.items())),
+            "user": user,
+            "filters": LIST_FILTERS,
+            "show": show,
+        },
     )
 
 
@@ -169,10 +212,19 @@ def recipe_detail(
 
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
 
+    marks = webapp_db.public_marks(conn, recipe_id)
     return templates.TemplateResponse(
         request,
         "recipe_html_template.html",
-        {"recipe": recipe, "user": user},
+        {
+            "recipe": recipe,
+            "user": user,
+            "my_mark": webapp_db.get_mark(conn, user["id"], recipe_id),
+            "experience_choices": experience_choices(recipe["is_owner"]),
+            "experience_labels": EXPERIENCE_LABELS,
+            "contributor_mark": next((m for m in marks if m["is_owner"] and m["experience"]), None),
+            "family_marks": [m for m in marks if not m["is_owner"]],
+        },
     )
 
 
@@ -198,6 +250,42 @@ async def change_visibility(
     if visibility not in webapp_db.VISIBILITIES:
         raise HTTPException(status_code=400, detail="Unknown sharing setting")
     webapp_db.set_visibility(conn, recipe_id, user["id"], visibility)
+    return redirect(f"/recipes/{recipe_id}")
+
+
+@router.post("/recipes/{recipe_id}/mark")
+async def change_mark(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Save the user's experience and stars for a recipe, and whether each is shown.
+
+    The form sends `experience` (a stored value or empty), `stars` (1 to 5 or empty) and the
+    checkboxes `experience_public` and `stars_public`. Both empty removes the mark.
+
+    Raises:
+        HTTPException: 404 when the user may not see the recipe; 400 for a value the form
+            wouldn't send, or one this user can't choose (stars from the contributor).
+    """
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+
+    def first(name: str) -> str:
+        return (fields.get(name) or [""])[0]
+
+    raw_stars = first("stars")
+    try:
+        saved = webapp_db.set_mark(
+            conn,
+            user["id"],
+            recipe_id,
+            first("experience") or None,
+            int(raw_stars) if raw_stars else None,
+            experience_public=bool(first("experience_public")),
+            stars_public=bool(first("stars_public")),
+        )
+    except ValueError as error:  # also int("abc")
+        raise HTTPException(status_code=400, detail="That rating can't be saved") from error
+    if not saved:
+        raise HTTPException(status_code=404, detail="Recipe not found")
     return redirect(f"/recipes/{recipe_id}")
 
 

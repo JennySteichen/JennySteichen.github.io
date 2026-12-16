@@ -61,6 +61,30 @@
       padding: 0.1rem 0.5rem;
     }
 
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+
+    .filters a {
+      border: 1px solid #1a5f3f;
+      border-radius: 1rem;
+      padding: 0.2rem 0.8rem;
+    }
+
+    .filters a.active {
+      background: #1a5f3f;
+      color: #fff;
+    }
+
+    .stars {
+      color: #b07d00;
+      font-size: 0.85rem;
+      margin-left: 0.4rem;
+    }
+
     .empty {
       color: #666;
       font-style: italic;
@@ -78,7 +102,18 @@
   </div>
 {% endif %}
 
-{% if not grouped %}
+{% if user %}
+  <nav class="filters">
+    <a href="/recipes"{% if not show %} class="active"{% endif %}>All</a>
+    {% for key, label in filters.items() %}
+      <a href="/recipes?show={{ key }}"{% if show == key %} class="active"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+{% endif %}
+
+{% if not grouped and show %}
+  <p class="empty">Nothing here yet. Rate a recipe, or say how well you know it, on its page.</p>
+{% elif not grouped %}
   <p class="empty">No recipes to show. Run import_recipes_to_db.py to add some; private recipes show only for their owner.</p>
 {% endif %}
 
@@ -87,7 +122,7 @@
     <h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2>
     <ul>
       {% for r in recipes %}
-        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a>{% if r.visibility == "private" %}<span class="badge">Private</span>{% endif %}</li>
+        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a>{% if r.my_stars %}<span class="stars" title="Your rating">{{ r.my_stars|stars }}</span>{% endif %}{% if r.visibility == "private" %}<span class="badge">Private</span>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>

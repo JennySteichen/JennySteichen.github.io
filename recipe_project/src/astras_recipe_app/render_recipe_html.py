@@ -96,6 +96,7 @@ def render_recipe_html(
     # Set up Jinja environment
     env = Environment(loader=FileSystemLoader(template_dir), autoescape=select_autoescape(["html"]))
     env.filters["qty"] = format_quantity
+    env.filters["stars"] = star_text
 
     template = env.get_template("recipe_html_template.html")
 
@@ -142,6 +143,11 @@ def render_all_recipes(
             )
         except Exception:
             logger.exception("Failed to render HTML for %s", json_file)
+
+
+def star_text(stars: int) -> str:
+    """Filled and empty stars out of five: 3 gives three filled and two empty."""
+    return "\u2605" * stars + "\u2606" * (5 - stars)
 
 
 def format_quantity(q: float | None) -> str:

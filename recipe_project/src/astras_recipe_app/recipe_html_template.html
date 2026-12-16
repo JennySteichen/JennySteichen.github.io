@@ -107,6 +107,61 @@
       padding: 0.6rem 1.1rem;
     }
 
+    .marks {
+      background: #f7f7f2;
+      border-radius: 0.5rem;
+      margin-bottom: 1.5rem;
+      padding: 0.75rem 1rem;
+    }
+
+    .marks h2 {
+      border: 0;
+      font-size: 1.1rem;
+      margin: 0 0 0.5rem;
+    }
+
+    .mark-row {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.4rem 0.75rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .marks label {
+      margin: 0;
+    }
+
+    .marks select {
+      font: inherit;
+      max-width: 100%;
+      padding: 0.35rem;
+    }
+
+    .marks .check {
+      color: #444;
+      font-size: 0.9rem;
+    }
+
+    .marks button {
+      background: #1a5f3f;
+      border: 0;
+      border-radius: 0.4rem;
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      margin-top: 0.75rem;
+      padding: 0.6rem 1.1rem;
+    }
+
+    .family-marks li {
+      margin-bottom: 0.2rem;
+    }
+
+    .stars {
+      color: #b07d00;
+    }
+
     .sharing.shared button {
       background: #fff;
       border: 1px solid #1a5f3f;
@@ -144,8 +199,43 @@
       {% endif %}
     </div>
   {% elif recipe.owner %}
-    <p class="meta">Shared by {{ recipe.owner }}.</p>
+    <p class="meta">Shared by {{ recipe.owner }}{% if contributor_mark %} ({{ experience_labels[contributor_mark.experience] }}){% endif %}.</p>
   {% endif %}
+{% endif %}
+
+{% if user %}
+<section class="marks">
+  <h2>Your rating</h2>
+  <form method="post" action="/recipes/{{ recipe.id }}/mark">
+    <div class="mark-row">
+      <label for="experience" title="Made it more than once without changing anything? Choose Made many times. If you changed it each time, either fits; it's your call.">How well do you know this recipe?</label>
+      <select id="experience" name="experience">
+        <option value="">Not set</option>
+        {% for value, label in experience_choices %}
+          <option value="{{ value }}"{% if my_mark and my_mark.experience == value %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+      {% if recipe.is_owner %}
+        <label class="check"><input type="checkbox" checked disabled> Shown to the family</label>
+      {% else %}
+        <label class="check"><input type="checkbox" name="experience_public"{% if my_mark and my_mark.experience_public %} checked{% endif %}> Show this to the family</label>
+      {% endif %}
+    </div>
+    {% if not recipe.is_owner %}
+      <div class="mark-row">
+        <label for="stars">Stars</label>
+        <select id="stars" name="stars">
+          <option value="">Not rated</option>
+          {% for n in [5, 4, 3, 2, 1] %}
+            <option value="{{ n }}"{% if my_mark and my_mark.stars == n %} selected{% endif %}>{{ n|stars }} ({{ n }})</option>
+          {% endfor %}
+        </select>
+        <label class="check"><input type="checkbox" name="stars_public"{% if my_mark and my_mark.stars_public %} checked{% endif %}> Show my stars to the family</label>
+      </div>
+    {% endif %}
+    <button type="submit">Save</button>
+  </form>
+</section>
 {% endif %}
 
 <section>
@@ -214,6 +304,21 @@
 </section>
 {% endif %}
 
+{% if family_marks %}
+<section class="family-marks">
+  <h2>What the family says</h2>
+  <ul>
+    {% for m in family_marks %}
+      <li>
+        <strong>{{ m.name }}</strong>
+        {% if m.stars %}<span class="stars">{{ m.stars|stars }}</span>{% endif %}
+        {% if m.experience %}&middot; {{ experience_labels[m.experience] }}{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+</section>
+{% endif %}
+
 {% set n = recipe.nutrition %}
 <section class="nutrition">
   <h2>Nutrition</h2>
@@ -265,15 +370,6 @@
     <p>Nutrition information not available.</p>
   {% endif %}
 </section>
-
-{% if recipe.sources and recipe.sources | length > 1 %}
-<section class="meta">
-  <h2>Source files</h2>
-  <ul>
-    {% for s in recipe.sources %}<li>{{ s.file_path }}</li>{% endfor %}
-  </ul>
-</section>
-{% endif %}
 
 </body>
 </html>

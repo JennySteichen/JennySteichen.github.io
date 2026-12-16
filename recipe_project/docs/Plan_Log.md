@@ -101,6 +101,25 @@ today is local work only. In order:
    after step 3 because it needs the users table. The contributor's
    `experience` is public; others' `experience` and `stars` are private unless
    the person switches each on. Details in `Project_Plan.md` step 4.
+   **Done** (710 tests pass, coverage 90.6%, ruff and ty clean):
+   - `marks` table (user, recipe, experience, stars, a "show to the family"
+     switch for each); `set_mark`, `get_mark`, `public_marks`. The contributor's
+     experience is always public and they give no stars; only the contributor
+     can choose `recommended`; a recipe must be visible to be marked; deleting
+     recipes (`--reset`) deletes their marks.
+   - Recipe page: a "Your rating" box (experience menu with the made-many-times
+     guideline, stars, the two switches) saved with a Save button, and a "What
+     the family says" list of what people made public.
+   - List: filters All / My 5 stars / Made many times / Want to try
+     (`/recipes?show=`), and the user's own stars next to each title.
+   - The saved-HTML export gets no rating box (it has no signed-in user).
+   - After a first look in the browser: "Shared by <contributor> (Made many
+     times)"; the rating box is two one-line rows (menu and checkbox side by
+     side) plus Save, with the guideline as a tooltip on the question; "What
+     the family says" (others only) sits above Nutrition; the page no longer
+     shows source files (they stay in the recipe's JSON).
+   - Not done: a rating saves with a button, not on one tap as the plan says.
+     Not tried in a browser yet.
 6. **Print page, download button and copyright disclaimer.**
 7. If time is left: the edit form with required-field checks.
 

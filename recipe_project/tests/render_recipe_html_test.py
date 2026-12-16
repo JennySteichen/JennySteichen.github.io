@@ -7,7 +7,7 @@ Run from recipe_project/:  python -m pytest
 import json
 from pathlib import Path
 
-from astras_recipe_app.render_recipe_html import render_recipe_html
+from astras_recipe_app.render_recipe_html import render_recipe_html, star_text
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "src" / "astras_recipe_app"
 
@@ -45,7 +45,7 @@ def render(tmp_path, recipe):
     return out.read_text(encoding="utf-8")
 
 
-def test_page_shows_tags_adaptations_variations_and_sources(tmp_path):
+def test_page_shows_tags_adaptations_and_variations_but_not_source_files(tmp_path):
     html = render(tmp_path, RECIPE)
 
     assert "vegetarian, egg-free" in html
@@ -53,7 +53,8 @@ def test_page_shows_tags_adaptations_variations_and_sources(tmp_path):
     assert "For egg-free version: use flax eggs." in html
     assert "Additions in b.docx" in html
     assert "1/2 cup raisins" in html
-    assert "Recipes/b.docx" in html
+    assert "Source files" not in html
+    assert "Recipes/a.odt" not in html  # the paths stay in the recipe, not on the page
 
 
 def test_page_without_optional_sections(tmp_path):
@@ -209,3 +210,16 @@ def test_ingredient_heading_shows_bold_without_amount(tmp_path):
 
     assert '<li class="ingredient-heading"><strong>Spices</strong></li>' in html
     assert "oats" in html
+
+
+def test_the_saved_html_page_has_no_sign_in_parts(tmp_path):
+    html = render(tmp_path, RECIPE)
+
+    assert "Your rating" not in html
+    assert "All recipes" not in html
+    assert "Share with the family" not in html
+
+
+def test_stars_show_as_filled_and_empty():
+    assert star_text(3) == "\u2605\u2605\u2605\u2606\u2606"
+    assert star_text(5) == "\u2605" * 5
