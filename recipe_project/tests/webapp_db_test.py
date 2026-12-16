@@ -5,6 +5,8 @@ Run from recipe_project/:  python -m pytest
 """
 
 import json
+import sqlite3
+import threading
 
 from astras_recipe_app import webapp_db
 
@@ -78,4 +80,80 @@ def test_hidden_sections_are_not_imported(tmp_path):
 
     assert webapp_db.import_json_recipes(conn, tmp_path / "json", frozenset({"Menus"})) == (1, 0, 1)
     assert [row["title"] for row in webapp_db.list_recipes(conn)] == ["Oat Bake"]
+    conn.close()
+
+
+# -------------------------
+# Safe to build on
+# -------------------------
+
+
+def test_a_connection_for_any_thread_can_be_closed_on_another_thread(tmp_path):
+    conn = webapp_db.connect(tmp_path / "app.db", any_thread=True)
+    errors = []
+
+    def use_and_close():
+        try:
+            conn.execute("SELECT 1")
+            conn.close()
+        except sqlite3.ProgrammingError as e:
+            errors.append(e)
+
+    worker = threading.Thread(target=use_and_close)
+    worker.start()
+    worker.join()
+
+    assert errors == []
+
+
+def test_a_default_connection_stays_on_its_own_thread(tmp_path):
+    conn = webapp_db.connect(tmp_path / "app.db")
+    errors = []
+
+    def use():
+        try:
+            conn.execute("SELECT 1")
+        except sqlite3.ProgrammingError as e:
+            errors.append(e)
+
+    worker = threading.Thread(target=use)
+    worker.start()
+    worker.join()
+    conn.close()
+
+    assert len(errors) == 1
+
+
+def test_a_recipe_with_the_old_content_of_an_updated_recipe_is_not_skipped(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    write_recipe(tmp_path / "json", recipe("soup-1", "Soup", content_hash="old"))
+    webapp_db.import_json_recipes(conn, tmp_path / "json")
+
+    write_recipe(tmp_path / "json", recipe("soup-1", "Soup", content_hash="new"))
+    write_recipe(tmp_path / "json", recipe("stew-1", "Stew", content_hash="old"))
+
+    assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (1, 1, 0)
+    assert webapp_db.get_recipe(conn, "stew-1") is not None
+    conn.close()
+
+
+def test_the_new_content_of_an_updated_recipe_counts_as_present(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    write_recipe(tmp_path / "json", recipe("soup-1", "Soup", content_hash="old"))
+    webapp_db.import_json_recipes(conn, tmp_path / "json")
+
+    write_recipe(tmp_path / "json", recipe("soup-1", "Soup", content_hash="new"))
+    write_recipe(tmp_path / "json", recipe("soup-2", "Soup Copy", content_hash="new"))
+
+    assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (0, 1, 1)
+    assert webapp_db.get_recipe(conn, "soup-2") is None
+    conn.close()
+
+
+def test_a_refreshed_recipe_may_share_a_hash_with_another(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    write_recipe(tmp_path / "json", recipe("soup-1", "Soup", content_hash="same"))
+    webapp_db.import_json_recipes(conn, tmp_path / "json")
+
+    assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (0, 1, 0)
     conn.close()

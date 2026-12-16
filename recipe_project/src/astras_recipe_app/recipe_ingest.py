@@ -79,6 +79,21 @@ def generate_id(title: str) -> str:
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
 
+def stable_id(title: str, source_file: str, root: Path | None = None) -> str:
+    """
+    A recipe id that is the same on every run: the title as a slug plus a suffix
+    taken from where the recipe came from (its source file, relative to `root`
+    when given so the folder can move, and its title as read from that file).
+    Editing the recipe keeps its id; renaming or moving its file does not.
+    """
+    path = Path(source_file)
+    if root is not None and path.is_relative_to(root):
+        path = path.relative_to(root)
+    key = f"{path.as_posix().casefold()}|{title}"
+    suffix = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+    return f"{slugify(title, max_length=60)}-{suffix}"
+
+
 def compute_content_hash(recipe: Recipe) -> str:
     """
     Stable fingerprint of a recipe's *parsed* content, used to tell whether
@@ -998,6 +1013,32 @@ def _has_structure(block: list[str]) -> bool:
     return any(detect_section_headers(line) or _NUMBERED_STEP_RE.match(line) for line in block[1:])
 
 
+def record_written_recipe(
+    by_source: SourceIndex,
+    by_hash: HashIndex,
+    resolved_source_path: str,
+    recipe: Recipe,
+    out_path: Path,
+    meal_type: str,
+) -> None:
+    """
+    Update the two indexes after a recipe's JSON was written. A recipe that was
+    updated has new content, so its old hash is dropped: left in place, a
+    different recipe with the old content would match it, take its id and
+    overwrite it.
+    """
+    for old_hash in [h for h, rec in by_hash.items() if rec["id"] == recipe["id"]]:
+        del by_hash[old_hash]
+    record = {
+        "id": recipe["id"],
+        "path": out_path,
+        "content_hash": recipe["content_hash"],
+        "meal_type": meal_type,
+    }
+    by_source[(resolved_source_path, recipe["title"])] = record
+    by_hash[recipe["content_hash"]] = record
+
+
 def process_recipe_dir(
     recipe_dir: str | Path,
     json_recipe_dir: str | Path,
@@ -1076,14 +1117,9 @@ def process_recipe_dir(
             verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
             logger.info("%s %s", verb, out_path)
 
-            record = {
-                "id": recipe["id"],
-                "path": out_path,
-                "content_hash": recipe["content_hash"],
-                "meal_type": meal_type,
-            }
-            by_source[(resolved_source_path, recipe["title"])] = record
-            by_hash[recipe["content_hash"]] = record
+            record_written_recipe(
+                by_source, by_hash, resolved_source_path, recipe, out_path, meal_type
+            )
 
 
 # -------------------------

@@ -53,9 +53,10 @@ router = APIRouter()
 
 
 def get_db(request: Request):
-    """Per-request SQLite connection (sqlite3 connections aren't safe to
-    share across the threadpool FastAPI runs sync routes in)."""
-    conn = webapp_db.connect(request.app.state.db_path)
+    """Per-request SQLite connection. Each request gets its own, never shared
+    between requests; FastAPI may open it, use it in the route and close it on
+    different threads of its threadpool, which `any_thread` allows."""
+    conn = webapp_db.connect(request.app.state.db_path, any_thread=True)
     try:
         yield conn
     finally:

@@ -53,7 +53,7 @@ from astras_recipe_app.config_utils import (
 )
 from astras_recipe_app.formatting_utils import SectionRules
 from astras_recipe_app.logging_utils import configure_logging_from_config
-from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id, is_source_candidate
+from astras_recipe_app.recipe_ingest import compute_content_hash, is_source_candidate, stable_id
 from astras_recipe_app.schema_validator import validate_recipe
 
 logger = logging.getLogger(__name__)
@@ -773,12 +773,23 @@ def _source_ref(recipe: dict) -> dict:
     }
 
 
+def _unique_id(base: str, used: set[str]) -> str:
+    """`base`, or `base-2`, `base-3`... if taken (two recipes of one title in one file)."""
+    candidate, number = base, 1
+    while candidate in used:
+        number += 1
+        candidate = f"{base}-{number}"
+    used.add(candidate)
+    return candidate
+
+
 def consolidate(
     analysis: Analysis,
     nutrition_index: dict | None = None,
     hidden: frozenset[str] = frozenset(),
     *,
     contributor: str,
+    root: Path | None = None,
 ) -> list[dict]:
     """
     Build the consolidated local collection: one record per exact-duplicate
@@ -787,6 +798,10 @@ def consolidate(
     adaptations (whose tags are added to `tags`, so they are searchable).
 
     `contributor` is the name credited on every record; a recipe always has one.
+
+    Each record's id comes from the kept copy's source file (relative to
+    `root`, the recipe folder, when given) and title, so a rebuild gives the
+    same recipe the same id; ownership and sharing are recorded against it.
     """
     recipes, features = analysis.recipes, analysis.features
     members_of_rep: dict[int, list[int]] = defaultdict(list)
@@ -811,8 +826,13 @@ def consolidate(
             records.append((rep, sorted(members), None))
 
     out = []
+    used_ids: set[str] = set()
     for canonical, indexes, base in sorted(records):
         recipe = copy.deepcopy(recipes[canonical])
+        kept = recipes[canonical]
+        recipe["id"] = _unique_id(
+            stable_id(kept["title"], _source_ref(kept)["file_path"], root), used_ids
+        )
         recipe["contributor"] = contributor
         sources = []
         for i in indexes:
@@ -868,7 +888,6 @@ def consolidate(
     number_same_name_recipes(out, hidden)
     for recipe in out:
         recipe["content_hash"] = compute_content_hash(recipe)
-        recipe["id"] = generate_id(recipe["title"])
     return out
 
 
@@ -1282,7 +1301,11 @@ def run(
     )
     if consolidated_dir is not None and contributor:  # always set here: checked above
         consolidated = consolidate(
-            analysis, nutrition_index, sections.hidden, contributor=contributor
+            analysis,
+            nutrition_index,
+            sections.hidden,
+            contributor=contributor,
+            root=recipe_dir.resolve(),
         )
         write_consolidated(consolidated, consolidated_dir)
         report["summary"]["recipes_after_consolidation"] = len(consolidated)

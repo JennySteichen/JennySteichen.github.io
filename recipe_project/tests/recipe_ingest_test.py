@@ -26,6 +26,7 @@ from astras_recipe_app.recipe_ingest import (
     process_recipe_dir,
     read_docx,
     read_odt,
+    record_written_recipe,
     split_into_recipes,
 )
 from astras_recipe_app.schema_validator import validate_recipe
@@ -827,3 +828,32 @@ def test_note_inside_an_ingredient_list_does_not_end_it():
     )
     assert [i["raw_text"] for i in recipe["ingredients"]][-1] == "1 onion, chopped"
     assert recipe["instructions"] == ["Simmer for an hour."]
+
+
+# -------------------------
+# The indexes of written recipes
+# -------------------------
+
+
+def test_an_updated_recipe_gives_up_its_old_hash():
+    by_source, by_hash = {}, {}
+    old = {"id": "soup-1", "title": "Soup", "content_hash": "old"}
+    new = {"id": "soup-1", "title": "Soup", "content_hash": "new"}
+    path = Path("json/Soups/soup-1.json")
+
+    record_written_recipe(by_source, by_hash, "a.txt", old, path, "Soups")
+    record_written_recipe(by_source, by_hash, "a.txt", new, path, "Soups")
+
+    assert list(by_hash) == ["new"]
+    assert by_source[("a.txt", "Soup")]["content_hash"] == "new"
+
+
+def test_writing_one_recipe_leaves_the_others_indexed():
+    by_source, by_hash = {}, {}
+    soup = {"id": "soup-1", "title": "Soup", "content_hash": "soup"}
+    stew = {"id": "stew-1", "title": "Stew", "content_hash": "stew"}
+
+    record_written_recipe(by_source, by_hash, "a.txt", soup, Path("soup.json"), "Soups")
+    record_written_recipe(by_source, by_hash, "b.txt", stew, Path("stew.json"), "Soups")
+
+    assert sorted(by_hash) == ["soup", "stew"]

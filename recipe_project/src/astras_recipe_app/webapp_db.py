@@ -20,6 +20,7 @@ operations. The database persists across both web app and import runs.
 import json
 import logging
 import sqlite3
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -44,16 +45,21 @@ CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
 """
 
 
-def connect(db_path: str | Path) -> Connection:
+def connect(db_path: str | Path, *, any_thread: bool = False) -> Connection:
     """
     Open a SQLite connection configured per the hosting plan's multi-user
     settings (WAL journal, busy_timeout) even though local dev is
     single-user -- so the same settings carry forward unchanged when this
     code eventually runs on the production host.
+
+    A connection may only be used on the thread that opened it, unless
+    `any_thread` is set. Set it only for a connection that one caller uses at
+    a time and that is never shared, such as one connection per web request:
+    FastAPI may open it, use it and close it on three different threads.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(db_path, check_same_thread=not any_thread)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
@@ -93,11 +99,12 @@ def import_json_recipes(
       current ingest pipeline already carry a content_hash; older files
       don't, so it's computed on the fly here the same way
       recipe_ingest.py does for pre-existing recipes. A hash already
-      present in the database (this run or an earlier one) or seen
-      earlier in this run wins; later files sharing it are skipped. This
-      check is skipped for a recipe whose id is already in the database
-      -- that's a refresh of a known recipe, not a candidate duplicate,
-      and must still update even if its content_hash happens to collide.
+      present in the database (this run or an earlier one) wins; later
+      files sharing it are skipped. This check is skipped for a recipe
+      whose id is already in the database -- that's a refresh of a known
+      recipe, not a candidate duplicate, and must still update even if its
+      content_hash happens to collide. A refreshed recipe's hash is
+      replaced, not added to: its old content no longer counts as present.
 
     Returns (inserted_count, updated_count, skipped_count).
     """
@@ -108,11 +115,14 @@ def import_json_recipes(
         return inserted, updated, skipped
 
     now = datetime.now(UTC).isoformat()
-    existing_ids = {row["id"] for row in conn.execute("SELECT id FROM recipes")}
-    seen_hashes = {
-        row["content_hash"]
-        for row in conn.execute("SELECT content_hash FROM recipes WHERE content_hash IS NOT NULL")
+    # Each recipe's current hash, and how many recipes hold each hash. A recipe
+    # that is updated gives up its old hash and takes its new one, so a different
+    # recipe with the old content is no longer skipped as a duplicate of it.
+    hash_of_id = {
+        row["id"]: row["content_hash"]
+        for row in conn.execute("SELECT id, content_hash FROM recipes")
     }
+    hash_counts = Counter(h for h in hash_of_id.values() if h is not None)
 
     for json_path in sorted(json_recipe_dir.rglob("*.json")):
         try:
@@ -130,7 +140,7 @@ def import_json_recipes(
             skipped += 1
             continue
 
-        is_update = recipe_id in existing_ids
+        is_update = recipe_id in hash_of_id
 
         content_hash = recipe.get("content_hash")
         if not content_hash:
@@ -139,11 +149,9 @@ def import_json_recipes(
             except KeyError:
                 content_hash = None  # malformed enough that dedup can't run; still import it
 
-        if content_hash is not None and not is_update:
-            if content_hash in seen_hashes:
-                skipped += 1
-                continue
-            seen_hashes.add(content_hash)
+        if content_hash is not None and not is_update and hash_counts[content_hash] > 0:
+            skipped += 1
+            continue
 
         conn.execute(
             """
@@ -168,7 +176,12 @@ def import_json_recipes(
                 now,
             ),
         )
-        existing_ids.add(recipe_id)
+        old_hash = hash_of_id.get(recipe_id)
+        if old_hash is not None:
+            hash_counts[old_hash] -= 1
+        if content_hash is not None:
+            hash_counts[content_hash] += 1
+        hash_of_id[recipe_id] = content_hash
 
         if is_update:
             updated += 1
