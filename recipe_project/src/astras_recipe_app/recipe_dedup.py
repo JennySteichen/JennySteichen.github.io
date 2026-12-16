@@ -1334,7 +1334,9 @@ if __name__ == "__main__":
     recipe_ingest.config = config
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     # Only a consolidated collection holds recipes to credit; a report alone needs no name.
-    contributor = require_contributor(config) if args.consolidated_dir else None
+    contributor = (
+        require_contributor(config, config_path=args.config) if args.consolidated_dir else None
+    )
     extensions = set(
         config.get("processing", {}).get(
             "supported_extensions", recipe_ingest.DEFAULT_SUPPORTED_EXTENSIONS

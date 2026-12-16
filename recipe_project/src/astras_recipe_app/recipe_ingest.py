@@ -1162,7 +1162,9 @@ if __name__ == "__main__":
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
-    contributor = require_contributor(config)  # last, so a config error comes before the prompt
+    contributor = require_contributor(
+        config, config_path=args.config
+    )  # last, so a config error comes before the prompt
 
     # Nutrition calculation is optional: without the USDA data, ingest still runs and recipes
     # just get nutrition: null (a warning says why).
