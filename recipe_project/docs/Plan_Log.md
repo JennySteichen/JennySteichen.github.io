@@ -43,6 +43,40 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
 
 ---
 
+## Plan for 2026-12-16 — phase 1 work that doesn't need AWS
+
+Decisions today (2026-12-16), after talking with User 2: the feature list is in
+`Project_Plan.md` step 4 (phase 1) and step 7 (phases 2 and 3). Phase 1 gained
+the confidence score, the share button, print and download, the copyright
+disclaimer, saving the contributor name, minimal prompts for missing recipe
+parts, and the admin email for unknown ingredients. Two-page recipes, full
+nutrition, "did you mean" help and pantry editing are phase 2; nested recipes
+and web links are phase 3. The domain and AWS logins are still pending, so
+today is local work only. In order:
+
+1. **Database safety fixes** (the "fix first" list in step 4): thread-safe
+   connection, stable recipe ids across rebuilds, content-hash bookkeeping.
+   **Done** (632 tests pass, coverage 89.9%, ruff and ty clean):
+   - `webapp_db.connect(..., any_thread=True)` for the per-request connection
+     in `webapp.get_db`.
+   - Consolidated ids come from `stable_id`: the kept copy's source file
+     (relative to the recipe folder) and its title as read. Editing a recipe
+     keeps its id; renaming or moving its source file, or a different copy
+     becoming the kept one, gives it a new id.
+   - `record_written_recipe` (ingest) and `import_json_recipes` (database)
+     drop a recipe's old hash when it is updated and record the new one.
+2. **Contributor name saved** to `config.yaml` when first asked for.
+3. **`confidence` field** in `recipe_schema.json`, kept through ingest, dedup
+   and the database.
+4. **Owners and sharing:** an owner and a private/family setting on each
+   recipe, a users table, and a stand-in sign-in for local use that Cognito
+   replaces later.
+5. **Share button** on the recipe page.
+6. **Print page, download button and copyright disclaimer.**
+7. If time is left: the edit form with required-field checks.
+
+---
+
 ## Next Session Plan (2026-12-08) — clean up the real recipe data
 
 Goal: re-ingest the local source folder (`${RECIPE_DIR}`) into a **fresh,

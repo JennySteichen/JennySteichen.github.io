@@ -16,7 +16,10 @@ Each step is usually one pull request.
 | 4 | Family app online | The app hosted for the family by Christmas 2026: personal sign-in, private or family sharing, adding recipes from a phone photo, editing, diet filters and fridge search |
 | 5 | Menus in the app | Choosing a menu's recipes in the app and downloading its document; menus by day and meal |
 | 6 | Recipe data cleanup | User 3's collection made consistent: serving counts, one recipe per dish, no junk titles or ingredients |
-| 7 | Later | Features after the family is using the app (listed below) |
+| 7 | Later | Phase 2 (after Christmas) and phase 3 (maybe never): features after the family is using the app (listed below) |
+
+Step 4 is **phase 1**, everything due by December 24. Step 7 holds phase 2 and
+phase 3.
 
 ## 1. Recipe import and browsing
 
@@ -103,6 +106,47 @@ blocks anyone. A one-page "How to add and share a recipe" help page in the app.
   everything" shows only recipes with none missing. To-taste and optional
   items and water never count as missing.
 
+**Share button.** The recipe page shows the setting in words ("Private: only
+you can see this") with one button to change it ("Share with the family" /
+"Make private"). User 1 should never need the edit form to share.
+
+**Confidence score.** Each recipe has a `confidence` value its owner sets in the
+edit form, and it shows on the recipe page:
+
+- `A`: made many times.
+- `B`: made at least once.
+- `C`: someone else made it and the owner liked it.
+- `D`: to try.
+
+This adds one optional field to `recipe_schema.json`, so it goes in now, before
+there is data to migrate. Existing recipes have no score until their owner sets one.
+
+**Contributor name.** In the command-line tools, the contributor name is saved
+to `config.yaml` the first time it is asked for, so it is never asked again. In
+the app, the contributor is the signed-in person.
+
+**Print and download.** A print-friendly recipe page (no menus or buttons), so
+the browser's Print and "Save as PDF" cover both printing and printing to a
+file. A "Download" button saves the recipe as JSON. PDF and ZIP exports stay in
+step 7.
+
+**Copyright disclaimer.** A line in the footer and on the upload page: recipes
+uploaded from books or websites are for the family's private use, and sharing
+beyond the family is the uploader's responsibility. The wording is still to be written.
+
+**Missing or unclear parts.** The edit form won't save a recipe without a title
+and at least one ingredient, and it highlights empty or suspicious fields (a
+title that looks like a page header, no steps, no servings) with a plain
+message saying what to fix.
+
+**Unknown ingredients (minimal).** When a saved recipe has an ingredient that
+isn't in the nutrition data, the edit form says "not recognized, check the
+spelling" and the recipe shows "nutrition incomplete". The ingredient is
+added to a list that goes by email to the two admins whether
+or not the contributor does anything. Until email is set up, the list is
+written to a file the admins can open. The "did you mean…" suggestions and
+entering nutrition values are phase 2.
+
 **Fix first: the database must be safe to build on.** These are harmless while
 the database is rebuilt from the recipe files, and stop being harmless once it
 holds edits and uploads:
@@ -128,9 +172,15 @@ holds edits and uploads:
 | Dec 22 | User 1 tests it; fixes |
 | Dec 23–24 | Invite the family |
 
-**If it slips**, drop these first, in this order: the Quick filter; Google
-sign-in (email only); storing photos in S3 (keep them on the server's disk);
-ranking in fridge search (a plain ingredient match).
+The domain and AWS access are still pending, so the schedule is worked in two
+tracks: everything that doesn't need AWS is built and tested locally first
+(sign-in is a stand-in that the Cognito sign-in replaces later), and the
+Cognito, Lightsail, Nginx and HTTPS steps follow as soon as the access arrives.
+
+**If it slips**, drop these first, in this order: the admin email for unknown
+ingredients (keep the file); the Quick filter; Google sign-in (email only);
+storing photos in S3 (keep them on the server's disk); ranking in fridge search
+(a plain ingredient match).
 
 ## 5. Menus in the app
 
@@ -162,6 +212,34 @@ in the Plan_Log follow-up lists):
 - Reading `.htm`/`.html` and `.rtf` files.
 
 ## 7. Later
+
+### Phase 2 (after Christmas)
+
+- **Two-page recipes.** A recipe that spans two photos: upload both, read them
+  in order and join them into one recipe. Until then, photograph each page and
+  join the text in the edit form.
+- **Nutrition for almost all recipes.** Most recipes still show "not
+  available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
+  calculable; phase 2 closes the gaps (portion weights, ingredient matches).
+- **Errors for ingredients with no nutrition data.** A clear message on the
+  recipe and in reports for which ingredient blocks the calculation, instead of
+  only "not available".
+- **Helping with unknown ingredients.** When someone enters an ingredient that
+  isn't in the database: "did you mean…" suggestions, a spelling check, and a
+  form to enter its nutrition values. Both the suggestion and the values go to
+  the admins for review, whether or not the person fills them in.
+- **Conversational prompts for unclear recipes**, going beyond the edit form's
+  checks: asking about an unclear title, a missing ingredient list, and so on.
+- **Pantry editing.** An easier way to add and remove the usual pantry items
+  (phase 1 has the list in the profile).
+
+### Phase 3 (maybe never)
+
+- **Nested recipes.** A recipe that lists another recipe as an ingredient (an
+  eclair's batter, filling and topping).
+- **Recipes from a web link.**
+
+### Not scheduled
 
 - Sharing with chosen people only (a third sharing setting).
 - Save a copy of someone else's recipe as your own.
