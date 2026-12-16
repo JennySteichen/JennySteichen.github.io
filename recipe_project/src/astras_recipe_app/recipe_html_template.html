@@ -187,6 +187,10 @@
       color: #b07d00;
     }
 
+    .recipe-notes {
+      white-space: pre-line;
+    }
+
     .sharing.shared button {
       background: #fff;
       border: 1px solid #1a5f3f;
@@ -199,7 +203,10 @@
 {% if user %}
 <div class="top-links no-print">
   <a class="back" href="/recipes">&larr; All recipes</a>
-  <button type="button" class="link-button" onclick="window.print()">Print or save as PDF</button>
+  <span>
+    {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a> &middot; {% endif %}
+    <button type="button" class="link-button" onclick="window.print()">Print or save as PDF</button>
+  </span>
 </div>
 {% endif %}
 
@@ -310,6 +317,13 @@
   </ol>
 </div>
 </section>
+
+{% if recipe.notes %}
+<section>
+  <h2>Notes</h2>
+  <p class="recipe-notes">{{ recipe.notes }}</p>
+</section>
+{% endif %}
 
 {% if recipe.adaptations %}
 <section>

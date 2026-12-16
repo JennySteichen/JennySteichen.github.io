@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Edit {{ recipe_title }} - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 800px; }
+    a { color: #1a5f3f; }
+    h1 { margin-bottom: 0.5rem; }
+    label { display: block; font-weight: 600; margin-top: 1.1rem; }
+    .help { color: #666; font-size: 0.85rem; font-weight: normal; margin: 0.1rem 0 0.3rem; }
+    input[type=text], textarea { border: 1px solid #aaa; border-radius: 0.3rem; box-sizing: border-box; font: inherit; padding: 0.4rem 0.5rem; width: 100%; }
+    textarea { min-height: 9rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 1rem; }
+    .row > div { flex: 1 1 8rem; }
+    .error input, .error textarea { border: 2px solid #b3261e; }
+    .warning input, .warning textarea { border: 2px solid #c27a00; }
+    .message { font-size: 0.9rem; margin: 0.25rem 0 0; }
+    .error .message { color: #b3261e; }
+    .warning .message { color: #8a5a00; }
+    .notice { background: #fdf3e3; border-radius: 0.5rem; margin-bottom: 1rem; padding: 0.75rem 1rem; }
+    .notice.problem { background: #fbe9e7; }
+    .notice ul { margin: 0.25rem 0 0; }
+    .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+    button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+  </style>
+</head>
+<body>
+<h1>Edit recipe</h1>
+
+{% if errors %}
+  <div class="notice problem">
+    <strong>This recipe can't be saved yet.</strong> Please fix:
+    <ul>{% for message in errors.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+  </div>
+{% elif notice %}
+  <div class="notice">
+    <strong>{{ notice }}</strong>
+    <ul>{% for message in warnings.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+    <a href="/recipes/{{ recipe_id }}">Go to the recipe</a>
+  </div>
+{% elif warnings %}
+  <div class="notice">
+    <strong>A few things to check:</strong>
+    <ul>{% for message in warnings.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+  </div>
+{% endif %}
+
+{% macro state(name) %}{% if name in errors %}error{% elif name in warnings %}warning{% endif %}{% endmacro %}
+{% macro message(name) %}{% if name in errors %}<p class="message">{{ errors[name] }}</p>{% elif name in warnings %}<p class="message">{{ warnings[name] }}</p>{% endif %}{% endmacro %}
+
+<form method="post" action="/recipes/{{ recipe_id }}/edit">
+  <div class="{{ state('title') }}">
+    <label for="title">Title</label>
+    <input type="text" id="title" name="title" value="{{ values.title }}">
+    {{ message('title') }}
+  </div>
+
+  <div class="row">
+    <div class="{{ state('servings') }}">
+      <label for="servings">Servings</label>
+      <input type="text" id="servings" name="servings" value="{{ values.servings }}" inputmode="decimal">
+      {{ message('servings') }}
+    </div>
+    <div class="{{ state('prep_minutes') }}">
+      <label for="prep_minutes">Prep minutes</label>
+      <input type="text" id="prep_minutes" name="prep_minutes" value="{{ values.prep_minutes }}" inputmode="decimal">
+      {{ message('prep_minutes') }}
+    </div>
+    <div class="{{ state('cook_minutes') }}">
+      <label for="cook_minutes">Cook minutes</label>
+      <input type="text" id="cook_minutes" name="cook_minutes" value="{{ values.cook_minutes }}" inputmode="decimal">
+      {{ message('cook_minutes') }}
+    </div>
+  </div>
+
+  <div class="{{ state('tags') }}">
+    <label for="tags">Tags</label>
+    <p class="help">Separate with commas, like: vegetarian, quick, dairy-free</p>
+    <input type="text" id="tags" name="tags" value="{{ values.tags }}">
+    {{ message('tags') }}
+  </div>
+
+  <div class="{{ state('ingredients') }}">
+    <label for="ingredients">Ingredients</label>
+    <p class="help">One per line, like: 1 1/2 cups rolled oats. A line ending in a colon, like Sauce:, starts a group.</p>
+    <textarea id="ingredients" name="ingredients">{{ values.ingredients }}</textarea>
+    {{ message('ingredients') }}
+  </div>
+
+  <div class="{{ state('instructions') }}">
+    <label for="instructions">Directions</label>
+    <p class="help">One step per line.</p>
+    <textarea id="instructions" name="instructions">{{ values.instructions }}</textarea>
+    {{ message('instructions') }}
+  </div>
+
+  <div class="{{ state('notes') }}">
+    <label for="notes">Notes</label>
+    <p class="help">Anything to remember: what you changed, what went well.</p>
+    <textarea id="notes" name="notes">{{ values.notes }}</textarea>
+    {{ message('notes') }}
+  </div>
+
+  <div class="actions">
+    <button type="submit">Save</button>
+    <a href="/recipes/{{ recipe_id }}">Cancel</a>
+  </div>
+</form>
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

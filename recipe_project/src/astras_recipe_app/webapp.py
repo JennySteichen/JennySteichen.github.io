@@ -42,7 +42,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from astras_recipe_app import auth, webapp_db
+from astras_recipe_app import auth, recipe_edit, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import (
@@ -226,6 +226,91 @@ def recipe_detail(
             "family_marks": [m for m in marks if not m["is_owner"]],
         },
     )
+
+
+def owned_recipe(conn: webapp_db.Connection, recipe_id: str, user: webapp_db.Row) -> dict:
+    """The recipe as stored, for its owner to edit.
+
+    Raises:
+        HTTPException: 404 when the user may not see it, 403 when they can see it but don't
+            own it.
+    """
+    visible = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
+    if visible is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    if not visible["is_owner"]:
+        raise HTTPException(status_code=403, detail="Only the owner can edit this recipe")
+    stored = webapp_db.get_recipe(conn, recipe_id)
+    assert stored is not None  # it was just found
+    return stored
+
+
+def edit_page(
+    request: Request,
+    recipe: dict,
+    user: webapp_db.Row,
+    values: dict[str, str],
+    errors: dict[str, str] | None = None,
+    warnings: dict[str, str] | None = None,
+    notice: str | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The edit form with the given text in its fields and any messages."""
+    return templates.TemplateResponse(
+        request,
+        "edit_template.html",
+        {
+            "recipe_id": recipe["id"],
+            "recipe_title": recipe["title"],
+            "user": user,
+            "values": values,
+            "errors": errors or {},
+            "warnings": warnings or {},
+            "notice": notice,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/recipes/{recipe_id}/edit", response_class=HTMLResponse)
+def edit_form(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The edit form for a recipe, filled in; only its owner may open it."""
+    recipe = owned_recipe(conn, recipe_id, user)
+    values = recipe_edit.recipe_to_form(recipe)
+    cleaned, _ = recipe_edit.parse_form(values)
+    return edit_page(request, recipe, user, values, warnings=recipe_edit.warnings_for(cleaned))
+
+
+@router.post("/recipes/{recipe_id}/edit")
+async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Check and save an edited recipe; only its owner may.
+
+    A missing title or ingredient shows the form again with what to fix (status 422), and
+    nothing is saved. Anything else is saved; if something looks off (no steps, no servings, a
+    title like a page header) the form stays open with a note, otherwise the recipe page opens.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    fields = parse_qs(
+        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+    )
+    typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    cleaned, errors = recipe_edit.parse_form(typed)
+    if errors:
+        return edit_page(request, recipe, user, typed, errors=errors, status_code=422)
+
+    edited = recipe_edit.apply_edit(recipe, cleaned)
+    webapp_db.update_recipe(conn, recipe_id, user["id"], edited)
+    warnings = recipe_edit.warnings_for(cleaned)
+    if warnings:
+        return edit_page(
+            request,
+            edited,
+            user,
+            recipe_edit.recipe_to_form(edited),
+            warnings=warnings,
+            notice="Saved. A few things to check:",
+        )
+    return redirect(f"/recipes/{recipe_id}")
 
 
 @router.post("/recipes/{recipe_id}/visibility")

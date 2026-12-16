@@ -580,3 +580,184 @@ def test_every_page_carries_the_copyright_note(
         for page in pages:
             assert "private use" in page
             assert "protected by copyright" in page
+
+
+# -------------------------
+# The edit form
+# -------------------------
+
+
+def full_recipe_json(recipe_id: str, title: str, contributor: str) -> dict:
+    """A recipe that fits the schema, so it can be edited."""
+    return {
+        "id": recipe_id,
+        "title": title,
+        "author": None,
+        "contributor": contributor,
+        "meal_type": "Breakfast",
+        "source": {"file_path": "fixture.txt", "file_type": "txt"},
+        "content_hash": f"{recipe_id}-hash",
+        "servings": 4,
+        "time": {"prep_minutes": None, "cook_minutes": None},
+        "ingredients": [
+            {
+                "raw_text": "1 cup rolled oats",
+                "name": "rolled oats",
+                "normalized_name": "rolled oats",
+                "quantity": 1,
+                "unit": "cup",
+                "notes": None,
+            }
+        ],
+        "instructions": ["Mix the oats."],
+        "tags": ["vegetarian"],
+        "nutrition": None,
+    }
+
+
+def edit_body(**changes: str) -> str:
+    from urllib.parse import urlencode
+
+    fields = {
+        "title": "Lentil Soup",
+        "servings": "4",
+        "prep_minutes": "",
+        "cook_minutes": "",
+        "tags": "vegetarian",
+        "ingredients": "1 cup rolled oats",
+        "instructions": "Mix the oats.",
+        "notes": "",
+    }
+    return urlencode({**fields, **changes})
+
+
+def save(client: TestClient, recipe_id: str, **changes: str):
+    return client.post(
+        f"/recipes/{recipe_id}/edit", content=edit_body(**changes), follow_redirects=False
+    )
+
+
+def test_the_owner_opens_the_edit_form_filled_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/soup-1/edit"' in client.get("/recipes/soup-1").text
+
+        page = client.get("/recipes/soup-1/edit")
+
+        assert page.status_code == 200
+        assert 'value="Lentil Soup"' in page.text
+        assert "1 cup rolled oats" in page.text
+        assert "Mix the oats." in page.text
+        assert "A few things to check" not in page.text
+
+
+def test_only_the_owner_can_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        assert client.get("/recipes/soup-1/edit").status_code == 404
+        assert save(client, "soup-1", title="Mine now").status_code == 404
+
+        share(db_path, "soup-1", "User 1")
+        assert 'href="/recipes/soup-1/edit"' not in client.get("/recipes/soup-1").text
+        assert client.get("/recipes/soup-1/edit").status_code == 403
+        assert save(client, "soup-1", title="Mine now").status_code == 403
+
+        sign_in(client, db_path, "User 1")
+        assert "Mine now" not in client.get("/recipes").text
+
+
+def test_editing_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, _):
+        assert client.get("/recipes/soup-1/edit", follow_redirects=False).status_code == 303
+        assert save(client, "soup-1").headers["location"] == "/login"
+
+
+def test_a_saved_edit_shows_on_the_recipe_and_in_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = save(
+            client,
+            "soup-1",
+            title="Red Lentil Soup",
+            ingredients="1 cup red lentils\n2 cups water",
+            instructions="Simmer.\nServe.",
+            notes="Add lemon.\nLess salt.",
+        )
+
+        assert response.status_code == 303
+        assert response.headers["location"] == "/recipes/soup-1"
+        page = client.get("/recipes/soup-1").text
+        assert "Red Lentil Soup" in page
+        assert "red lentils" in page
+        assert "Simmer." in page
+        assert "Notes" in page
+        assert "Add lemon." in page
+        assert "Red Lentil Soup" in client.get("/recipes").text
+        assert "Lentil Soup</a>" not in client.get("/recipes").text.replace("Red Lentil Soup", "")
+
+
+def test_a_recipe_missing_its_title_or_ingredients_is_not_saved_and_says_what_to_fix(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = save(client, "soup-1", title="", ingredients="", notes="keep my notes")
+
+        assert response.status_code == 422
+        assert "can't be saved yet" in response.text
+        assert "Every recipe needs a title." in response.text
+        assert "Add at least one ingredient" in response.text
+        assert "keep my notes" in response.text  # what was typed is not lost
+        assert "Lentil Soup" in client.get("/recipes").text
+        assert "keep my notes" not in client.get("/recipes/soup-1").text
+
+
+def test_something_that_looks_off_is_saved_and_the_form_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = save(client, "soup-1", title="Soups:", instructions="", servings="")
+
+        assert response.status_code == 200
+        assert "Saved. A few things to check:" in response.text
+        assert "ends with a colon" in response.text
+        assert "no steps yet" in response.text
+        assert "Servings are missing" in response.text
+        assert "Soups:" in client.get("/recipes").text
+
+        reopened = client.get("/recipes/soup-1/edit").text
+        assert "A few things to check:" in reopened
+        assert "Saved." not in reopened
+
+
+def test_editing_a_recipe_keeps_its_ratings_and_sharing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        share(db_path, "soup-1", "User 1")
+        sign_in(client, db_path, "User 2")
+        mark(client, "soup-1", "stars=5&stars_public=on")
+        sign_in(client, db_path, "User 1")
+
+        save(client, "soup-1", title="Red Lentil Soup")
+
+        sign_in(client, db_path, "User 2")
+        page = client.get("/recipes/soup-1").text
+        assert "Red Lentil Soup" in page
+        assert "\u2605\u2605\u2605\u2605\u2605" in page
+        assert "Shared by User 1" in page

@@ -130,7 +130,30 @@ today is local work only. In order:
    - Copyright note (`disclaimer_partial.html`) at the foot of every page and
      of the saved HTML. The wording is a draft for User 3 to approve. The
      upload page doesn't exist yet; it gets the same partial when it does.
-7. If time is left: the edit form with required-field checks.
+7. **The edit form with required-field checks.** **Done** (758 tests pass,
+   coverage 90.9%, ruff and ty clean; not yet tried in a browser):
+   - "Edit recipe" link on the owner's recipe page; `GET/POST
+     /recipes/{id}/edit`, owner only (404 if the user can't see the recipe,
+     403 if they can but don't own it). Fields: title, servings, prep and cook
+     minutes, tags (comma separated), ingredients and directions (one per
+     line; a line ending in a colon starts an ingredient group), notes.
+   - Logic in `recipe_edit.py`: ingredient lines are parsed as in ingest, so a
+     saved recipe has the same structure; the content hash is recomputed; the
+     result is checked against the schema (`notes` is a new optional field).
+   - Errors stop the save and the form comes back (422) with what was typed
+     and what to fix: no title, no ingredient (headings alone don't count),
+     servings or times that aren't numbers. Warnings still save: no steps, no
+     servings, a title that looks like a heading or page header or has
+     unreadable text; the form stays open with a note, and shows the same
+     warnings whenever it is opened.
+   - Edited recipes are marked `edited_at`, and importing the original files
+     again skips them, so an edit is never undone by a re-import.
+   - Nutrition: not recalculated (the app doesn't load the USDA data). A
+     calculated record is dropped when the ingredients or servings change and
+     the page says "not available" until it is calculated again (phase 2);
+     nutrition the recipe stated is kept.
+   - Not done: changing a recipe's section (meal type), and adding a recipe
+     from scratch or from a photo (next).
 
 ---
 
