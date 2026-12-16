@@ -296,13 +296,14 @@ def get_user(conn: Connection, user_id: int) -> Row | None:
 
 
 def list_recipes_for(conn: Connection, user_id: int) -> list[Row]:
-    """(id, title, meal_type) of the recipes this user may see, ordered for a grouped list.
+    """(id, title, meal_type, visibility) of the recipes this user may see, ordered for a
+    grouped list.
 
     A user sees the recipes shared with the family and their own, private or not.
     """
     return conn.execute(
         """
-        SELECT id, title, meal_type FROM recipes
+        SELECT id, title, meal_type, visibility FROM recipes
         WHERE visibility = 'family' OR owner_id = ?
         ORDER BY meal_type, title
         """,

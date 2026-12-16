@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Family Recipes</title>
 
   <style>
@@ -51,6 +52,15 @@
       margin: 0;
     }
 
+    .badge {
+      background: #eee;
+      border-radius: 0.6rem;
+      color: #555;
+      font-size: 0.75rem;
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.5rem;
+    }
+
     .empty {
       color: #666;
       font-style: italic;
@@ -77,7 +87,7 @@
     <h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2>
     <ul>
       {% for r in recipes %}
-        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a></li>
+        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a>{% if r.visibility == "private" %}<span class="badge">Private</span>{% endif %}</li>
       {% endfor %}
     </ul>
   </section>

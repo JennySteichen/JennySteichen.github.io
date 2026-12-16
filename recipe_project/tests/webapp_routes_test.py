@@ -204,3 +204,152 @@ def test_a_forged_session_cookie_is_not_a_sign_in(
         client.cookies.set("recipe_session", "1.not-a-real-signature")
 
         assert client.get("/recipes", follow_redirects=False).status_code == 303
+
+
+# -------------------------
+# The share button
+# -------------------------
+
+
+def test_the_owner_shares_and_unshares_a_recipe_with_one_button(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        page = client.get("/recipes/soup-1").text
+        assert "only you can see this recipe" in page
+        assert "Share with the family" in page
+        assert "Private</span>" in client.get("/recipes").text
+
+        shared = client.post(
+            "/recipes/soup-1/visibility", content="visibility=family", follow_redirects=False
+        )
+        assert shared.status_code == 303
+        assert shared.headers["location"] == "/recipes/soup-1"
+        page = client.get("/recipes/soup-1").text
+        assert "everyone in the family can see this recipe" in page
+        assert "Make private" in page
+        assert "Private</span>" not in client.get("/recipes").text
+
+        sign_in(client, db_path, "User 2")
+        assert "Lentil Soup" in client.get("/recipes").text
+
+        sign_in(client, db_path, "User 1")
+        client.post("/recipes/soup-1/visibility", content="visibility=private")
+        sign_in(client, db_path, "User 2")
+        assert client.get("/recipes/soup-1").status_code == 404
+
+
+def test_a_user_who_can_see_a_shared_recipe_has_no_share_button(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        share(db_path, "soup-1", "User 1")
+        sign_in(client, db_path, "User 2")
+
+        page = client.get("/recipes/soup-1").text
+        assert "Shared by User 1" in page
+        assert "Make private" not in page
+        assert "Share with the family" not in page
+
+        refused = client.post("/recipes/soup-1/visibility", content="visibility=private")
+        assert refused.status_code == 403
+        sign_in(client, db_path, "User 1")
+        assert client.get("/recipes/soup-1").status_code == 200
+
+
+def test_changing_the_sharing_of_a_recipe_you_cannot_see_is_a_404(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        response = client.post("/recipes/soup-1/visibility", content="visibility=family")
+
+        assert response.status_code == 404
+        sign_in(client, db_path, "User 1")
+        assert "Private</span>" in client.get("/recipes").text
+
+
+@pytest.mark.parametrize("body", ["", "visibility=public", "other=family"])
+def test_an_unknown_sharing_setting_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, body: str
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        assert client.post("/recipes/soup-1/visibility", content=body).status_code == 400
+
+
+def test_nobody_signed_in_cannot_change_sharing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, _):
+        response = client.post(
+            "/recipes/soup-1/visibility", content="visibility=family", follow_redirects=False
+        )
+
+        assert response.status_code == 303
+        assert response.headers["location"] == "/login"
+
+
+# -------------------------
+# Error pages
+# -------------------------
+
+BROWSER = {"accept": "text/html,application/xhtml+xml"}
+
+
+def test_a_browser_gets_a_readable_page_for_a_recipe_it_cannot_see(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        for path in ("/recipes/soup-1", "/recipes/no-such-recipe"):
+            response = client.get(path, headers=BROWSER)
+
+            assert response.status_code == 404
+            assert response.headers["content-type"].startswith("text/html")
+            assert "Recipe not found" in response.text
+            assert "may not be shared with you" in response.text
+            assert 'href="/recipes"' in response.text
+            assert "{" not in response.text.split("<body>")[1]
+
+
+def test_a_browser_gets_a_page_for_an_unknown_address_and_a_refused_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        share(db_path, "soup-1", "User 1")
+        sign_in(client, db_path, "User 2")
+
+        unknown = client.get("/nowhere", headers=BROWSER)
+        assert (unknown.status_code, "Page not found" in unknown.text) == (404, True)
+
+        refused = client.post(
+            "/recipes/soup-1/visibility", content="visibility=private", headers=BROWSER
+        )
+        assert refused.status_code == 403
+        assert "Only the owner of a recipe can do that." in refused.text
+
+        bad = client.post("/recipes/soup-1/visibility", content="x=1", headers=BROWSER)
+        assert bad.status_code == 403  # a non-owner is refused before the setting is read
+
+
+def test_other_clients_still_get_the_short_json_message(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = client.get("/recipes/no-such-recipe")
+
+        assert response.json() == {"detail": "Recipe not found"}

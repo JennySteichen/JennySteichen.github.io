@@ -83,7 +83,18 @@ today is local work only. In order:
      can sign in). `manage_users add|list` adds the users.
    - Not yet: the share button (step 4), a way to see or change sharing in the
      app, and a name on the recipe page.
-4. **Share button** on the recipe page.
+4. **Share button** on the recipe page. **Done** (682 tests pass):
+   - The owner's recipe page has a bar saying "Private: only you can see this
+     recipe" with a "Share with the family" button, or "Shared" with "Make
+     private"; `POST /recipes/{id}/visibility` (owner only: 404 if the user
+     can't see the recipe, 403 if they can but don't own it, 400 for a bad
+     value). Others see "Shared by <owner>" and no button.
+   - The list marks the user's own private recipes with a "Private" tag.
+   - Both pages got a viewport tag, so they fit a phone screen.
+   - Tried in a browser (2026-12-16): share, hide and sign-out work. A browser
+     that opens a recipe it can't see now gets a readable "Recipe not found"
+     page with a link back (`error_template.html`) instead of raw JSON; other
+     clients still get the JSON. The list marks only private recipes, by choice.
 5. **Experience and stars:** a per-person mark on each recipe (decided
    2026-12-16, replacing the earlier plan for a `confidence` field with A to D
    in the recipe JSON, which would have been one value per recipe). It comes

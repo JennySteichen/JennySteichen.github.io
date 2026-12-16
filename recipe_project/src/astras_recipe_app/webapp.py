@@ -37,8 +37,10 @@ from typing import Annotated, Any
 from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
+from fastapi.exception_handlers import http_exception_handler
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from astras_recipe_app import auth, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
@@ -174,6 +176,63 @@ def recipe_detail(
     )
 
 
+@router.post("/recipes/{recipe_id}/visibility")
+async def change_visibility(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Share a recipe with the family or make it private again; only its owner may.
+
+    The form sends `visibility=family` or `visibility=private`.
+
+    Raises:
+        HTTPException: 404 when the user may not see the recipe, 403 when they can see it
+            but don't own it, 400 for a setting that isn't `private` or `family`.
+    """
+    recipe = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    if not recipe["is_owner"]:
+        raise HTTPException(status_code=403, detail="Only the owner can change who sees a recipe")
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    visibility = (fields.get("visibility") or [""])[0]
+    if visibility not in webapp_db.VISIBILITIES:
+        raise HTTPException(status_code=400, detail="Unknown sharing setting")
+    webapp_db.set_visibility(conn, recipe_id, user["id"], visibility)
+    return redirect(f"/recipes/{recipe_id}")
+
+
+# What the error page says under its heading, by status code.
+ERROR_EXPLANATIONS = {
+    400: "Something was wrong with that request. Go back and try again.",
+    403: "Only the owner of a recipe can do that.",
+    404: "The link may be wrong, or the recipe may not be shared with you.",
+}
+DEFAULT_ERROR_EXPLANATION = "Something went wrong. Go back and try again."
+
+
+async def show_error(request: Request, exc: Exception) -> Response:
+    """A page a person can read for an error, when a browser asked; the plain JSON otherwise.
+
+    Browsers send `Accept: text/html`; scripts and tests don't, and still get the short
+    message in JSON.
+    """
+    if not isinstance(exc, StarletteHTTPException):
+        raise exc
+    if "text/html" not in request.headers.get("accept", ""):
+        return await http_exception_handler(request, exc)
+    heading = "Page not found" if exc.detail == "Not Found" else exc.detail
+    return templates.TemplateResponse(
+        request,
+        "error_template.html",
+        {
+            "heading": heading,
+            "explanation": ERROR_EXPLANATIONS.get(exc.status_code, DEFAULT_ERROR_EXPLANATION),
+        },
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
 def send_to_login(_request: Request, _exc: Exception) -> Response:
     """Answer a request with no sign-in by redirecting to the login page."""
     return redirect("/login")
@@ -209,6 +268,7 @@ def create_app(
     application = FastAPI(title="Family Recipes", lifespan=lifespan)
     application.include_router(router)
     application.add_exception_handler(auth.NotSignedIn, send_to_login)
+    application.add_exception_handler(StarletteHTTPException, show_error)
     return application
 
 

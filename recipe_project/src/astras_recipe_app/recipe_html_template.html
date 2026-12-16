@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{ recipe.title }}</title>
 
   <style>
@@ -70,9 +71,52 @@
         margin-left: -1.25rem;
         color: #555;
     }
+
+    .back {
+      display: inline-block;
+      margin-bottom: 1rem;
+    }
+
+    .sharing {
+      align-items: center;
+      background: #f3f6f4;
+      border-radius: 0.5rem;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.75rem;
+      justify-content: space-between;
+      margin-bottom: 1.5rem;
+      padding: 0.75rem 1rem;
+    }
+
+    .sharing.private {
+      background: #fdf3e3;
+    }
+
+    .sharing form {
+      margin: 0;
+    }
+
+    .sharing button {
+      background: #1a5f3f;
+      border: 0;
+      border-radius: 0.4rem;
+      color: #fff;
+      cursor: pointer;
+      font: inherit;
+      padding: 0.6rem 1.1rem;
+    }
+
+    .sharing.shared button {
+      background: #fff;
+      border: 1px solid #1a5f3f;
+      color: #1a5f3f;
+    }
   </style>
 </head>
 <body>
+
+{% if user %}<a class="back" href="/recipes">&larr; All recipes</a>{% endif %}
 
 <h1>{{ recipe.title }}</h1>
 
@@ -81,6 +125,28 @@
   {% if recipe.servings %} · Servings: {{ recipe.servings }}{% endif %}
   {% if recipe.tags %} · {{ recipe.tags | join(", ") }}{% endif %}
 </div>
+
+{% if user %}
+  {% if recipe.is_owner %}
+    <div class="sharing {{ 'shared' if recipe.visibility == 'family' else 'private' }}">
+      {% if recipe.visibility == "family" %}
+        <span><strong>Shared:</strong> everyone in the family can see this recipe.</span>
+        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
+          <input type="hidden" name="visibility" value="private">
+          <button type="submit">Make private</button>
+        </form>
+      {% else %}
+        <span><strong>Private:</strong> only you can see this recipe.</span>
+        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
+          <input type="hidden" name="visibility" value="family">
+          <button type="submit">Share with the family</button>
+        </form>
+      {% endif %}
+    </div>
+  {% elif recipe.owner %}
+    <p class="meta">Shared by {{ recipe.owner }}.</p>
+  {% endif %}
+{% endif %}
 
 <section>
   <h2>Ingredients</h2>
