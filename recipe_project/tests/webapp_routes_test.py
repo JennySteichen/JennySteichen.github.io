@@ -1118,3 +1118,102 @@ def test_an_old_category_stays_selectable_until_the_recipe_is_moved(
     with running_app(tmp_path, monkeypatch, [soup]) as (client, db_path):
         sign_in(client, db_path, "User 1")
         assert '<option value="Raw" selected>' in client.get("/recipes/soup-1/edit").text
+
+
+def two_gazpachos(user: str = "User 1") -> list[dict]:
+    return [
+        full_recipe_json("gaz-1", "Gazpacho", user),
+        full_recipe_json("gaz-2", "Gazpacho Soup", user),
+        full_recipe_json("pie-1", "Apple Pie", user),
+    ]
+
+
+def test_deleting_asks_first_and_then_removes_the_recipe_for_good(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, two_gazpachos()) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/gaz-1/delete"' in client.get("/recipes/gaz-1").text
+        photo = tmp_path / "uploads" / "gaz-1.jpg"
+        photo.parent.mkdir()
+        photo.write_bytes(b"x")
+        conn = webapp_db.init_db(db_path)
+        conn.execute("UPDATE recipes SET photo_file = 'gaz-1.jpg' WHERE id = 'gaz-1'")
+        conn.commit()
+        conn.close()
+
+        ask = client.get("/recipes/gaz-1/delete")
+        assert "can't be undone" in ask.text
+        assert client.get("/recipes/gaz-1").status_code == 200  # asking deletes nothing
+
+        done = client.post("/recipes/gaz-1/delete", follow_redirects=False)
+
+        assert done.headers["location"] == "/recipes"
+        assert client.get("/recipes/gaz-1").status_code == 404
+        assert "Gazpacho<" not in client.get("/recipes").text
+        assert not photo.exists()
+
+
+def test_only_the_owner_can_delete_or_merge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, two_gazpachos()) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        assert client.get("/recipes/gaz-1/delete").status_code == 404
+        assert client.post("/recipes/gaz-1/delete").status_code == 404
+
+        for recipe_id in ("gaz-1", "gaz-2", "pie-1"):
+            share(db_path, recipe_id, "User 1")
+        sign_in(client, db_path, "User 2")
+        assert 'href="/recipes/gaz-1/delete"' not in client.get("/recipes/gaz-1").text
+        assert client.get("/recipes/gaz-1/delete").status_code == 403
+        assert client.post("/recipes/gaz-1/delete").status_code == 403
+        assert client.get("/recipes/gaz-1/merge").status_code == 403
+        assert client.post("/recipes/gaz-1/merge", data={"other": "gaz-2"}).status_code == 403
+        assert client.get("/recipes/gaz-1").status_code == 200
+
+
+def test_deleting_and_merging_need_a_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, two_gazpachos()) as (client, _):
+        for path in ("/recipes/gaz-1/delete", "/recipes/gaz-1/merge"):
+            assert client.get(path, follow_redirects=False).status_code == 303
+            assert client.post(path, follow_redirects=False).headers["location"] == "/login"
+
+
+def test_merging_lists_likely_copies_first_asks_then_folds_the_other_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = two_gazpachos()
+    recipes[1]["notes"] = "Chill it."
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/gaz-1/merge"' in client.get("/recipes/gaz-1").text
+
+        choose = client.get("/recipes/gaz-1/merge").text
+        assert choose.index("Gazpacho Soup") < choose.index("Apple Pie")
+        assert "?other=gaz-2" in choose
+
+        confirm = client.get("/recipes/gaz-1/merge?other=gaz-2").text
+        assert "can't be undone" in confirm
+        assert 'name="other" value="gaz-2"' in confirm
+        assert client.get("/recipes/gaz-2").status_code == 200  # asking merges nothing
+
+        done = client.post("/recipes/gaz-1/merge", data={"other": "gaz-2"}, follow_redirects=False)
+
+        assert done.headers["location"] == "/recipes/gaz-1?merged=1"
+        page = client.get(done.headers["location"]).text
+        assert "Merged." in page
+        assert "Chill it." in page
+        assert client.get("/recipes/gaz-2").status_code == 404
+
+
+def test_a_bad_merge_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with running_app(tmp_path, monkeypatch, two_gazpachos()) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert client.post("/recipes/gaz-1/merge", data={"other": "gaz-1"}).status_code == 400
+        assert client.post("/recipes/gaz-1/merge", data={"other": "nope"}).status_code == 404
+        assert client.post("/recipes/gaz-1/merge", data={}).status_code == 404
+        assert client.get("/recipes/gaz-1/merge?other=gaz-1").status_code == 200
+        assert client.get("/recipes/gaz-2").status_code == 200

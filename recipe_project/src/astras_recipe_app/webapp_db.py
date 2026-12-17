@@ -25,6 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from astras_recipe_app.recipe_ingest import compute_content_hash
+from astras_recipe_app.recipe_merge import merge_into
 
 logger = logging.getLogger(__name__)
 
@@ -76,6 +77,11 @@ CREATE TABLE IF NOT EXISTS marks (
     stars_public INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, recipe_id)
+);
+-- Recipes a contributor deleted. Importing the original file again must not bring them back.
+CREATE TABLE IF NOT EXISTS deleted_recipes (
+    id TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL
 );
 """
 
@@ -165,7 +171,8 @@ def import_json_recipes(
       content_hash happens to collide. A refreshed recipe's hash is
       replaced, not added to: its old content no longer counts as present.
 
-    A recipe that has been edited in the app is left as it is and counted as skipped.
+    A recipe that has been edited in the app is left as it is and counted as skipped, and a
+    recipe a contributor deleted stays deleted.
 
     A new recipe is owned by the user named as its contributor and starts
     `private`. An existing recipe keeps its owner and its sharing setting; it
@@ -195,6 +202,8 @@ def import_json_recipes(
         row["id"] for row in conn.execute("SELECT id FROM recipes WHERE edited_at IS NOT NULL")
     }
 
+    deleted_ids = {row["id"] for row in conn.execute("SELECT id FROM deleted_recipes")}
+
     for json_path in sorted(json_recipe_dir.rglob("*.json")):
         try:
             raw = json_path.read_text(encoding="utf-8")
@@ -211,7 +220,7 @@ def import_json_recipes(
             skipped += 1
             continue
 
-        if recipe_id in edited_ids:
+        if recipe_id in edited_ids or recipe_id in deleted_ids:
             skipped += 1
             continue
 
@@ -552,6 +561,98 @@ def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) 
     )
     conn.commit()
     return cursor.rowcount == 1
+
+
+def list_owned_recipes(conn: Connection, user_id: int, leave_out: str | None = None) -> list[Row]:
+    """(id, title, meal_type) of the recipes this user owns, by title; `leave_out` is one id to
+    skip (the recipe being merged into)."""
+    return conn.execute(
+        """
+        SELECT id, title, meal_type FROM recipes
+        WHERE owner_id = ? AND id IS NOT ? ORDER BY title
+        """,
+        (user_id, leave_out),
+    ).fetchall()
+
+
+def _forget_recipe(conn: Connection, recipe_id: str) -> str | None:
+    """Remove a recipe and its marks, and record its id so an import doesn't bring it back.
+    Does not commit. Returns the name of its photo file, if any."""
+    row = conn.execute("SELECT photo_file FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+    conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))  # its marks go with it
+    conn.execute(
+        "INSERT OR REPLACE INTO deleted_recipes (id, deleted_at) VALUES (?, ?)",
+        (recipe_id, datetime.now(UTC).isoformat()),
+    )
+    return row["photo_file"] if row else None
+
+
+def delete_recipe(conn: Connection, recipe_id: str, user_id: int) -> tuple[bool, str | None]:
+    """Delete a recipe for good, with everyone's ratings of it. Only its owner may.
+
+    Returns:
+        (True, the recipe's photo file name or None) when deleted, so the caller can remove
+        the file; (False, None) when there is no such recipe or the user doesn't own it.
+    """
+    owned = conn.execute(
+        "SELECT 1 FROM recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
+    ).fetchone()
+    if owned is None:
+        return False, None
+    photo_file = _forget_recipe(conn, recipe_id)
+    conn.commit()
+    return True, photo_file
+
+
+def merge_recipes(
+    conn: Connection, keep_id: str, other_id: str, user_id: int
+) -> tuple[bool, str | None]:
+    """Fold the recipe `other_id` into `keep_id`, then delete it. Only for recipes the user owns.
+
+    The kept recipe gets the other's sources, credit and notes (recipe_merge.merge_into), and
+    the other's ratings and photo where the kept recipe has none of its own. Everything else
+    of the other goes with it.
+
+    Returns:
+        (True, the other's photo file name when it was not moved, so the caller can remove it)
+        when merged; (False, None) when either recipe is missing, not the user's, or they are
+        the same recipe.
+    """
+    if keep_id == other_id:
+        return False, None
+    rows = {
+        row["id"]: row
+        for row in conn.execute(
+            "SELECT id, json_blob, photo_file FROM recipes WHERE id IN (?, ?) AND owner_id = ?",
+            (keep_id, other_id, user_id),
+        )
+    }
+    if len(rows) != 2:
+        return False, None
+
+    merged = merge_into(
+        json.loads(rows[keep_id]["json_blob"]), json.loads(rows[other_id]["json_blob"])
+    )
+    # Marks the kept recipe has no answer for yet move over; the rest go with the other recipe.
+    conn.execute(
+        "UPDATE OR IGNORE marks SET recipe_id = ? WHERE recipe_id = ?", (keep_id, other_id)
+    )
+    spare_photo = rows[other_id]["photo_file"]
+    if rows[keep_id]["photo_file"] is None and spare_photo is not None:
+        conn.execute("UPDATE recipes SET photo_file = ? WHERE id = ?", (spare_photo, keep_id))
+        spare_photo = None
+    conn.execute(
+        "UPDATE recipes SET content_hash = ?, json_blob = ?, edited_at = ? WHERE id = ?",
+        (
+            merged["content_hash"],
+            json.dumps(merged, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            keep_id,
+        ),
+    )
+    _forget_recipe(conn, other_id)
+    conn.commit()
+    return True, spare_photo
 
 
 def create_recipe(

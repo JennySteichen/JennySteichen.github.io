@@ -32,6 +32,7 @@ Then open http://127.0.0.1:8000/
 
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any
 from urllib.parse import parse_qs
@@ -201,10 +202,16 @@ def recipe_list(
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(
-    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, saved: str | None = None
+    request: Request,
+    recipe_id: str,
+    conn: DbConn,
+    user: CurrentUser,
+    saved: str | None = None,
+    merged: str | None = None,
 ) -> HTMLResponse:
     """One recipe's page.
 
+    `?merged=1` (where a merge sends the owner) says the other copy was folded in.
     `?saved=1` (where a save sends the owner) adds a "Saved." note, with anything worth
     checking in the recipe and a link to edit it again.
 
@@ -236,6 +243,7 @@ def recipe_detail(
             "contributor_mark": next((m for m in marks if m["is_owner"] and m["experience"]), None),
             "family_marks": [m for m in marks if not m["is_owner"]],
             "just_saved": bool(saved) and recipe["is_owner"],
+            "just_merged": bool(merged) and recipe["is_owner"],
             "to_check": to_check,
         },
     )
@@ -354,6 +362,80 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     edited = recipe_edit.apply_edit(recipe, cleaned)
     webapp_db.update_recipe(conn, recipe_id, user["id"], edited)
     return redirect(f"/recipes/{recipe_id}?saved=1")
+
+
+def remove_photo(request: Request, photo_file: str | None) -> None:
+    """Delete an uploaded photo's file, if there is one."""
+    if photo_file:
+        (request.app.state.upload_dir / Path(photo_file).name).unlink(missing_ok=True)
+
+
+@router.get("/recipes/{recipe_id}/delete", response_class=HTMLResponse)
+def delete_form(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The page that asks whether to delete a recipe for good; only its owner may open it."""
+    recipe = owned_recipe(conn, recipe_id, user)
+    return templates.TemplateResponse(
+        request,
+        "delete_template.html",
+        {"user": user, "recipe_id": recipe_id, "recipe_title": recipe["title"]},
+    )
+
+
+@router.post("/recipes/{recipe_id}/delete")
+def delete_recipe(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Delete a recipe for good, with everyone's ratings of it; only its owner may."""
+    owned_recipe(conn, recipe_id, user)
+    deleted, photo_file = webapp_db.delete_recipe(conn, recipe_id, user["id"])
+    if deleted:
+        remove_photo(request, photo_file)
+    return redirect("/recipes")
+
+
+@router.get("/recipes/{recipe_id}/merge", response_class=HTMLResponse)
+def merge_form(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, other: str | None = None
+) -> HTMLResponse:
+    """Merge another of the user's recipes into this one, in two steps.
+
+    Without `?other=` the page lists the user's other recipes, the likeliest copies first.
+    With it, the page says exactly what will happen and asks to confirm.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    chosen = owned_recipe(conn, other, user) if other and other != recipe_id else None
+    candidates = webapp_db.list_owned_recipes(conn, user["id"], leave_out=recipe_id)
+    candidates.sort(
+        key=lambda row: (
+            -SequenceMatcher(None, row["title"].lower(), recipe["title"].lower()).ratio()
+        )
+    )
+    return templates.TemplateResponse(
+        request,
+        "merge_template.html",
+        {
+            "user": user,
+            "recipe_id": recipe_id,
+            "recipe_title": recipe["title"],
+            "candidates": candidates,
+            "other_id": other if chosen else None,
+            "other_title": chosen["title"] if chosen else None,
+        },
+    )
+
+
+@router.post("/recipes/{recipe_id}/merge")
+async def merge_recipe(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Fold another of the user's recipes into this one, then delete it; the owner of both only."""
+    owned_recipe(conn, recipe_id, user)
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    other_id = (fields.get("other") or [""])[0]
+    owned_recipe(conn, other_id, user)
+    merged, spare_photo = webapp_db.merge_recipes(conn, recipe_id, other_id, user["id"])
+    if not merged:
+        raise HTTPException(status_code=400, detail="Pick a different recipe to merge")
+    remove_photo(request, spare_photo)
+    return redirect(f"/recipes/{recipe_id}?merged=1")
 
 
 DEFAULT_UPLOAD_SECTION = "Other"

@@ -578,3 +578,102 @@ def test_the_sections_listed_are_the_ones_the_user_can_see(tmp_path):
     assert webapp_db.list_sections(conn, two) == ["Desserts", "Soups"]
     assert webapp_db.list_sections(conn, 999) == ["Desserts"]
     conn.close()
+
+
+# -------------------------
+# Deleting and merging recipes
+# -------------------------
+
+
+def owned_db(tmp_path, *recipes):
+    """A database with these recipes, all contributed by User 1; returns (conn, user id)."""
+    full = {
+        "author": None,
+        "servings": 4,
+        "time": {"prep_minutes": None, "cook_minutes": None},
+        "ingredients": [
+            {
+                "raw_text": "1 cup oats",
+                "name": "oats",
+                "normalized_name": "oats",
+                "quantity": 1,
+                "unit": "cup",
+                "notes": None,
+            }
+        ],
+        "instructions": ["Mix."],
+        "tags": [],
+        "nutrition": None,
+    }
+    for r in recipes:
+        write_recipe(tmp_path / "json", {**full, **r, "contributor": "User 1"})
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    webapp_db.import_json_recipes(conn, tmp_path / "json")
+    return conn, webapp_db.get_or_create_user(conn, "User 1")
+
+
+def test_only_the_owner_can_delete_and_the_recipe_stays_deleted_after_an_import(tmp_path):
+    conn, owner = owned_db(tmp_path, recipe("soup-1", "Soup"))
+    other = webapp_db.get_or_create_user(conn, "User 2")
+    webapp_db.set_mark(conn, other, "soup-1", stars=4)
+
+    assert webapp_db.delete_recipe(conn, "soup-1", other) == (False, None)
+    assert webapp_db.get_recipe(conn, "soup-1") is not None
+
+    assert webapp_db.delete_recipe(conn, "soup-1", owner) == (True, None)
+    assert webapp_db.get_recipe(conn, "soup-1") is None
+    assert webapp_db.get_mark(conn, other, "soup-1") is None
+    assert webapp_db.delete_recipe(conn, "soup-1", owner) == (False, None)
+
+    assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (0, 0, 1)
+    assert webapp_db.get_recipe(conn, "soup-1") is None
+    conn.close()
+
+
+def test_merging_moves_ratings_sources_and_photo_and_removes_the_other(tmp_path):
+    keep = recipe("g-1", "Gazpacho", source={"file_path": "a.odt", "file_type": "odt"})
+    dup = recipe("g-2", "Gazpacho 2", source={"file_path": "b.odt", "file_type": "odt"})
+    dup["notes"] = "Chill it."
+    conn, owner = owned_db(tmp_path, keep, dup)
+    other = webapp_db.get_or_create_user(conn, "User 2")
+    for shared in ("g-1", "g-2"):  # a family member can only rate what is shared
+        webapp_db.set_visibility(conn, shared, owner, "family")
+    webapp_db.set_mark(conn, other, "g-1", stars=2)  # already rated the kept one
+    webapp_db.set_mark(conn, other, "g-2", stars=5)  # its rating of the duplicate is dropped
+    webapp_db.set_mark(conn, owner, "g-2", experience="made_often")  # moves over
+    conn.execute("UPDATE recipes SET photo_file = 'g-2.jpg' WHERE id = 'g-2'")
+
+    assert webapp_db.merge_recipes(conn, "g-1", "g-2", owner) == (True, None)
+
+    assert webapp_db.get_recipe(conn, "g-2") is None
+    merged = webapp_db.get_recipe(conn, "g-1")
+    assert merged is not None
+    assert [s["file_path"] for s in merged["sources"]] == ["a.odt", "b.odt"]
+    assert merged["notes"] == "Chill it."
+    assert (webapp_db.get_mark(conn, other, "g-1") or {})["stars"] == 2
+    assert (webapp_db.get_mark(conn, owner, "g-1") or {})["experience"] == "made_often"
+    assert webapp_db.get_photo_file(conn, "g-1", owner) == "g-2.jpg"
+    assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (0, 0, 2)  # stays merged
+    conn.close()
+
+
+def test_a_photo_the_kept_recipe_does_not_need_is_handed_back_to_delete(tmp_path):
+    conn, owner = owned_db(tmp_path, recipe("g-1", "Gazpacho"), recipe("g-2", "Gazpacho 2"))
+    conn.execute("UPDATE recipes SET photo_file = 'one.jpg' WHERE id = 'g-1'")
+    conn.execute("UPDATE recipes SET photo_file = 'two.jpg' WHERE id = 'g-2'")
+
+    assert webapp_db.merge_recipes(conn, "g-1", "g-2", owner) == (True, "two.jpg")
+    assert webapp_db.get_photo_file(conn, "g-1", owner) == "one.jpg"
+    conn.close()
+
+
+def test_merging_needs_two_different_recipes_the_user_owns(tmp_path):
+    conn, owner = owned_db(tmp_path, recipe("g-1", "Gazpacho"), recipe("g-2", "Gazpacho 2"))
+    stranger = webapp_db.get_or_create_user(conn, "User 2")
+
+    assert webapp_db.merge_recipes(conn, "g-1", "g-1", owner) == (False, None)
+    assert webapp_db.merge_recipes(conn, "g-1", "g-2", stranger) == (False, None)
+    assert webapp_db.merge_recipes(conn, "g-1", "missing", owner) == (False, None)
+    assert webapp_db.get_recipe(conn, "g-2") is not None
+    assert [r["id"] for r in webapp_db.list_owned_recipes(conn, owner, leave_out="g-1")] == ["g-2"]
+    conn.close()

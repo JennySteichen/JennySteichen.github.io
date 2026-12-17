@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Merge recipes - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 600px; }
+    a { color: #1a5f3f; }
+    .warning { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
+    ul.choices { list-style: none; padding: 0; }
+    ul.choices li { border-bottom: 1px solid #ddd; padding: 0.5rem 0; }
+    .help { color: #666; font-size: 0.9rem; }
+    .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+    button { background: #b3261e; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+  </style>
+</head>
+<body>
+<a href="/recipes/{{ recipe_id }}">&larr; Back to the recipe</a>
+<h1>Merge into {{ recipe_title }}</h1>
+
+{% if other_id %}
+  <p>Fold <strong>{{ other_title }}</strong> into <strong>{{ recipe_title }}</strong>?</p>
+  <ul>
+    <li>{{ recipe_title }} stays exactly as it is: its title, ingredients and steps are not changed.</li>
+    <li>From {{ other_title }}, these move over: where it came from, its notes, and the ratings
+      you and others gave it (where there's no rating for {{ recipe_title }} yet).</li>
+    <li>Then {{ other_title }} is deleted for good.</li>
+  </ul>
+  <div class="warning"><strong>This can't be undone.</strong></div>
+  <form method="post" action="/recipes/{{ recipe_id }}/merge">
+    <input type="hidden" name="other" value="{{ other_id }}">
+    <div class="actions">
+      <button type="submit">Merge and delete {{ other_title }}</button>
+      <a href="/recipes/{{ recipe_id }}/merge">Choose a different recipe</a>
+    </div>
+  </form>
+{% else %}
+  <p>Is another recipe of yours the same dish? Choose it, and it will be folded into
+  <strong>{{ recipe_title }}</strong>. You can fix any wording afterwards in Edit recipe.</p>
+  {% if candidates %}
+    <ul class="choices">
+      {% for row in candidates %}
+        <li><a href="/recipes/{{ recipe_id }}/merge?other={{ row.id }}">{{ row.title }}</a>
+          <span class="help">{{ row.meal_type }}</span></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    <p>You have no other recipes to merge.</p>
+  {% endif %}
+{% endif %}
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

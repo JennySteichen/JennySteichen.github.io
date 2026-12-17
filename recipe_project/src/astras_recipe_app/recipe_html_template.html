@@ -117,6 +117,7 @@
       }
     }
 
+    .danger { color: #b3261e; }
     .sharing {
       align-items: center;
       background: #f3f6f4;
@@ -219,9 +220,15 @@
 <div class="top-links no-print">
   <a class="back" href="/recipes">&larr; All recipes</a>
   <span>
-    {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a> &middot; {% endif %}
+    {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a> &middot; <a href="/recipes/{{ recipe.id }}/merge">Merge</a> &middot; <a class="danger" href="/recipes/{{ recipe.id }}/delete">Delete</a> &middot; {% endif %}
     <button type="button" class="link-button" onclick="window.print()">Print or save as PDF</button>
   </span>
+</div>
+{% endif %}
+
+{% if just_merged %}
+<div class="saved no-print">
+  <strong>Merged.</strong> The other copy was removed. Its sources, notes and ratings are now here.
 </div>
 {% endif %}
 
