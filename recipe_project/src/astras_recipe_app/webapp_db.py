@@ -528,7 +528,7 @@ def public_marks(conn: Connection, recipe_id: str) -> list[dict]:
 def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) -> bool:
     """Replace a recipe's content with an edited version. Only its owner may.
 
-    The stored title and content hash follow the new content, and the recipe is marked as
+    The stored title, section and content hash follow the new content, and the recipe is marked as
     edited so that importing the original file again leaves it alone.
 
     Returns:
@@ -537,11 +537,12 @@ def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) 
     cursor = conn.execute(
         """
         UPDATE recipes
-        SET title = ?, content_hash = ?, json_blob = ?, edited_at = ?
+        SET title = ?, meal_type = ?, content_hash = ?, json_blob = ?, edited_at = ?
         WHERE id = ? AND owner_id = ?
         """,
         (
             recipe["title"],
+            recipe["meal_type"],
             recipe["content_hash"],
             json.dumps(recipe, ensure_ascii=False),
             datetime.now(UTC).isoformat(),

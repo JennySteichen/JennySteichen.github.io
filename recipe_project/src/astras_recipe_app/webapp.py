@@ -46,6 +46,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from astras_recipe_app import auth, recipe_edit, recipe_photo, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
+from astras_recipe_app.formatting_utils import load_categories
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import (
     build_instruction_blocks,
@@ -257,10 +258,18 @@ def owned_recipe(conn: webapp_db.Connection, recipe_id: str, user: webapp_db.Row
     return stored
 
 
+def section_choices(request: Request, current: str) -> list[str]:
+    """The standard categories to pick from, plus the recipe's own if it isn't one of them
+    (an old category stays selectable until the person moves the recipe)."""
+    choices: list[str] = request.app.state.categories
+    return choices if current in choices else [current, *choices]
+
+
 def edit_page(
     request: Request,
     recipe: dict,
     user: webapp_db.Row,
+    sections: list[str],
     values: dict[str, str],
     errors: dict[str, str] | None = None,
     warnings: dict[str, str] | None = None,
@@ -280,6 +289,7 @@ def edit_page(
             "recipe_id": recipe["id"],
             "recipe_title": recipe["title"],
             "user": user,
+            "sections": sections,
             "values": values,
             "errors": errors or {},
             "warnings": warnings or {},
@@ -305,6 +315,7 @@ def edit_form(
         request,
         recipe,
         user,
+        section_choices(request, recipe["meal_type"]),
         values,
         warnings=recipe_edit.warnings_for(cleaned),
         from_photo=new == "photo",
@@ -325,12 +336,15 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
         (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
     )
     typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    if typed["meal_type"] not in section_choices(request, recipe["meal_type"]):
+        typed["meal_type"] = recipe["meal_type"]  # not one of the categories: keep the old one
     cleaned, errors = recipe_edit.parse_form(typed)
     if errors:
         return edit_page(
             request,
             recipe,
             user,
+            section_choices(request, recipe["meal_type"]),
             typed,
             errors=errors,
             status_code=422,
@@ -342,7 +356,7 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     return redirect(f"/recipes/{recipe_id}?saved=1")
 
 
-DEFAULT_UPLOAD_SECTION = "Uploaded"
+DEFAULT_UPLOAD_SECTION = "Other"
 
 
 def upload_page(
@@ -354,8 +368,7 @@ def upload_page(
     status_code: int = 200,
 ) -> HTMLResponse:
     """The page for adding a recipe from a photo, with what went wrong if something did."""
-    sections = [DEFAULT_UPLOAD_SECTION]
-    sections += [s for s in webapp_db.list_sections(conn, user["id"]) if s not in sections]
+    sections = request.app.state.categories
     return templates.TemplateResponse(
         request,
         "upload_template.html",
@@ -379,7 +392,7 @@ async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Res
     """
     form = await request.form()
     photo = form.get("photo")
-    choices = [DEFAULT_UPLOAD_SECTION, *webapp_db.list_sections(conn, user["id"])]
+    choices = request.app.state.categories
     chosen = form.get("section")
     section = chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_UPLOAD_SECTION
     if not isinstance(photo, UploadFile):
@@ -536,6 +549,7 @@ def create_app(
         configure_logging_from_config(app_config)
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
+        application.state.categories = load_categories()
         application.state.auth_mode = (app_config.get("auth") or {}).get("mode")
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"

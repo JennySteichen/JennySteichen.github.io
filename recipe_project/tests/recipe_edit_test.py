@@ -309,3 +309,14 @@ def test_a_source_can_be_added_changed_and_removed():
     assert removed["credit"] is None
     assert validate_recipe(removed) == []
     assert removed["content_hash"] == recipe["content_hash"]  # the source is not the content
+
+
+def test_the_category_changes_to_the_picked_one_and_blank_keeps_it():
+    old = stored_recipe()
+    assert recipe_to_form(old)["meal_type"] == "Breakfast"
+
+    picked, _ = parse_form(typed(meal_type="Main Dishes"))
+    assert apply_edit(old, picked)["meal_type"] == "Main Dishes"
+
+    blank, _ = parse_form(typed(meal_type=""))
+    assert apply_edit(old, blank)["meal_type"] == "Breakfast"

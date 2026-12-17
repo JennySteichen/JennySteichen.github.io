@@ -1,0 +1,13 @@
+# The categories every recipe is filed under, the same for the whole family. Used by the
+# edit form and photo upload. Not a personal setting: change it for everyone or not at all.
+# Diets such as vegan, keto or raw are tags, not categories. Order here is the order shown.
+- Beverages
+- Breads and Starches
+- Breakfasts
+- Chutneys and Sauces
+- Desserts
+- Lunches
+- Main Dishes
+- Snacks
+- Vegetable Sides
+- Other

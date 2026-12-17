@@ -31,6 +31,7 @@ from astras_recipe_app.schema_validator import validate_recipe
 
 FIELDS = (
     "title",
+    "meal_type",
     "credit",
     "servings",
     "prep_minutes",
@@ -64,6 +65,7 @@ def recipe_to_form(recipe: dict[str, Any]) -> dict[str, str]:
     time = recipe.get("time") or {}
     return {
         "title": recipe["title"],
+        "meal_type": recipe["meal_type"],
         "credit": recipe.get("credit") or "",
         "servings": _number_text(recipe.get("servings")),
         "prep_minutes": _number_text(time.get("prep_minutes")),
@@ -116,6 +118,8 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
             "Give the book or website and its author, not a paragraph."
         )
 
+    section = " ".join(fields.get("meal_type", "").split())
+
     servings = _parse_number(fields.get("servings", ""), "Servings", errors, "servings")
     if servings == 0:
         errors["servings"] = "Servings should be at least 1. Leave it blank if you don't know."
@@ -139,6 +143,7 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
 
     cleaned = {
         "title": title,
+        "meal_type": section or None,
         "credit": credit or None,
         "servings": servings,
         "time": {"prep_minutes": prep, "cook_minutes": cook},
@@ -204,6 +209,8 @@ def apply_edit(old: dict[str, Any], cleaned: dict[str, Any]) -> dict[str, Any]:
     """
     recipe = copy.deepcopy(old)
     recipe["title"] = cleaned["title"]
+    if cleaned["meal_type"]:  # blank keeps the category it has
+        recipe["meal_type"] = cleaned["meal_type"]
     recipe["servings"] = cleaned["servings"]
     recipe["time"] = cleaned["time"]
     recipe["tags"] = cleaned["tags"]

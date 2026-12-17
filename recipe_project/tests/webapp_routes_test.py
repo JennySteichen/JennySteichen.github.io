@@ -847,8 +847,8 @@ def test_the_upload_page_asks_for_a_photo_and_carries_the_copyright_note(
         assert 'type="file"' in page
         assert 'enctype="multipart/form-data"' in page
         assert "protected by copyright" in page
-        assert '<option value="Uploaded"' in page
-        assert '<option value="Breakfast"' in page
+        assert '<option value="Other"' in page
+        assert '<option value="Breakfasts"' in page
         assert "/upload" in client.get("/recipes").text
 
 
@@ -861,7 +861,7 @@ def test_an_uploaded_photo_becomes_a_private_draft_opened_beside_its_photo(
     ):
         sign_in(client, db_path, "User 1")
 
-        response = upload(client, section="Uploaded")
+        response = upload(client, section="Other")
 
         assert response.status_code == 303
         location = response.headers["location"]
@@ -922,7 +922,7 @@ def test_the_chosen_section_is_used_and_an_unknown_one_is_not(
     with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
-        chosen = upload(client, section="Breakfast").headers["location"].split("/")[2]
+        chosen = upload(client, section="Breakfasts").headers["location"].split("/")[2]
         invented = upload(client, section="<script>x</script>").headers["location"].split("/")[2]
 
         conn = webapp_db.init_db(db_path)
@@ -933,8 +933,8 @@ def test_the_chosen_section_is_used_and_an_unknown_one_is_not(
             }
         finally:
             conn.close()
-        assert sections[chosen] == "Breakfast"
-        assert sections[invented] == "Uploaded"
+        assert sections[chosen] == "Breakfasts"
+        assert sections[invented] == "Other"
 
 
 @pytest.mark.parametrize(
@@ -970,7 +970,7 @@ def test_a_form_sent_without_a_photo_is_refused(
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
-        response = client.post("/upload", data={"section": "Uploaded"}, follow_redirects=False)
+        response = client.post("/upload", data={"section": "Other"}, follow_redirects=False)
 
         assert response.status_code == 400
         assert "Choose a photo first." in response.text
@@ -1087,3 +1087,34 @@ def test_a_source_that_is_too_long_is_refused_with_the_form_kept(
         assert response.status_code == 422
         assert "The source is too long" in response.text
         assert "keep this" in response.text
+
+
+def test_the_category_is_picked_from_the_standard_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    soup = full_recipe_json("soup-1", "Lentil Soup", "User 1")
+    soup["meal_type"] = "Desserts"
+    with running_app(tmp_path, monkeypatch, [soup]) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        form = client.get("/recipes/soup-1/edit").text
+        assert '<option value="Desserts" selected>' in form
+        assert '<option value="Main Dishes">' in form
+        assert '<option value="Vegetable Sides">' in form
+
+        save(client, "soup-1", meal_type="Main Dishes")
+        listing = client.get("/recipes").text
+        assert "Main Dishes" in listing
+        assert "Desserts" not in listing
+
+        save(client, "soup-1", meal_type="Made Up")  # not on the list: the category stays
+        assert '<option value="Main Dishes" selected>' in client.get("/recipes/soup-1/edit").text
+
+
+def test_an_old_category_stays_selectable_until_the_recipe_is_moved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    soup = full_recipe_json("soup-1", "Lentil Soup", "User 1")
+    soup["meal_type"] = "Raw"
+    with running_app(tmp_path, monkeypatch, [soup]) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert '<option value="Raw" selected>' in client.get("/recipes/soup-1/edit").text
