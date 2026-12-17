@@ -7,7 +7,7 @@ AWS, that plan gets revised afterward.
 
 **Why now:** [Project_Plan.md](Project_Plan.md) targets a deploy on Dec 21 and the family
 invite on Dec 23 to 24. These are targets, not deadlines: the app goes public only when
-Cognito sign-in and the protection layers are done (section 4), and the invite moves if
+Cognito sign-in and the protection layers are done (section 3), and the invite moves if
 they are not.
 
 ## 1. Roles
@@ -22,8 +22,8 @@ they are not.
 - **Deploy and restore:** both admins have identical, full permissions, including deploying
   and restoring from backup. Neither is primary. To avoid two people changing the server at
   once, whoever starts a deploy or restore tells the other first.
-- **Approving family members:** either admin can mark a person approved in the app.
-  *To confirm: Admin A as the default approver, with Admin B as backup?*
+- **Approving family members:** either admin, by a command run on the server over SSH
+  (section 3).
 - **Billing:** a monthly budget alert (suggest $20) to Admin A.
 
 ## 2. The question: AWS, Cloudflare, or a mix
@@ -49,8 +49,8 @@ Dec 21. The real choice is where each *piece* lives.
 | Domain, DNS, DNSSEC | Cloudflare (done Dec 17) |
 | Front door | Cloudflare HTTPS, DDoS protection and rate limiting, through a Cloudflare Tunnel. The server has no open web ports. |
 | Sign-in | **Amazon Cognito**: Google plus email sign-in for relatives with no Google account. Self-registration off, SMS off, an admin approves each person. |
-| App server | Lightsail |
-| Backups | Cloudflare R2, in a private bucket of their own |
+| App server | Lightsail, in Virginia (`us-east-1`). Currently 512 MB; whether that is enough is still open (section 4). |
+| Backups | Cloudflare R2 or Amazon S3, in a private bucket of their own. Nightly, kept 30 days. An alert if backups grow to several GB. |
 
 **Why Cognito and not Cloudflare Access:** Access is built for companies guarding internal
 tools, not for a family app with its own users, and its free plan ends at 50 users. The app
@@ -93,28 +93,45 @@ App work this needs:
   [Cloudflare Zero Trust plans](https://www.cloudflare.com/plans/sase-zero-trust),
   [domain price comparison](https://costgoat.com/compare/domains/com).
 
-## 3. Decisions to make at the meeting
-
-| # | Decision | Suggestion | Outcome |
-|---|---|---|---|
-| 1 | AWS only, or Cloudflare for domain, sign-in and DNS? | B | Cloudflare for domain, DNS and Tunnel; Cognito for sign-in |
-| 2 | Sign-in methods | Google plus a fallback for people with no Google account (one-time code or email and password) | |
-| 3 | Who approves new family members | Either admin | |
-| 4 | Server size | 1 GB or more, since photo upload runs OCR | |
-| 5 | Where backups go and how long to keep them | Nightly, 30 days, versioned, in a separate bucket from photos | |
-| 6 | Who is told when something breaks | Both admins by email | |
-
-## 4. Work after the meeting
+## 3. Work after the meeting
 
 **Rule:** being deployed and being reachable from the internet are separate milestones.
 The app is not reachable by anyone but the admins until Cognito sign-in and protection
-layers 1 to 6 (section 6) are done. Dec 24 is a target for the invite, not a deadline: if
+layers 1 to 6 (section 5) are done. Dec 24 is a target for the invite, not a deadline: if
 the work is not finished, the invite moves, and no layer is skipped.
+
+### Exception: the sign-in prototype
+
+The first development target is a sign-in-only prototype: two test users sign in through
+Cognito and see a greeting. It may go public through the Tunnel **before** layers 5 and 6
+are done, on these conditions:
+
+- Test identities only. **No real recipes and no real family members.**
+- No uploads, no OCR, no exports: only small pages, so traffic stays tiny.
+- Before the Tunnel is connected: the AWS budget alert, a Lightsail network alarm (an email
+  when outbound traffic passes a set amount), and the login and failed-request rate limits
+  in Nginx and the app.
+
+**This exception ends before any real recipe or real user is added.** By then, every rule
+above applies in full.
+
+**How the prototype is built:** the Cognito sign-in, session and user code is written once,
+inside the existing app package, and the prototype is a small entry point that uses only
+those parts, with its own database file. The real app later uses the same parts in place
+of the stand-in sign-in. The existing users table gets the new columns (Cognito issuer and
+subject, email, approved), so there is one design for both.
+
+**Admin and approval are granted only by hand on the server.** An admin connects with SSH
+and runs a command-line tool to approve a person or make them an admin. No web page, sign-in
+or Cognito setting can grant either. Signing in for the first time creates an unapproved,
+non-admin user.
 
 1. **Done Dec 17:** domain registered with Cloudflare, DNSSEC active.
 2. **Server:** create the Lightsail server. Add Admin B with MFA. Set the budget alerts.
-   Close every inbound port except SSH, and keep Lightsail's browser SSH as a second way
-   in, so a changed home IP address cannot lock us out.
+   Close every inbound port except SSH, on IPv4 and IPv6. SSH is open to any address but
+   accepts **keys only**: each admin has their own key, password login and root login are
+   off. We chose not to restrict SSH by IP address, because home addresses change and
+   could lock us out. Lightsail's browser SSH is a second way in.
 3. **Private deploy:** Nginx and the app running as services, both listening only on the
    server itself. The app runs with test data, and admins reach it only through an SSH
    tunnel. No Cloudflare Tunnel yet, so it has no public address.
@@ -133,16 +150,21 @@ the work is not finished, the invite moves, and no layer is skipped.
 10. **After launch:** layer 7, the automatic cutoff, built and tested with lowered
     thresholds.
 
-## 5. Open questions
+## 4. Open questions
 
-- ~~Is the domain already registered, and where?~~ Registered with Cloudflare on Dec 17.
-- Which relatives have no Google or Microsoft account? We do not know yet. Ask before
-  choosing the fallback in decision 2.
+- **Server size.** The server is 512 MB. Find out whether that, plus a swap file, is enough,
+  or whether it runs out of memory. The sign-in prototype is small and should fit. Photo
+  upload with OCR and PDF generation use much more memory, so test those before they go
+  on the server. Also confirm the plan's monthly transfer allowance in the console: the
+  smallest plans may allow less than 2 TB, and the outbound speed cap (section 5, layer 5)
+  must be set below whatever the allowance is.
+- **Backup size alert.** Decide how to get an alert when backups grow to several GB, in
+  whichever of R2 or S3 we use.
+- Which relatives have no Google or Microsoft account? They will use email sign-in, but it
+  is still worth knowing before the invite.
 - Do we want a "request access" page, or do relatives ask an admin directly?
-- Confirm the Lightsail price in the console before committing. The other prices above were
-  found in public sources and are rough.
 
-## 6. Layered protection
+## 5. Layered protection
 
 Two layers of defense: Cloudflare stops most bad traffic before it arrives, and limits on
 the server cap the damage if something gets through or our own code misbehaves. Based on
@@ -154,11 +176,11 @@ the revised hosting proposal from the Dec 17 review.
 | 2. Tunnel, no open ports | Nothing reaches the server except through Cloudflare | Keep. The strongest piece. |
 | 3. Nginx | Upload size limits and request and connection limits, applied before Python | Keep, with numbers sized for about ten users |
 | 4. App limits | OCR and export concurrency of 1, storage quotas, limits per signed-in user | Keep |
-| 5. Outbound speed cap (tc) | Caps outbound traffic at about 4 Mbit/s, about 1.34 TB a month, below Lightsail's 2 TB allowance | Keep. A few lines of configuration that put a hard limit on what the server can send. |
+| 5. Outbound speed cap (tc) | Caps outbound traffic below the plan's monthly allowance. For a 2 TB allowance, about 4 Mbit/s (about 1.34 TB a month). For a 1 TB allowance, about 2.5 Mbit/s (about 0.8 TB). | Keep. A few lines of configuration that put a hard limit on what the server can send. |
 | 6. Usage tracking and alerts | Counters that survive reboots, plus a Lightsail network alarm, an AWS budget alert and Cloudflare notifications to both admins | Keep. Needed even with the cap, because inbound traffic also uses the allowance. |
-| 7. Automatic cutoff | Stops the tunnel at 1.5 TB | Keep as the last resort. Build it last and test it with lowered thresholds. SSH must keep working so we can recover. |
+| 7. Automatic cutoff | Stops the tunnel at 75% of the plan's monthly allowance (1.5 TB for a 2 TB allowance) | Keep as the last resort. Build it last and test it with lowered thresholds. SSH must keep working so we can recover. |
 
-## 7. Domain notes
+## 6. Domain notes
 
 - **Registrar and DNS:** Cloudflare, registered Dec 17.
 - **DNSSEC: on**, confirmed active in the dashboard. Cloudflare is both registrar and DNS host, so it adds and maintains the DS
