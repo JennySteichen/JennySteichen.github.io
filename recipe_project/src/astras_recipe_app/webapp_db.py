@@ -25,7 +25,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from astras_recipe_app.recipe_ingest import compute_content_hash
-from astras_recipe_app.recipe_merge import merge_into
 
 logger = logging.getLogger(__name__)
 
@@ -605,13 +604,15 @@ def delete_recipe(conn: Connection, recipe_id: str, user_id: int) -> tuple[bool,
 
 
 def merge_recipes(
-    conn: Connection, keep_id: str, other_id: str, user_id: int
+    conn: Connection, keep_id: str, other_id: str, user_id: int, merged: dict
 ) -> tuple[bool, str | None]:
-    """Fold the recipe `other_id` into `keep_id`, then delete it. Only for recipes the user owns.
+    """Save `merged` as the recipe `keep_id`, then delete `other_id`.
 
-    The kept recipe gets the other's sources, credit and notes (recipe_merge.merge_into), and
-    the other's ratings and photo where the kept recipe has none of its own. Everything else
-    of the other goes with it.
+    Only for recipes the user owns.
+
+    `merged` is the finished recipe the person built from the two (recipe_merge); the other's
+    ratings and photo move to the kept recipe where it has none of its own. Everything else of
+    the other goes with it, and its id is recorded so an import doesn't bring it back.
 
     Returns:
         (True, the other's photo file name when it was not moved, so the caller can remove it)
@@ -623,16 +624,13 @@ def merge_recipes(
     rows = {
         row["id"]: row
         for row in conn.execute(
-            "SELECT id, json_blob, photo_file FROM recipes WHERE id IN (?, ?) AND owner_id = ?",
+            "SELECT id, photo_file FROM recipes WHERE id IN (?, ?) AND owner_id = ?",
             (keep_id, other_id, user_id),
         )
     }
     if len(rows) != 2:
         return False, None
 
-    merged = merge_into(
-        json.loads(rows[keep_id]["json_blob"]), json.loads(rows[other_id]["json_blob"])
-    )
     # Marks the kept recipe has no answer for yet move over; the rest go with the other recipe.
     conn.execute(
         "UPDATE OR IGNORE marks SET recipe_id = ? WHERE recipe_id = ?", (keep_id, other_id)
@@ -642,8 +640,14 @@ def merge_recipes(
         conn.execute("UPDATE recipes SET photo_file = ? WHERE id = ?", (spare_photo, keep_id))
         spare_photo = None
     conn.execute(
-        "UPDATE recipes SET content_hash = ?, json_blob = ?, edited_at = ? WHERE id = ?",
+        """
+        UPDATE recipes
+        SET title = ?, meal_type = ?, content_hash = ?, json_blob = ?, edited_at = ?
+        WHERE id = ?
+        """,
         (
+            merged["title"],
+            merged["meal_type"],
             merged["content_hash"],
             json.dumps(merged, ensure_ascii=False),
             datetime.now(UTC).isoformat(),

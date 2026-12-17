@@ -45,7 +45,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from astras_recipe_app import auth, recipe_edit, recipe_photo, webapp_db
+from astras_recipe_app import auth, recipe_edit, recipe_merge, recipe_photo, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.formatting_utils import load_categories
 from astras_recipe_app.logging_utils import configure_logging_from_config
@@ -391,49 +391,94 @@ def delete_recipe(request: Request, recipe_id: str, conn: DbConn, user: CurrentU
     return redirect("/recipes")
 
 
+def merge_page(
+    request: Request,
+    conn: webapp_db.Connection,
+    user: webapp_db.Row,
+    recipe: dict,
+    other: dict | None,
+    chosen: dict[str, str] | None = None,
+    ingredient_picks: list[str] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The merge page: the list of the user's other recipes, or, when `other` is given, the
+    two recipes side by side with the picks made so far (the defaults when there are none)."""
+    context: dict = {
+        "user": user,
+        "recipe_id": recipe["id"],
+        "recipe_title": recipe["title"],
+        "other": other,
+        "errors": errors or {},
+    }
+    if other is None:
+        candidates = webapp_db.list_owned_recipes(conn, user["id"], leave_out=recipe["id"])
+        candidates.sort(
+            key=lambda row: (
+                -SequenceMatcher(None, row["title"].lower(), recipe["title"].lower()).ratio()
+            )
+        )
+        context["candidates"] = candidates
+    else:
+        rows = recipe_merge.field_rows(recipe, other)
+        ingredients = recipe_merge.ingredient_rows(recipe, other)
+        context.update(
+            other_title=other["title"],
+            fields=rows,
+            ingredients=ingredients,
+            picked=chosen or {row["name"]: row["default"] for row in rows},
+            ingredient_picked=ingredient_picks or [row["default"] for row in ingredients],
+        )
+    return templates.TemplateResponse(
+        request, "merge_template.html", context, status_code=status_code
+    )
+
+
 @router.get("/recipes/{recipe_id}/merge", response_class=HTMLResponse)
 def merge_form(
     request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, other: str | None = None
 ) -> HTMLResponse:
-    """Merge another of the user's recipes into this one, in two steps.
+    """Merge another of the user's recipes into this one, with the two side by side.
 
     Without `?other=` the page lists the user's other recipes, the likeliest copies first.
-    With it, the page says exactly what will happen and asks to confirm.
+    With it, the page shows both recipes and the person picks what the merged one says.
     """
     recipe = owned_recipe(conn, recipe_id, user)
     chosen = owned_recipe(conn, other, user) if other and other != recipe_id else None
-    candidates = webapp_db.list_owned_recipes(conn, user["id"], leave_out=recipe_id)
-    candidates.sort(
-        key=lambda row: (
-            -SequenceMatcher(None, row["title"].lower(), recipe["title"].lower()).ratio()
-        )
-    )
-    return templates.TemplateResponse(
-        request,
-        "merge_template.html",
-        {
-            "user": user,
-            "recipe_id": recipe_id,
-            "recipe_title": recipe["title"],
-            "candidates": candidates,
-            "other_id": other if chosen else None,
-            "other_title": chosen["title"] if chosen else None,
-        },
-    )
+    return merge_page(request, conn, user, recipe, chosen)
 
 
 @router.post("/recipes/{recipe_id}/merge")
 async def merge_recipe(
     request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
 ) -> Response:
-    """Fold another of the user's recipes into this one, then delete it; the owner of both only."""
-    owned_recipe(conn, recipe_id, user)
-    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
-    other_id = (fields.get("other") or [""])[0]
-    owned_recipe(conn, other_id, user)
-    merged, spare_photo = webapp_db.merge_recipes(conn, recipe_id, other_id, user["id"])
-    if not merged:
+    """Save the merged recipe the person built from two, then delete the other; the owner of
+    both only.
+
+    The picks are checked like an edit: a merged recipe with no title or no ingredient shows
+    the page again (status 422) with the picks kept.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    fields = {
+        name: values[0]
+        for name, values in parse_qs(
+            (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+        ).items()
+    }
+    other_id = fields.get("other", "")
+    other = owned_recipe(conn, other_id, user)
+    if other_id == recipe_id:
         raise HTTPException(status_code=400, detail="Pick a different recipe to merge")
+
+    chosen, ingredient_picks = recipe_merge.picks_from(fields, recipe, other)
+    values = recipe_merge.merged_form(recipe, other, chosen, ingredient_picks)
+    if values["meal_type"] not in section_choices(request, recipe["meal_type"]):
+        values["meal_type"] = recipe["meal_type"]
+    cleaned, errors = recipe_edit.parse_form(values)
+    if errors:
+        return merge_page(request, conn, user, recipe, other, chosen, ingredient_picks, errors, 422)
+    merged = recipe_merge.with_sources(recipe_edit.apply_edit(recipe, cleaned), other)
+    _, spare_photo = webapp_db.merge_recipes(conn, recipe_id, other_id, user["id"], merged)
     remove_photo(request, spare_photo)
     return redirect(f"/recipes/{recipe_id}?merged=1")
 

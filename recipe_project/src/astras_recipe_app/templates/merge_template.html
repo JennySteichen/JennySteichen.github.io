@@ -5,39 +5,97 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Merge recipes - Family Recipes</title>
   <style>
-    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 600px; }
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: {{ '1100px' if other else '600px' }}; }
     a { color: #1a5f3f; }
     .warning { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
+    .warning ul { margin: 0.25rem 0 0; }
     ul.choices { list-style: none; padding: 0; }
     ul.choices li { border-bottom: 1px solid #ddd; padding: 0.5rem 0; }
     .help { color: #666; font-size: 0.9rem; }
+    .scroll { overflow-x: auto; }
+    table { border-collapse: collapse; width: 100%; }
+    th, td { border-bottom: 1px solid #ddd; padding: 0.5rem 0.6rem; text-align: left; vertical-align: top; }
+    th { background: #f4f4f4; }
+    td.label { font-weight: 600; white-space: nowrap; }
+    td.text { white-space: pre-wrap; }
+    td.empty { color: #888; font-style: italic; }
+    td.same { color: #666; }
+    td label { display: flex; gap: 0.4rem; }
+    td label span { white-space: pre-wrap; }
+    tr.error td { background: #fbe9e7; }
+    h2 { margin-top: 1.75rem; }
     .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
     button { background: #b3261e; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
   </style>
 </head>
 <body>
 <a href="/recipes/{{ recipe_id }}">&larr; Back to the recipe</a>
-<h1>Merge into {{ recipe_title }}</h1>
 
-{% if other_id %}
-  <p>Fold <strong>{{ other_title }}</strong> into <strong>{{ recipe_title }}</strong>?</p>
-  <ul>
-    <li>{{ recipe_title }} stays exactly as it is: its title, ingredients and steps are not changed.</li>
-    <li>From {{ other_title }}, these move over: where it came from, its notes, and the ratings
-      you and others gave it (where there's no rating for {{ recipe_title }} yet).</li>
-    <li>Then {{ other_title }} is deleted for good.</li>
-  </ul>
-  <div class="warning"><strong>This can't be undone.</strong></div>
+{% if other %}
+  <h1>Merge two recipes</h1>
+  <p>Choose, row by row, what the one merged recipe says. The left recipe, <strong>{{ recipe_title }}</strong>,
+  is kept, and <strong>{{ other_title }}</strong> on the right is deleted when you merge. Where the
+  same ingredient is in both, we chose the one with an amount; change it if you like. You can edit
+  the result afterwards.</p>
+
+  {% if errors %}
+    <div class="warning"><strong>This can't be merged yet.</strong> Please fix:
+      <ul>{% for message in errors.values() %}<li>{{ message }}</li>{% endfor %}</ul>
+    </div>
+  {% endif %}
+
   <form method="post" action="/recipes/{{ recipe_id }}/merge">
-    <input type="hidden" name="other" value="{{ other_id }}">
+    <input type="hidden" name="other" value="{{ other.id }}">
+
+    <h2>Details</h2>
+    <div class="scroll"><table>
+      <tr><th></th><th>{{ recipe_title }} (kept)</th><th>{{ other_title }} (deleted)</th><th>Both</th></tr>
+      {% for row in fields %}
+        <tr{% if row.name in errors %} class="error"{% endif %}>
+          <td class="label">{{ row.label }}</td>
+          {% if row.same %}
+            <td class="text">{% if row.left %}<label><input type="radio" name="pick_{{ row.name }}" value="left" checked><span>{{ row.left }}</span></label>{% else %}<span class="empty">(empty)</span><input type="hidden" name="pick_{{ row.name }}" value="left">{% endif %}</td>
+            <td class="same">same</td>
+            <td></td>
+          {% else %}
+            <td>{% if row.left %}<label><input type="radio" name="pick_{{ row.name }}" value="left"{% if picked[row.name] == 'left' %} checked{% endif %}><span>{{ row.left }}</span></label>{% else %}<label class="empty"><input type="radio" name="pick_{{ row.name }}" value="left"{% if picked[row.name] == 'left' %} checked{% endif %}><span>(empty)</span></label>{% endif %}</td>
+            <td>{% if row.right %}<label><input type="radio" name="pick_{{ row.name }}" value="right"{% if picked[row.name] == 'right' %} checked{% endif %}><span>{{ row.right }}</span></label>{% else %}<label class="empty"><input type="radio" name="pick_{{ row.name }}" value="right"{% if picked[row.name] == 'right' %} checked{% endif %}><span>(empty)</span></label>{% endif %}</td>
+            <td>{% if row.both %}<label><input type="radio" name="pick_{{ row.name }}" value="both"{% if picked[row.name] == 'both' %} checked{% endif %}><span>Both</span></label>{% endif %}</td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </table></div>
+
+    <h2>Ingredients</h2>
+    <div class="scroll"><table>
+      <tr><th>{{ recipe_title }} (kept)</th><th>{{ other_title }} (deleted)</th><th>Both</th><th>Leave out</th></tr>
+      {% for row in ingredients %}
+        {% set pick = ingredient_picked[loop.index0] %}
+        <tr{% if 'ingredients' in errors %} class="error"{% endif %}>
+          <td>{% if row.left is not none %}<label><input type="radio" name="ing_{{ loop.index0 }}" value="left"{% if pick == 'left' %} checked{% endif %}><span>{{ row.left }}</span></label>{% endif %}</td>
+          {% if row.same %}
+            <td class="same">same</td><td></td>
+          {% else %}
+            <td>{% if row.right is not none %}<label><input type="radio" name="ing_{{ loop.index0 }}" value="right"{% if pick == 'right' %} checked{% endif %}><span>{{ row.right }}</span></label>{% endif %}</td>
+            <td>{% if row.left is not none and row.right is not none %}<label><input type="radio" name="ing_{{ loop.index0 }}" value="both"{% if pick == 'both' %} checked{% endif %}><span>Both</span></label>{% endif %}</td>
+          {% endif %}
+          <td><label><input type="radio" name="ing_{{ loop.index0 }}" value="none"{% if pick == 'none' %} checked{% endif %}><span>Leave out</span></label></td>
+        </tr>
+      {% endfor %}
+    </table></div>
+
+    <div class="warning"><strong>This can't be undone.</strong> {{ other_title }} is deleted for good.
+      Its ratings and photo move to {{ recipe_title }} where it has none of its own, and its source files are added.</div>
     <div class="actions">
-      <button type="submit">Merge and delete {{ other_title }}</button>
+      <button type="submit">Merge into one recipe</button>
       <a href="/recipes/{{ recipe_id }}/merge">Choose a different recipe</a>
+      <a href="/recipes/{{ recipe_id }}">Cancel</a>
     </div>
   </form>
 {% else %}
-  <p>Is another recipe of yours the same dish? Choose it, and it will be folded into
-  <strong>{{ recipe_title }}</strong>. You can fix any wording afterwards in Edit recipe.</p>
+  <h1>Merge into {{ recipe_title }}</h1>
+  <p>Is another recipe of yours the same dish? Choose it, and you will see the two side by side
+  and pick what the merged recipe says.</p>
   {% if candidates %}
     <ul class="choices">
       {% for row in candidates %}
