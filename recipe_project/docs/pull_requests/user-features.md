@@ -20,14 +20,14 @@ sign-in and hosting come later and replace only the sign-in routes.
 | Sign-in | Stand-in sign-in (`auth.py`, `/login`, `/logout`): a signed cookie and no password, only when `auth.mode: dev` is set, otherwise nobody can sign in. `manage_users add`/`list` | dd17dd5, e5e178e |
 | Share button | "Share with the family" / "Make private" on the owner's recipe page; the list marks private recipes; a readable "Recipe not found" page for browsers, JSON for other clients; a viewport tag so pages fit a phone | 460adb4 |
 | Experience and stars | A `marks` table: each person's experience (made many times, made once, recommended by someone, want to try) and 1 to 5 stars, each with its own "show to the family" switch. The contributor's experience is always public; only the contributor may pick `recommended`; the contributor gives no stars. List filters (All, My 5 stars, Made many times, Want to try); "What the family says" on the recipe page | 3dca2d1, 961b2dd |
-| Print | A "Print or save as PDF" button (`window.print()`, the only JavaScript) and a print stylesheet that leaves just the recipe and the copyright note; the copyright note is on every page and in the saved HTML | bcb2e61 |
+| Print | A "Print or save as PDF" button (`window.print()`, the only JavaScript) and a print stylesheet that leaves just the recipe and the copyright note; the copyright note is on every page and in the saved HTML, written once and cut to one line later | bcb2e61, 451e59d |
 | Edit | `recipe_edit.py` (reads the form with the same ingredient parsing as ingest, errors stop a save, warnings never do) and the edit form on the recipe page, owner only. Edited recipes are marked so a re-import does not undo the edit. New optional recipe fields: `notes` and `credit` (shown as Source) | bd0aa67, 4862ddd |
 | Photo upload | `/upload` reads a photo of a recipe with Tesseract into a private draft (`recipe_photo.py`) and opens it in the edit form beside the photo; the photo stays in `uploads/` beside the database and only its owner can open it. Servings are always optional, and a save returns to the recipe page. New pinned dependency `python-multipart` | cb59419, 1816d99 |
 | Ingredient parsing | A size such as `8 inches long` is no longer a second ingredient; an ingredient wrapped onto the next line is joined to the one before it | a2a1a78 |
 | Categories | A Category dropdown in the edit form, from one shared list in `config/categories.yaml`; photo upload uses the same list | 4c68900 |
-| Delete and merge | The owner can delete a recipe for good (after a confirm page) or merge two of their own recipes on a side-by-side page where they pick, field by field and ingredient by ingredient, what the merged recipe says (`recipe_merge.py`); a deleted recipe is recorded so an import does not bring it back | 7f61ae6, the merge commit |
+| Delete and merge | The owner can delete a recipe for good (after a confirm page) or merge two of their own recipes on a side-by-side page where they pick, field by field and ingredient by ingredient, what the merged recipe says (`recipe_merge.py`); a deleted recipe is recorded so an import does not bring it back | 7f61ae6, d3fc6a3 |
 | Layout | The nine HTML templates move to `src/astras_recipe_app/templates/` | e0d983d |
-| Docs | Plan_Log entries, the roadmap and this description | the docs commit |
+| Docs | Plan_Log entries, the roadmap and this description | 451e59d |
 
 ## Reviewing
 
@@ -101,7 +101,7 @@ builds on them. Two places deserve the closest look:
 
 ## How it was checked
 
-- **Tests:** 839 pass and 1 is skipped (it needs the real Tesseract program and is skipped when
+- **Tests:** 840 pass and 1 is skipped (it needs the real Tesseract program and is skipped when
   `tesseract` is not on the path), with 91% coverage (80% floor). New tests cover the new
   database tables, who can see and change what for the owner, another user and nobody signed in,
   bad form input, bad and oversized uploads, the merge logic and a deleted recipe staying deleted.
@@ -147,7 +147,5 @@ list of unknown ingredients; two-page recipes; adding a recipe from scratch or f
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 839 tests pass with 91%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 840 tests pass with 91%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 839 tests, coverage 91% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 840 tests, coverage 91% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -229,7 +229,7 @@ today is local work only. In order:
       earlier text; the `processing`, `logging` and `parsing` settings are now the
       example's, so a personal change there would need redoing. The committed
       example file was restored from git and never changed.
-11. **Delete and merge** for the recipes a person contributed. **Done** (839
+11. **Delete and merge** for the recipes a person contributed. **Done** (840
     tests pass, coverage 91%, ruff and ty clean). Delete was tried in a browser
     and works. The first merge (keep one recipe, fold the other in) was tried on
     two dosa recipes and rejected the same day: the copy with the measured salt
