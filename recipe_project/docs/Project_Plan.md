@@ -134,7 +134,7 @@ Who sees them:
 - The contributor doesn't star their own recipe.
 
 Where they show: a "Your rating" box at the top of the recipe page (the
-dropdown and the stars, saved with one tap), and filters in search for **my
+dropdown and the stars, saved with a Save button), and filters in search for **my
 5 stars**, **made often** and **want to try**, which combine with the diet,
 quick and fridge filters. The recipe edit form shows the same `experience`
 dropdown for the contributor. Existing recipes have no experience until their
@@ -151,9 +151,9 @@ menus, buttons and ratings. There is no separate download button: a file of the
 recipe's data (JSON) means nothing to most people. A one-click PDF made on the
 server is in step 7.
 
-**Copyright disclaimer.** A line in the footer and on the upload page: recipes
-uploaded from books or websites are for the family's private use, and sharing
-beyond the family is the uploader's responsibility. The wording is still to be written.
+**Copyright disclaimer.** One line in the footer of every page, including the upload
+page: "These recipes may be protected by copyright. Please don't share them outside
+the family." Kept to one line so the pages stay uncluttered. User 3 still has to approve the wording.
 
 **Missing or unclear parts.** The edit form won't save a recipe without a title
 and at least one ingredient, and it highlights empty or suspicious fields (a

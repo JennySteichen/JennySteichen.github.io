@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-15. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-16. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -17,13 +17,13 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 1. Recipe import and browsing | 🟢 Done, PR not merged | Branch `feat/recipe_project` (foundation PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
 | 2. Ingredients and nutrition | 🟢 Done, PR waiting on review | Branch `feat/nutrition-info`. Nutrition stated, calculated (every counted ingredient known) or unavailable; most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
 | 3. Menu documents | 🟢 Done, PR waiting on review | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
-| 4. Family app online | 🔴 Not started | Planned in detail for Christmas 2026 (see the plan). |
+| 4. Family app online | 🟡 In progress | The parts that need no AWS are built on branch `feat/user-features` (description in `docs/pull_requests/user-features.md`): owners and sharing, a stand-in sign-in, experience and stars, print, edit, photo upload, categories, delete and merge. Still to do without AWS: help page, diet tags and profile, fridge search, Quick filter, unknown-ingredient list. **Blocked on the domain and AWS logins** (waiting on a colleague, planned for Dec 13 to 14): Cognito sign-in, Lightsail, HTTPS, backups. Deploy is planned for Dec 21. |
 | 5. Menus in the app | 🔴 Not started | Includes menus by day and meal, deferred 2026-12-13. |
 | 6. Recipe data cleanup | 🟡 Ongoing | See the follow-up lists below. |
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 622 tests, coverage 90% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 839 tests, coverage 91% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -40,6 +40,17 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`, the CI
   workflow, and the move into the `src/astras_recipe_app/` layout. Left: the
   PR itself.
+- **User features** (branch `feat/user-features`, from `feat/code-standards`;
+  description in `docs/pull_requests/user-features.md`): built and committed
+  2026-12-16, see the plan below. Left: push, open the PR, try the photo upload
+  with a real phone photo and the newest pages (delete, merge) in a browser.
+  The PR stacks on the earlier ones, which still wait for review.
+- **AWS.** The domain and logins are still pending, so nothing in the
+  deployment part of step 4 has started. It is now the critical path: deploy
+  is planned for Dec 21, and real sign-in (Cognito) has to exist before anyone
+  but the owner can use the app. Decision point: if there is still no access on
+  Dec 18, choose between making the accounts ourselves and a smaller first
+  launch.
 
 ---
 
@@ -118,8 +129,8 @@ today is local work only. In order:
      side) plus Save, with the guideline as a tooltip on the question; "What
      the family says" (others only) sits above Nutrition; the page no longer
      shows source files (they stay in the recipe's JSON).
-   - Not done: a rating saves with a button, not on one tap as the plan says.
-     Not tried in a browser yet.
+   - A rating saves with a Save button, not on one tap; decided 2026-12-16 that
+     this is fine and the plan now says so.
 6. **Print page and copyright disclaimer.** **Done** (715 tests pass):
    - Print: one "Print or save as PDF" button (`window.print()`, the one bit
      of JavaScript) and a print stylesheet that hides the back link, sharing
@@ -128,8 +139,10 @@ today is local work only. In order:
      nothing to most users); the print dialog's Save as PDF covers saving. A
      one-click PDF made on the server needs a PDF library: step 7.
    - Copyright note (`disclaimer_partial.html`) at the foot of every page and
-     of the saved HTML. The wording is a draft for User 3 to approve. The
-     upload page doesn't exist yet; it gets the same partial when it does.
+     of the saved HTML, the upload page included. It was first three lines and
+     was cut to one on 2026-12-16 ("These recipes may be protected by copyright.
+     Please don't share them outside the family."), to keep the pages clean. The
+     wording is a draft for User 3 to approve.
 7. **The edit form with required-field checks.** **Done** (758 tests pass,
    coverage 90.9%, ruff and ty clean; not yet tried in a browser):
    - "Edit recipe" link on the owner's recipe page; `GET/POST
@@ -161,8 +174,8 @@ today is local work only. In order:
      calculated record is dropped when the ingredients or servings change and
      the page says "not available" until it is calculated again (phase 2);
      nutrition the recipe stated is kept.
-   - Not done: changing a recipe's section (meal type), and adding a recipe
-     from scratch.
+   - Changing a recipe's category was added later the same day (step 10).
+     Not done: adding a recipe from scratch.
 8. **Photo upload and OCR.** **Done** (796 tests pass, 1 skipped, coverage
    91.2%, ruff and ty clean; also run end to end with the real Tesseract on a
    rendered recipe image; not yet tried with a phone photo):
@@ -185,6 +198,66 @@ today is local work only. In order:
      `pip install -e ".[dev]"`.
    - Not done: a recipe on two pages (phase 2), photos of dishes, deleting a
      photo, S3 storage (the plan drops it first if time is short).
+9. **Two ingredient import bugs**, found in a gazpacho recipe in the browser.
+   **Done**:
+   - `1 cucumber, 8 inches long, ...` was flagged "two ingredients on one
+     line" because `8 inches` looked like a second amount. A size in inches no
+     longer counts (`has_second_amount`).
+   - An ingredient wrapped onto the next line in the source (`1 small onion
+     (white or red),` then `peeled and roughly cut into chunks`) was read as two
+     ingredients. A line is now joined to the one before it when that one ends
+     in a comma and the new line has no amount (`recipe_ingest._wraps_ingredient`).
+   - Recipes already in the database keep what they had: the fix is for newly
+     imported recipes, and an edit and save re-reads the lines.
+10. **Category in the edit form.** **Done** (818 tests pass):
+    - A Category dropdown in the edit form moves a recipe to another category
+      (the stored recipe and the list both change). The first version listed only
+      the categories already in use, so with one category it was a one-item list;
+      it now comes from a fixed list.
+    - The list is shared by the whole family, so it is the reviewed file
+      `config/categories.yaml` and not a personal setting: Beverages, Breads and
+      Starches, Breakfasts, Chutneys and Sauces, Desserts, Lunches, Main Dishes,
+      Snacks, Vegetable Sides, Other. Diets such as vegan, keto and raw are tags,
+      not categories (they go with the diet tags in step 4). Nobody can add a
+      category. A missing or malformed file stops the app with a message.
+    - Photo upload offers the same list and files into Other by default (it was
+      Uploaded). A recipe in an old category keeps it, selectable, until moved.
+      A `Vegetables` folder and the `Salad` label now become Vegetable Sides.
+    - A slip while doing this: a text replace meant to remove an unwanted
+      setting from the config files also deleted everything below `sections:` in
+      the two local ignored files. They were rebuilt from the example file and the
+      earlier text; the `processing`, `logging` and `parsing` settings are now the
+      example's, so a personal change there would need redoing. The committed
+      example file was restored from git and never changed.
+11. **Delete and merge** for the recipes a person contributed. **Done** (839
+    tests pass, coverage 91%, ruff and ty clean). Delete was tried in a browser
+    and works. The first merge (keep one recipe, fold the other in) was tried on
+    two dosa recipes and rejected the same day: the copy with the measured salt
+    and oil was the one deleted. Replaced by a side-by-side merge (below).
+    - Delete: a confirm page, then the recipe, everyone's ratings of it and its
+      photo file are erased for good (decided: no undo). The id is recorded in
+      `deleted_recipes` so importing the original file again does not bring it
+      back.
+    - Merge: choose another of your own recipes (the likeliest copies first by
+      title) and the two are shown side by side. Each detail (title, category,
+      source, servings, times, tags, directions, notes) has a choice of the left
+      or the right, and tags and notes also "both". The ingredient lists are lined
+      up one row per ingredient: identical lines share a row, and lines for the
+      same food (`salt to taste` and `1 tsp salt`, matched by name) share a row
+      whose default is the line with an amount; a line only one recipe has is kept
+      by default; every row can be left out. The left recipe (the one you started
+      from) is kept and the right one is deleted for good when you press the
+      button, after the same checks as an edit (a merged recipe with no title or
+      no ingredient comes back to the page with what to fix). Its source files are
+      added, and its ratings and photo move over where the kept recipe has none.
+      Logic in `recipe_merge.py`.
+    - Owner only for both recipes: 404 if the user can't see a recipe, 403 if they
+      can but don't own it. Logic in `recipe_merge.py` (plain dicts) and
+      `webapp_db.merge_recipes` and `delete_recipe`.
+12. **Templates in their own folder.** **Done**: the nine HTML pages moved from
+    beside the Python modules to `src/astras_recipe_app/templates/`, with the
+    template folder, package data and layout in `CODE_STANDARDS.md` following. No
+    file contents changed. File names kept (with the `_template` suffix).
 
 ---
 

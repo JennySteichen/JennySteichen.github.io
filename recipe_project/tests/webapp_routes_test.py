@@ -582,7 +582,7 @@ def test_every_page_carries_the_copyright_note(
         pages += [client.get("/recipes").text, client.get("/recipes/soup-1").text]
 
         for page in pages:
-            assert "private use" in page
+            assert "outside the family" in page
             assert "protected by copyright" in page
 
 
@@ -1182,31 +1182,77 @@ def test_deleting_and_merging_need_a_sign_in(
             assert client.post(path, follow_redirects=False).headers["location"] == "/login"
 
 
-def test_merging_lists_likely_copies_first_asks_then_folds_the_other_in(
+def dosas() -> list[dict]:
+    """Two copies of one dish: one with salt and oil to taste, one with amounts."""
+    from astras_recipe_app.ingredient_parsing import parse_ingredient_line
+
+    crepes = full_recipe_json("dosa-1", "Dosa Crepes", "User 1")
+    wraps = full_recipe_json("dosa-2", "Dosa Wraps", "User 1")
+    crepes["ingredients"] += [parse_ingredient_line(x) for x in ("salt to taste", "oil")]
+    wraps["ingredients"] += [parse_ingredient_line(x) for x in ("1 tsp salt", "2 Tbsp oil")]
+    wraps["notes"] = "Chill it."
+    return [crepes, wraps, full_recipe_json("pie-1", "Apple Pie", "User 1")]
+
+
+def test_merging_lists_likely_copies_first_then_shows_the_two_side_by_side(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    recipes = two_gazpachos()
-    recipes[1]["notes"] = "Chill it."
-    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+    with running_app(tmp_path, monkeypatch, dosas()) as (client, db_path):
         sign_in(client, db_path, "User 1")
-        assert 'href="/recipes/gaz-1/merge"' in client.get("/recipes/gaz-1").text
+        assert 'href="/recipes/dosa-1/merge"' in client.get("/recipes/dosa-1").text
 
-        choose = client.get("/recipes/gaz-1/merge").text
-        assert choose.index("Gazpacho Soup") < choose.index("Apple Pie")
-        assert "?other=gaz-2" in choose
+        choose = client.get("/recipes/dosa-1/merge").text
+        assert choose.index("Dosa Wraps") < choose.index("Apple Pie")
+        assert "?other=dosa-2" in choose
 
-        confirm = client.get("/recipes/gaz-1/merge?other=gaz-2").text
-        assert "can't be undone" in confirm
-        assert 'name="other" value="gaz-2"' in confirm
-        assert client.get("/recipes/gaz-2").status_code == 200  # asking merges nothing
+        page = client.get("/recipes/dosa-1/merge?other=dosa-2").text
+        assert "salt to taste" in page
+        assert "1 tsp salt" in page
+        assert "2 Tbsp oil" in page
+        assert 'name="other" value="dosa-2"' in page
+        assert "can't be undone" in page
+        # the line with an amount is chosen to start with
+        assert 'name="ing_2" value="right" checked' in page
+        assert 'name="ing_2" value="left" checked' not in page
+        assert client.get("/recipes/dosa-2").status_code == 200  # looking merges nothing
 
-        done = client.post("/recipes/gaz-1/merge", data={"other": "gaz-2"}, follow_redirects=False)
 
-        assert done.headers["location"] == "/recipes/gaz-1?merged=1"
-        page = client.get(done.headers["location"]).text
+def test_merging_keeps_the_lines_the_person_picked_and_deletes_the_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, dosas()) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        done = client.post(
+            "/recipes/dosa-1/merge",
+            data={"other": "dosa-2", "ing_2": "left", "pick_title": "right"},
+            follow_redirects=False,
+        )
+
+        assert done.headers["location"] == "/recipes/dosa-1?merged=1"
+        page = " ".join(client.get(done.headers["location"]).text.split())
         assert "Merged." in page
-        assert "Chill it." in page
-        assert client.get("/recipes/gaz-2").status_code == 404
+        assert "Dosa Wraps" in page  # the title was taken from the other
+        assert "tsp salt" in page  # the line with an amount was the default
+        assert "Tbsp oil" not in page  # the person kept `oil`
+        assert "Chill it." in page  # notes: only the other has them
+        assert client.get("/recipes/dosa-2").status_code == 404
+        assert "Dosa Crepes" not in client.get("/recipes").text
+
+
+def test_a_merge_with_no_ingredient_shows_the_page_again_and_changes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, dosas()) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        leave_out = {f"ing_{i}": "none" for i in range(3)}
+
+        response = client.post("/recipes/dosa-1/merge", data={"other": "dosa-2", **leave_out})
+
+        assert response.status_code == 422
+        assert "be merged yet" in response.text
+        assert "Add at least one ingredient" in response.text
+        assert client.get("/recipes/dosa-2").status_code == 200
 
 
 def test_a_bad_merge_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1217,3 +1263,19 @@ def test_a_bad_merge_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
         assert client.post("/recipes/gaz-1/merge", data={}).status_code == 404
         assert client.get("/recipes/gaz-1/merge?other=gaz-1").status_code == 200
         assert client.get("/recipes/gaz-2").status_code == 200
+
+
+def test_the_copyright_wording_is_written_once_and_every_page_includes_it() -> None:
+    """One place holds the copyright note, so no page can show a different one."""
+    partial = "disclaimer_partial.html"
+    pages = sorted(webapp.TEMPLATE_DIR.glob("*.html"))
+    assert len(pages) > 1
+
+    for page in pages:
+        text = page.read_text(encoding="utf-8")
+        if page.name == partial:
+            assert "protected by copyright" in text
+            continue
+        assert f'{{% include "{partial}" %}}' in text, f"{page.name} has no copyright note"
+        for wording in ("protected by copyright", "outside the family"):
+            assert wording not in text.lower(), f"{page.name} has its own copyright wording"
