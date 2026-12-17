@@ -12,7 +12,7 @@ logger = logging.getLogger(__name__)
 
 # The template sits next to this file. Recipe JSON comes from config paths.json_recipe_dir and
 # the HTML pages go to paths.html_dir.
-template_dir = Path(__file__).resolve().parent
+template_dir = Path(__file__).resolve().parent / "templates"
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)

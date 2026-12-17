@@ -55,7 +55,7 @@ from astras_recipe_app.render_recipe_html import (
     star_text,
 )
 
-TEMPLATE_DIR = Path(__file__).resolve().parent
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity

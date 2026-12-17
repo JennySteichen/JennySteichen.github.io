@@ -9,7 +9,7 @@ from pathlib import Path
 
 from astras_recipe_app.render_recipe_html import render_recipe_html, star_text
 
-TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "src" / "astras_recipe_app"
+TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "src" / "astras_recipe_app" / "templates"
 
 RECIPE = {
     "id": "oat-bake-1",
