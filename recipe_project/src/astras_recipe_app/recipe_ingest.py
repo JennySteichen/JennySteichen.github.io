@@ -177,6 +177,14 @@ def starts_with_quantity(line: str) -> bool:
     return bool(_QUANTITY_START_RE.match(line))
 
 
+def _wraps_ingredient(ingredients: list[dict[str, Any]], line: str) -> bool:
+    """True when `line` is the rest of the ingredient before it, which was hard-wrapped: that
+    one ends with a comma and this one opens with no amount."""
+    if not ingredients or ingredients[-1].get("kind") == "heading":
+        return False
+    return ingredients[-1]["raw_text"].rstrip().endswith(",") and not starts_with_quantity(line)
+
+
 def clean_lines(text: str) -> list[str]:
     """The non-blank lines of a text, stripped, without any byte-order mark."""
     # "﻿" is a byte-order mark some editors put at the start of a file;
@@ -837,6 +845,10 @@ def parse_recipe_block(
                 logger.debug("Not an ingredient, dropped: %s", line)
             elif is_ingredient_heading(line):
                 ingredients.append(parse_ingredient_heading(line))  # "Spices", "Optional:"
+            elif _wraps_ingredient(ingredients, line):
+                # "1 small onion (white or red)," then "peeled and cut into chunks".
+                joined = f"{ingredients[-1]['raw_text']} {line}"
+                ingredients[-1] = parse_ingredient_line(joined)
             else:
                 # Two ingredients run together on one line become two.
                 ingredients.extend(

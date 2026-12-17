@@ -857,3 +857,22 @@ def test_writing_one_recipe_leaves_the_others_indexed():
     record_written_recipe(by_source, by_hash, "b.txt", stew, Path("stew.json"), "Soups")
 
     assert sorted(by_hash) == ["soup", "stew"]
+
+
+def test_an_ingredient_wrapped_onto_the_next_line_is_joined():
+    recipe = _parse(
+        [
+            "Gazpacho",
+            "Ingredients",
+            "1 small mild onion (white or red),",
+            "peeled and roughly cut into chunks",
+            "1 clove garlic",
+            "Instructions",
+            "Blend.",
+        ]
+    )
+    onion, garlic = recipe["ingredients"]
+    assert (
+        onion["raw_text"] == "1 small mild onion (white or red), peeled and roughly cut into chunks"
+    )
+    assert garlic["raw_text"] == "1 clove garlic"
