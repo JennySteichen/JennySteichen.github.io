@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete a recipe - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 600px; }
+    a { color: #1a5f3f; }
+    .warning { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
+    ul.choices { list-style: none; padding: 0; }
+    ul.choices li { border-bottom: 1px solid #ddd; padding: 0.5rem 0; }
+    .help { color: #666; font-size: 0.9rem; }
+    .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+    button { background: #b3261e; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+  </style>
+</head>
+<body>
+<a href="/recipes/{{ recipe_id }}">&larr; Back to the recipe</a>
+<h1>Delete {{ recipe_title }}?</h1>
+<div class="warning">
+  <strong>This can't be undone.</strong> The recipe is erased for good, and so is everyone's
+  rating of it, along with any photo you uploaded for it.
+</div>
+<form method="post" action="/recipes/{{ recipe_id }}/delete">
+  <div class="actions">
+    <button type="submit">Delete for good</button>
+    <a href="/recipes/{{ recipe_id }}">Cancel</a>
+  </div>
+</form>
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

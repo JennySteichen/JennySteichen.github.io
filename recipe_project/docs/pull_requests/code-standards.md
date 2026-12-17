@@ -13,7 +13,7 @@ listed under "Behavior that changes", no function behaves differently.
 
 | Area | What | Commits |
 |---|---|---|
-| Contributor | `contributor` is a required setting in `config/config.yaml`, not a name written in the code. If it is missing, the command asks for a name; with nobody to ask, it stops with an error. `recipe_ingest` uses it, and so does `recipe_dedup` when it writes a consolidated collection (a final commit fixes dedup, which had lost the name) | a7befce, (this commit) |
+| Contributor | `contributor` is a required setting in `config/config.yaml`, not a name written in the code. If it is missing, the command asks for a name; with nobody to ask, it stops with an error. `recipe_ingest` uses it, and so does `recipe_dedup` when it writes a consolidated collection | a7befce, 453d1b3 |
 | Real names | Names of a recipe author, a blog, a chocolatier and a meal-plan author are replaced by made-up names in a code comment, two tests and the Plan_Log; a real blog address in a test becomes `example.com`. Nothing else in the tests changes | db97df5 |
 | Docstrings | Ruff checks that public classes, methods and functions have a docstring (tests are exempt). The 43 missing docstrings are written in 14 modules | d261311 |
 | Standards | `CODE_STANDARDS.md` gets the target project layout, code organization, configuration, types and docstrings, errors and logging, data integrity, naming and visibility, branches and PRs, and CI. Coverage is defined as line coverage and quoted as a whole percentage | 81d2a4a |
@@ -27,8 +27,11 @@ listed under "Behavior that changes", no function behaves differently.
 | Exceptions | The `.docx` fallback catches only the errors a damaged file raises. Ruff's `BLE001` now allows a broad `except Exception` only where one file or recipe is isolated from a batch, with a reason beside it | 4d89a0f |
 | Test order | `pytest-randomly` shuffles the tests on every run. Ten random orders and each test file on its own pass | ee7cfab |
 | Type hints | All functions in `src/` (about 275 hints in nine modules) are typed, and ruff's `ANN` rules require it from now on | e387316, b7389b9, cd8d25d, 2f8fae1, 42e41b7 |
-| Config | The log file, menu documents, nutrition review, HTML pages and database are `paths` settings in `config.yaml` instead of folders written in the code; where the config file itself is gets one definition (`ASTRAS_RECIPE_CONFIG`, else the project's own). A test fails if a location is written in code again | (this commit) |
-| Docs | README gets an "Ingest recipes" section and a note on where `config.yaml` is found; two docstrings corrected; the final version of this description | (this commit) |
+| Python version | `requires-python` and ruff's target move from 3.12 to 3.14, the only version run locally and in CI | e1fd3ec |
+| Pinned versions | Every dependency in `pyproject.toml` is pinned to an exact version, `httpx2` has a comment, and the CI actions are pinned to commit hashes | fb7d7dc |
+| Config | The log file, menu documents, nutrition review, HTML pages and database are `paths` settings in `config.yaml` instead of folders written in the code; where the config file itself is gets one definition (`ASTRAS_RECIPE_CONFIG`, else the project's own). A test fails if a location is written in code again | 8c46e88 |
+| Review fixes | A missing reviewed data file stops the command instead of being skipped; one name for the config path; one rule for the nutrition settings in every command (a USDA folder needs a cache setting) | 3a04585, 4f1c429 |
+| Docs | README gets an "Ingest recipes" section and a note on where `config.yaml` is found; two docstrings corrected | c8bfc72 |
 
 ## Reviewing
 

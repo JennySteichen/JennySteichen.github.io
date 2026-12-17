@@ -522,6 +522,38 @@ def test_consolidated_recipes_are_credited_to_the_contributor(tmp_path):
     assert {r["contributor"] for r in credited} == {"User 2"}
 
 
+def test_a_consolidated_recipe_id_comes_from_its_source_and_title():
+    first = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/a.txt")
+    same_name = make_recipe("Oat Bake", ["1 cup rice"], ["1) Boil."], "Recipes/b.txt")
+
+    ids = [r["id"] for r in consolidate(analyze([first, same_name]), contributor="User 1")]
+
+    assert len(set(ids)) == 2
+    assert all(i.startswith("oat-bake-") for i in ids)
+    assert ids == [r["id"] for r in consolidate(analyze([first, same_name]), contributor="User 1")]
+
+
+def test_two_recipes_with_one_source_and_title_still_get_different_ids():
+    first = make_recipe("Notes", OATS, OATS_STEPS, "Recipes/a.txt")
+    second = make_recipe("Notes", ["1 cup rice"], ["1) Boil."], "Recipes/a.txt")
+
+    ids = [r["id"] for r in consolidate(analyze([first, second]), contributor="User 1")]
+
+    assert len(set(ids)) == 2
+
+
+def test_consolidating_twice_gives_every_recipe_the_same_id(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+    write_txt(src / "Breakfasts" / "Granola.txt", "Granola", OATS, [*OATS_STEPS, "Cool."])
+
+    def ids(out):
+        run(src, tmp_path / "report", {".txt"}, out, contributor="User 1")
+        return sorted(json.loads(p.read_text(encoding="utf-8"))["id"] for p in out.rglob("*.json"))
+
+    assert ids(tmp_path / "out1") == ids(tmp_path / "out2")
+
+
 def test_run_writes_the_contributor_on_consolidated_recipes(tmp_path):
     src = tmp_path / "Recipes"
     write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)

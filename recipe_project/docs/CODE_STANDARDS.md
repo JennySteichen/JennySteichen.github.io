@@ -124,7 +124,8 @@ astras-recipe-app/
 │       ├── recipe_ingest.py, ingredient_parsing.py, ...   # recipe processing and validation
 │       ├── webapp_db.py     # SQLite queries and persistence
 │       ├── config_utils.py  # loads and validates runtime settings
-│       └── *.html, recipe_schema.json                     # templates and schema it reads
+│       ├── recipe_schema.json                             # the schema it reads
+│       └── templates/       # the web pages (Jinja2 HTML), one file per page
 └── tests/
     ├── recipe_ingest_test.py
     └── webapp_db_test.py

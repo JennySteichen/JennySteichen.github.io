@@ -6,7 +6,13 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-from astras_recipe_app.formatting_utils import SectionRules, hidden_sections, normalize_meal_type
+from astras_recipe_app.config_utils import ConfigError
+from astras_recipe_app.formatting_utils import (
+    SectionRules,
+    hidden_sections,
+    load_categories,
+    normalize_meal_type,
+)
 
 
 @pytest.mark.parametrize(
@@ -73,3 +79,30 @@ def test_collections_are_hidden_sections():
 def test_no_hidden_sections_configured():
     assert hidden_sections({}) == frozenset()
     assert hidden_sections({"sections": {"hidden": None}}) == frozenset()
+
+
+def test_the_family_categories_come_from_the_shared_file(tmp_path):
+    categories = load_categories()
+    assert categories[0] == "Beverages"
+    assert categories[-1] == "Other"
+    assert "Vegetable Sides" in categories
+    assert "Vegan" not in categories
+    assert len(categories) == len(set(categories))
+    assert normalize_meal_type("Vegetables") == "Vegetable Sides"
+
+    mine = tmp_path / "categories.yaml"
+    mine.write_text("- Soups\n- ' Other '\n", encoding="utf-8")
+    assert load_categories(mine) == ["Soups", "Other"]
+
+
+@pytest.mark.parametrize("text", ["Soups: yes\n", "- Soups\n- 3\n", "- ''\n", "a: [\n"])
+def test_a_bad_categories_file_is_an_error(tmp_path, text):
+    path = tmp_path / "categories.yaml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_categories(path)
+
+
+def test_a_missing_categories_file_is_an_error(tmp_path):
+    with pytest.raises(ConfigError):
+        load_categories(tmp_path / "none.yaml")

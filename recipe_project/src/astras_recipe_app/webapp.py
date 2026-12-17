@@ -1,16 +1,16 @@
 """
 Local recipe browser (MVP).
 
-Read-only: lists recipes and shows recipe detail pages, reusing the same
-Jinja2 template render_recipe_html.py uses for static HTML export. No
-auth, no upload, no cloud -- this is Implementation Order step 2 of
-docs/recipe_app_aws_hosting_plan.md. Everything after this (ownership,
-upload, sharing, deploy) builds on top of it.
+Lists recipes and shows recipe detail pages, reusing the same Jinja2 template
+render_recipe_html.py uses for static HTML export. No upload, no cloud -- this is
+Implementation Order step 2 of docs/recipe_app_aws_hosting_plan.md. Everything
+after this (upload, editing, deploy) builds on top of it.
 
-Authentication is intentionally out of scope for this local-only
-placeholder. Keep the server bound to 127.0.0.1; do not expose it on a
-network or deploy it publicly until authentication and authorization are
-implemented.
+Sign-in is a stand-in (see auth.py): pick a user, no password. Keep the
+server bound to 127.0.0.1; do not expose it on a network or deploy it publicly
+until Cognito replaces it. Each recipe has an owner and is `private` (only its
+owner sees it) or `family` (everyone signed in sees it); the list and detail
+pages show only what the signed-in user may see.
 
 Adding recipes and running the web app are deliberately two separate
 steps. This file only ever *reads* from data/webapp.db -- it never
@@ -32,30 +32,66 @@ Then open http://127.0.0.1:8000/
 
 from collections import defaultdict
 from contextlib import asynccontextmanager
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any
+from urllib.parse import parse_qs
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.concurrency import run_in_threadpool
+from fastapi.exception_handlers import http_exception_handler
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from astras_recipe_app import webapp_db
+from astras_recipe_app import auth, recipe_edit, recipe_merge, recipe_photo, webapp_db
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
+from astras_recipe_app.formatting_utils import load_categories
 from astras_recipe_app.logging_utils import configure_logging_from_config
-from astras_recipe_app.render_recipe_html import build_instruction_blocks, format_quantity
+from astras_recipe_app.render_recipe_html import (
+    build_instruction_blocks,
+    format_quantity,
+    star_text,
+)
 
-TEMPLATE_DIR = Path(__file__).resolve().parent
+TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity
+templates.env.filters["stars"] = star_text
 
 router = APIRouter()
 
+# How each stored experience reads on the page. The contributor can choose all four; everyone
+# else is offered the ones that fit someone trying another person's recipe.
+EXPERIENCE_LABELS = {
+    "made_often": "Made many times",
+    "made_once": "Made once",
+    "recommended": "Someone else made it and recommended it",
+    "to_try": "Want to try",
+}
+LIST_FILTERS = {
+    "stars5": "My 5 stars",
+    "made_often": "Made many times",
+    "want_to_try": "Want to try",
+}
+
+
+def experience_choices(is_contributor: bool) -> list[tuple[str, str]]:
+    """The (stored value, label) pairs offered in the experience menu."""
+    return [
+        (value, EXPERIENCE_LABELS[value])
+        for value in webapp_db.EXPERIENCES
+        if is_contributor or value not in webapp_db.CONTRIBUTOR_ONLY_EXPERIENCES
+    ]
+
 
 def get_db(request: Request):
-    """Per-request SQLite connection (sqlite3 connections aren't safe to
-    share across the threadpool FastAPI runs sync routes in)."""
-    conn = webapp_db.connect(request.app.state.db_path)
+    """Per-request SQLite connection. Each request gets its own, never shared
+    between requests; FastAPI may open it, use it in the route and close it on
+    different threads of its threadpool, which `any_thread` allows."""
+    conn = webapp_db.connect(request.app.state.db_path, any_thread=True)
     try:
         yield conn
     finally:
@@ -66,44 +102,558 @@ def get_db(request: Request):
 DbConn = Annotated[webapp_db.Connection, Depends(get_db)]
 
 
+def get_current_user(request: Request, conn: DbConn) -> webapp_db.Row:
+    """The signed-in user.
+
+    Raises:
+        auth.NotSignedIn: There is no valid sign-in; the app redirects to the login page.
+    """
+    user_id = auth.read_session(request.cookies.get(auth.COOKIE_NAME), request.app.state.secret)
+    user = webapp_db.get_user(conn, user_id) if user_id is not None else None
+    if user is None:
+        raise auth.NotSignedIn
+    return user
+
+
+CurrentUser = Annotated[webapp_db.Row, Depends(get_current_user)]
+
+
+def redirect(url: str) -> RedirectResponse:
+    """A redirect that turns a POST into a GET (303)."""
+    return RedirectResponse(url=url, status_code=303)
+
+
 @router.get("/")
 def home() -> RedirectResponse:
     """Send the home page to the recipe list."""
     return RedirectResponse(url="/recipes")
 
 
+@router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, conn: DbConn) -> HTMLResponse:
+    """The stand-in sign-in page: the users to pick from (none unless `auth.mode` is dev)."""
+    dev_login = request.app.state.auth_mode == auth.DEV_MODE
+    users = webapp_db.list_users(conn) if dev_login else []
+    return templates.TemplateResponse(
+        request, "login_template.html", {"dev_login": dev_login, "users": users}
+    )
+
+
+@router.post("/login")
+async def login(request: Request, conn: DbConn) -> Response:
+    """Sign in as the chosen user (stand-in sign-in; dev mode only).
+
+    Raises:
+        HTTPException: 403 when stand-in sign-in is off; 400 for a user that doesn't exist.
+    """
+    if request.app.state.auth_mode != auth.DEV_MODE:
+        raise HTTPException(status_code=403, detail="Sign-in is not available")
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    raw_id = (fields.get("user_id") or [""])[0]
+    user = webapp_db.get_user(conn, int(raw_id)) if raw_id.isdigit() else None
+    if user is None:
+        raise HTTPException(status_code=400, detail="Unknown user")
+    response = redirect("/recipes")
+    response.set_cookie(
+        auth.COOKIE_NAME,
+        auth.make_session(user["id"], request.app.state.secret),
+        httponly=True,
+        samesite="lax",
+    )
+    return response
+
+
+@router.post("/logout")
+def logout() -> Response:
+    """Sign out and go to the login page."""
+    response = redirect("/login")
+    response.delete_cookie(auth.COOKIE_NAME)
+    return response
+
+
 @router.get("/recipes", response_class=HTMLResponse)
-def recipe_list(request: Request, conn: DbConn) -> HTMLResponse:
-    """The recipe list page, with recipes grouped by meal type."""
+def recipe_list(
+    request: Request, conn: DbConn, user: CurrentUser, show: str | None = None
+) -> HTMLResponse:
+    """The recipe list page: the recipes this user may see, grouped by meal type.
+
+    `?show=` narrows it to the user's own marks: `stars5`, `made_often` or `want_to_try`.
+
+    Raises:
+        HTTPException: 400 for a `show` value that isn't one of those.
+    """
+    if show is not None and show not in LIST_FILTERS:
+        raise HTTPException(status_code=400, detail="Unknown filter")
     grouped = defaultdict(list)
-    for row in webapp_db.list_recipes(conn):
+    for row in webapp_db.list_recipes_for(conn, user["id"], show):
         grouped[row["meal_type"]].append(row)
 
     return templates.TemplateResponse(
         request,
         "recipe_list_template.html",
-        {"grouped": dict(sorted(grouped.items()))},
+        {
+            "grouped": dict(sorted(grouped.items())),
+            "user": user,
+            "filters": LIST_FILTERS,
+            "show": show,
+        },
     )
 
 
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
-def recipe_detail(request: Request, recipe_id: str, conn: DbConn) -> HTMLResponse:
+def recipe_detail(
+    request: Request,
+    recipe_id: str,
+    conn: DbConn,
+    user: CurrentUser,
+    saved: str | None = None,
+    merged: str | None = None,
+) -> HTMLResponse:
     """One recipe's page.
 
+    `?merged=1` (where a merge sends the owner) says the other copy was folded in.
+    `?saved=1` (where a save sends the owner) adds a "Saved." note, with anything worth
+    checking in the recipe and a link to edit it again.
+
     Raises:
-        HTTPException: 404 when there is no recipe with this id.
+        HTTPException: 404 when there is no recipe with this id, or this user may not see it
+            (the same answer for both, so a private recipe's existence isn't given away).
     """
-    recipe = webapp_db.get_recipe(conn, recipe_id)
+    recipe = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
     if recipe is None:
         raise HTTPException(status_code=404, detail="Recipe not found")
 
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
 
+    to_check: dict[str, str] = {}
+    if saved and recipe["is_owner"]:
+        cleaned, _ = recipe_edit.parse_form(recipe_edit.recipe_to_form(recipe))
+        to_check = recipe_edit.warnings_for(cleaned)
+
+    marks = webapp_db.public_marks(conn, recipe_id)
     return templates.TemplateResponse(
         request,
         "recipe_html_template.html",
-        {"recipe": recipe},
+        {
+            "recipe": recipe,
+            "user": user,
+            "my_mark": webapp_db.get_mark(conn, user["id"], recipe_id),
+            "experience_choices": experience_choices(recipe["is_owner"]),
+            "experience_labels": EXPERIENCE_LABELS,
+            "contributor_mark": next((m for m in marks if m["is_owner"] and m["experience"]), None),
+            "family_marks": [m for m in marks if not m["is_owner"]],
+            "just_saved": bool(saved) and recipe["is_owner"],
+            "just_merged": bool(merged) and recipe["is_owner"],
+            "to_check": to_check,
+        },
     )
+
+
+def owned_recipe(conn: webapp_db.Connection, recipe_id: str, user: webapp_db.Row) -> dict:
+    """The recipe as stored, for its owner to edit.
+
+    Raises:
+        HTTPException: 404 when the user may not see it, 403 when they can see it but don't
+            own it.
+    """
+    visible = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
+    if visible is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    if not visible["is_owner"]:
+        raise HTTPException(status_code=403, detail="Only the owner can edit this recipe")
+    stored = webapp_db.get_recipe(conn, recipe_id)
+    assert stored is not None  # it was just found
+    return stored
+
+
+def section_choices(request: Request, current: str) -> list[str]:
+    """The standard categories to pick from, plus the recipe's own if it isn't one of them
+    (an old category stays selectable until the person moves the recipe)."""
+    choices: list[str] = request.app.state.categories
+    return choices if current in choices else [current, *choices]
+
+
+def edit_page(
+    request: Request,
+    recipe: dict,
+    user: webapp_db.Row,
+    sections: list[str],
+    values: dict[str, str],
+    errors: dict[str, str] | None = None,
+    warnings: dict[str, str] | None = None,
+    status_code: int = 200,
+    from_photo: bool = False,
+    has_photo: bool = False,
+) -> HTMLResponse:
+    """The edit form with the given text in its fields and any messages.
+
+    `has_photo` shows the photo the recipe was read from beside the form; `from_photo` adds
+    the note saying the text came from a photo.
+    """
+    return templates.TemplateResponse(
+        request,
+        "edit_template.html",
+        {
+            "recipe_id": recipe["id"],
+            "recipe_title": recipe["title"],
+            "user": user,
+            "sections": sections,
+            "values": values,
+            "errors": errors or {},
+            "warnings": warnings or {},
+            "from_photo": from_photo,
+            "has_photo": has_photo,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/recipes/{recipe_id}/edit", response_class=HTMLResponse)
+def edit_form(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, new: str | None = None
+) -> HTMLResponse:
+    """The edit form for a recipe, filled in; only its owner may open it.
+
+    `?new=photo` is how a freshly read photo arrives: the form says the text came from it.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    values = recipe_edit.recipe_to_form(recipe)
+    cleaned, _ = recipe_edit.parse_form(values)
+    return edit_page(
+        request,
+        recipe,
+        user,
+        section_choices(request, recipe["meal_type"]),
+        values,
+        warnings=recipe_edit.warnings_for(cleaned),
+        from_photo=new == "photo",
+        has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+    )
+
+
+@router.post("/recipes/{recipe_id}/edit")
+async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Check and save an edited recipe; only its owner may.
+
+    A missing title or ingredient shows the form again with what to fix (status 422), and
+    nothing is saved. Anything else is saved and the recipe page opens with a "Saved." note,
+    which also lists anything that looks off (no steps, a title like a page header).
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    fields = parse_qs(
+        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+    )
+    typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    if typed["meal_type"] not in section_choices(request, recipe["meal_type"]):
+        typed["meal_type"] = recipe["meal_type"]  # not one of the categories: keep the old one
+    cleaned, errors = recipe_edit.parse_form(typed)
+    if errors:
+        return edit_page(
+            request,
+            recipe,
+            user,
+            section_choices(request, recipe["meal_type"]),
+            typed,
+            errors=errors,
+            status_code=422,
+            has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+        )
+
+    edited = recipe_edit.apply_edit(recipe, cleaned)
+    webapp_db.update_recipe(conn, recipe_id, user["id"], edited)
+    return redirect(f"/recipes/{recipe_id}?saved=1")
+
+
+def remove_photo(request: Request, photo_file: str | None) -> None:
+    """Delete an uploaded photo's file, if there is one."""
+    if photo_file:
+        (request.app.state.upload_dir / Path(photo_file).name).unlink(missing_ok=True)
+
+
+@router.get("/recipes/{recipe_id}/delete", response_class=HTMLResponse)
+def delete_form(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The page that asks whether to delete a recipe for good; only its owner may open it."""
+    recipe = owned_recipe(conn, recipe_id, user)
+    return templates.TemplateResponse(
+        request,
+        "delete_template.html",
+        {"user": user, "recipe_id": recipe_id, "recipe_title": recipe["title"]},
+    )
+
+
+@router.post("/recipes/{recipe_id}/delete")
+def delete_recipe(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Delete a recipe for good, with everyone's ratings of it; only its owner may."""
+    owned_recipe(conn, recipe_id, user)
+    deleted, photo_file = webapp_db.delete_recipe(conn, recipe_id, user["id"])
+    if deleted:
+        remove_photo(request, photo_file)
+    return redirect("/recipes")
+
+
+def merge_page(
+    request: Request,
+    conn: webapp_db.Connection,
+    user: webapp_db.Row,
+    recipe: dict,
+    other: dict | None,
+    chosen: dict[str, str] | None = None,
+    ingredient_picks: list[str] | None = None,
+    errors: dict[str, str] | None = None,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The merge page: the list of the user's other recipes, or, when `other` is given, the
+    two recipes side by side with the picks made so far (the defaults when there are none)."""
+    context: dict = {
+        "user": user,
+        "recipe_id": recipe["id"],
+        "recipe_title": recipe["title"],
+        "other": other,
+        "errors": errors or {},
+    }
+    if other is None:
+        candidates = webapp_db.list_owned_recipes(conn, user["id"], leave_out=recipe["id"])
+        candidates.sort(
+            key=lambda row: (
+                -SequenceMatcher(None, row["title"].lower(), recipe["title"].lower()).ratio()
+            )
+        )
+        context["candidates"] = candidates
+    else:
+        rows = recipe_merge.field_rows(recipe, other)
+        ingredients = recipe_merge.ingredient_rows(recipe, other)
+        context.update(
+            other_title=other["title"],
+            fields=rows,
+            ingredients=ingredients,
+            picked=chosen or {row["name"]: row["default"] for row in rows},
+            ingredient_picked=ingredient_picks or [row["default"] for row in ingredients],
+        )
+    return templates.TemplateResponse(
+        request, "merge_template.html", context, status_code=status_code
+    )
+
+
+@router.get("/recipes/{recipe_id}/merge", response_class=HTMLResponse)
+def merge_form(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser, other: str | None = None
+) -> HTMLResponse:
+    """Merge another of the user's recipes into this one, with the two side by side.
+
+    Without `?other=` the page lists the user's other recipes, the likeliest copies first.
+    With it, the page shows both recipes and the person picks what the merged one says.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    chosen = owned_recipe(conn, other, user) if other and other != recipe_id else None
+    return merge_page(request, conn, user, recipe, chosen)
+
+
+@router.post("/recipes/{recipe_id}/merge")
+async def merge_recipe(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Save the merged recipe the person built from two, then delete the other; the owner of
+    both only.
+
+    The picks are checked like an edit: a merged recipe with no title or no ingredient shows
+    the page again (status 422) with the picks kept.
+    """
+    recipe = owned_recipe(conn, recipe_id, user)
+    fields = {
+        name: values[0]
+        for name, values in parse_qs(
+            (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+        ).items()
+    }
+    other_id = fields.get("other", "")
+    other = owned_recipe(conn, other_id, user)
+    if other_id == recipe_id:
+        raise HTTPException(status_code=400, detail="Pick a different recipe to merge")
+
+    chosen, ingredient_picks = recipe_merge.picks_from(fields, recipe, other)
+    values = recipe_merge.merged_form(recipe, other, chosen, ingredient_picks)
+    if values["meal_type"] not in section_choices(request, recipe["meal_type"]):
+        values["meal_type"] = recipe["meal_type"]
+    cleaned, errors = recipe_edit.parse_form(values)
+    if errors:
+        return merge_page(request, conn, user, recipe, other, chosen, ingredient_picks, errors, 422)
+    merged = recipe_merge.with_sources(recipe_edit.apply_edit(recipe, cleaned), other)
+    _, spare_photo = webapp_db.merge_recipes(conn, recipe_id, other_id, user["id"], merged)
+    remove_photo(request, spare_photo)
+    return redirect(f"/recipes/{recipe_id}?merged=1")
+
+
+DEFAULT_UPLOAD_SECTION = "Other"
+
+
+def upload_page(
+    request: Request,
+    conn: webapp_db.Connection,
+    user: webapp_db.Row,
+    problem: str | None = None,
+    section: str = DEFAULT_UPLOAD_SECTION,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The page for adding a recipe from a photo, with what went wrong if something did."""
+    sections = request.app.state.categories
+    return templates.TemplateResponse(
+        request,
+        "upload_template.html",
+        {"user": user, "sections": sections, "section": section, "problem": problem},
+        status_code=status_code,
+    )
+
+
+@router.get("/upload", response_class=HTMLResponse)
+def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
+    """The page for adding a recipe from a photo."""
+    return upload_page(request, conn, user)
+
+
+@router.post("/upload")
+async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
+    """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
+
+    A photo that can't be used (not an image, too large, no writing, reading photos not set
+    up) shows the upload page again with a plain message (status 400), and nothing is saved.
+    """
+    form = await request.form()
+    photo = form.get("photo")
+    choices = request.app.state.categories
+    chosen = form.get("section")
+    section = chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_UPLOAD_SECTION
+    if not isinstance(photo, UploadFile):
+        return upload_page(request, conn, user, "Choose a photo first.", section, 400)
+    data = await photo.read(recipe_photo.MAX_PHOTO_BYTES + 1)
+    try:
+        extension = recipe_photo.photo_extension(data)
+        text = await run_in_threadpool(
+            recipe_photo.ocr_photo, data, request.app.state.tesseract_cmd
+        )
+        recipe = recipe_photo.draft_from_text(text, section, user["name"])
+    except recipe_photo.PhotoError as error:
+        return upload_page(request, conn, user, str(error), section, 400)
+
+    upload_dir: Path = request.app.state.upload_dir
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    photo_file = f"{recipe['id']}{extension}"
+    (upload_dir / photo_file).write_bytes(data)
+    webapp_db.create_recipe(conn, recipe, user["id"], photo_file)
+    return redirect(f"/recipes/{recipe['id']}/edit?new=photo")
+
+
+@router.get("/recipes/{recipe_id}/photo")
+def recipe_photo_file(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """The photo a recipe was read from; only its owner may see it.
+
+    Raises:
+        HTTPException: 404 when the recipe has no photo or it isn't this user's.
+    """
+    name = webapp_db.get_photo_file(conn, recipe_id, user["id"])
+    path = request.app.state.upload_dir / Path(name).name if name else None
+    if path is None or not path.is_file():
+        raise HTTPException(status_code=404, detail="Photo not found")
+    return FileResponse(path, media_type=recipe_photo.MEDIA_TYPES.get(path.suffix, "image/jpeg"))
+
+
+@router.post("/recipes/{recipe_id}/visibility")
+async def change_visibility(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Share a recipe with the family or make it private again; only its owner may.
+
+    The form sends `visibility=family` or `visibility=private`.
+
+    Raises:
+        HTTPException: 404 when the user may not see the recipe, 403 when they can see it
+            but don't own it, 400 for a setting that isn't `private` or `family`.
+    """
+    recipe = webapp_db.get_recipe_for(conn, recipe_id, user["id"])
+    if recipe is None:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    if not recipe["is_owner"]:
+        raise HTTPException(status_code=403, detail="Only the owner can change who sees a recipe")
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+    visibility = (fields.get("visibility") or [""])[0]
+    if visibility not in webapp_db.VISIBILITIES:
+        raise HTTPException(status_code=400, detail="Unknown sharing setting")
+    webapp_db.set_visibility(conn, recipe_id, user["id"], visibility)
+    return redirect(f"/recipes/{recipe_id}")
+
+
+@router.post("/recipes/{recipe_id}/mark")
+async def change_mark(
+    request: Request, recipe_id: str, conn: DbConn, user: CurrentUser
+) -> Response:
+    """Save the user's experience and stars for a recipe, and whether each is shown.
+
+    The form sends `experience` (a stored value or empty), `stars` (1 to 5 or empty) and the
+    checkboxes `experience_public` and `stars_public`. Both empty removes the mark.
+
+    Raises:
+        HTTPException: 404 when the user may not see the recipe; 400 for a value the form
+            wouldn't send, or one this user can't choose (stars from the contributor).
+    """
+    fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
+
+    def first(name: str) -> str:
+        return (fields.get(name) or [""])[0]
+
+    raw_stars = first("stars")
+    try:
+        saved = webapp_db.set_mark(
+            conn,
+            user["id"],
+            recipe_id,
+            first("experience") or None,
+            int(raw_stars) if raw_stars else None,
+            experience_public=bool(first("experience_public")),
+            stars_public=bool(first("stars_public")),
+        )
+    except ValueError as error:  # also int("abc")
+        raise HTTPException(status_code=400, detail="That rating can't be saved") from error
+    if not saved:
+        raise HTTPException(status_code=404, detail="Recipe not found")
+    return redirect(f"/recipes/{recipe_id}")
+
+
+# What the error page says under its heading, by status code.
+ERROR_EXPLANATIONS = {
+    400: "Something was wrong with that request. Go back and try again.",
+    403: "Only the owner of a recipe can do that.",
+    404: "The link may be wrong, or the recipe may not be shared with you.",
+}
+DEFAULT_ERROR_EXPLANATION = "Something went wrong. Go back and try again."
+
+
+async def show_error(request: Request, exc: Exception) -> Response:
+    """A page a person can read for an error, when a browser asked; the plain JSON otherwise.
+
+    Browsers send `Accept: text/html`; scripts and tests don't, and still get the short
+    message in JSON.
+    """
+    if not isinstance(exc, StarletteHTTPException):
+        raise exc
+    if "text/html" not in request.headers.get("accept", ""):
+        return await http_exception_handler(request, exc)
+    heading = "Page not found" if exc.detail == "Not Found" else exc.detail
+    return templates.TemplateResponse(
+        request,
+        "error_template.html",
+        {
+            "heading": heading,
+            "explanation": ERROR_EXPLANATIONS.get(exc.status_code, DEFAULT_ERROR_EXPLANATION),
+        },
+        status_code=exc.status_code,
+        headers=exc.headers,
+    )
+
+
+def send_to_login(_request: Request, _exc: Exception) -> Response:
+    """Answer a request with no sign-in by redirecting to the login page."""
+    return redirect("/login")
 
 
 def create_app(
@@ -126,6 +676,12 @@ def create_app(
         configure_logging_from_config(app_config)
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
+        application.state.categories = load_categories()
+        application.state.auth_mode = (app_config.get("auth") or {}).get("mode")
+        # Uploaded photos live beside the database, in the same folder the program writes to.
+        application.state.upload_dir = Path(app_db_path).parent / "uploads"
+        application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
+        application.state.secret = auth.new_secret()
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
         conn.close()
@@ -133,6 +689,8 @@ def create_app(
 
     application = FastAPI(title="Family Recipes", lifespan=lifespan)
     application.include_router(router)
+    application.add_exception_handler(auth.NotSignedIn, send_to_login)
+    application.add_exception_handler(StarletteHTTPException, show_error)
     return application
 
 
