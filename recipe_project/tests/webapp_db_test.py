@@ -694,3 +694,209 @@ def test_merging_needs_two_different_recipes_the_user_owns(tmp_path):
     assert webapp_db.get_recipe(conn, "g-2") is not None
     assert [r["id"] for r in webapp_db.list_owned_recipes(conn, owner, leave_out="g-1")] == ["g-2"]
     conn.close()
+
+
+# -------------------------
+# Sign-in identities, approval and admin
+# -------------------------
+
+POOL = "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_example"
+
+
+def test_a_first_sign_in_creates_an_unapproved_user_who_is_not_an_admin(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+
+    user = webapp_db.user_for_identity(conn, POOL, "sub-1", "user1@example.com", "User 1")
+
+    assert (user["name"], user["email"], user["cognito_sub"]) == (
+        "User 1",
+        "user1@example.com",
+        "sub-1",
+    )
+    assert (user["is_approved"], user["is_admin"]) == (0, 0)
+    assert [u["id"] for u in webapp_db.list_pending_users(conn)] == [user["id"]]
+    conn.close()
+
+
+def test_signing_in_again_finds_the_same_user_and_updates_a_changed_email(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    first = webapp_db.user_for_identity(conn, POOL, "sub-1", "old@example.com", "User 1")
+
+    again = webapp_db.user_for_identity(conn, POOL, "sub-1", "new@example.com", "Renamed")
+
+    assert again["id"] == first["id"]
+    assert (again["name"], again["email"]) == ("User 1", "new@example.com")
+    assert len(webapp_db.list_users(conn)) == 1
+    conn.close()
+
+
+def test_the_same_subject_in_another_pool_is_a_different_person(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.user_for_identity(conn, POOL, "sub-1", "a@example.com")
+
+    other = webapp_db.user_for_identity(conn, POOL + "-other", "sub-1", "a@example.com")
+
+    assert other["id"] != one["id"]
+    conn.close()
+
+
+def test_a_matching_email_never_signs_someone_in_as_an_existing_user(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    admin = webapp_db.get_or_create_user(conn, "User 1", is_admin=True)
+    conn.execute("UPDATE users SET email = 'user1@example.com' WHERE id = ?", (admin,))
+    conn.commit()
+
+    newcomer = webapp_db.user_for_identity(conn, POOL, "sub-9", "user1@example.com", "User 1")
+
+    assert newcomer["id"] != admin
+    assert newcomer["name"] == "User 1 2"
+    assert (newcomer["is_approved"], newcomer["is_admin"]) == (0, 0)
+    conn.close()
+
+
+def test_a_new_user_without_a_name_is_named_from_their_email(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+
+    from_email = webapp_db.user_for_identity(conn, POOL, "sub-1", "cook@example.com")
+    no_email = webapp_db.user_for_identity(conn, POOL, "sub-2", "")
+
+    assert from_email["name"] == "cook"
+    assert no_email["name"] == "New user"
+    conn.close()
+
+
+def test_an_identity_needs_an_issuer_and_a_subject(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+
+    with pytest.raises(ValueError):
+        webapp_db.user_for_identity(conn, POOL, "", "a@example.com")
+    with pytest.raises(ValueError):
+        webapp_db.user_for_identity(conn, "", "sub-1", "a@example.com")
+    assert webapp_db.list_users(conn) == []
+    conn.close()
+
+
+def test_two_users_cannot_share_one_identity(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    webapp_db.user_for_identity(conn, POOL, "sub-1", "a@example.com")
+    other = webapp_db.get_or_create_user(conn, "User 2")
+
+    with pytest.raises(sqlite3.IntegrityError):
+        conn.execute(
+            "UPDATE users SET cognito_issuer = ?, cognito_sub = 'sub-1' WHERE id = ?",
+            (POOL, other),
+        )
+    conn.close()
+
+
+def test_users_an_admin_adds_are_approved(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+
+    user_id = webapp_db.get_or_create_user(conn, "User 1")
+
+    user = webapp_db.get_user(conn, user_id)
+    assert user is not None
+    assert user["is_approved"] == 1
+    assert user["cognito_sub"] is None
+    conn.close()
+
+
+def test_users_from_before_sign_in_become_approved_but_not_linked(tmp_path):
+    db_path = tmp_path / "old.db"
+    old = sqlite3.connect(db_path)
+    old.executescript(
+        """
+        CREATE TABLE users (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+            is_admin INTEGER NOT NULL DEFAULT 0
+        );
+        INSERT INTO users (name, is_admin) VALUES ('User 1', 1), ('User 2', 0);
+        """
+    )
+    old.commit()
+    old.close()
+
+    conn = webapp_db.init_db(db_path)
+
+    users = webapp_db.list_users(conn)
+    assert [(u["name"], u["is_admin"], u["is_approved"]) for u in users] == [
+        ("User 1", 1, 1),
+        ("User 2", 0, 1),
+    ]
+    assert all(u["cognito_sub"] is None for u in users)
+    newcomer = webapp_db.user_for_identity(conn, POOL, "sub-1", "a@example.com")
+    assert newcomer["is_approved"] == 0
+    conn.close()
+
+
+def test_approval_and_admin_can_be_set_and_taken_away(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    user_id = webapp_db.user_for_identity(conn, POOL, "sub-1", "a@example.com")["id"]
+
+    assert webapp_db.set_approved(conn, user_id, True)
+    assert webapp_db.set_admin(conn, user_id, True)
+    user = webapp_db.get_user(conn, user_id)
+    assert user is not None
+    assert (user["is_approved"], user["is_admin"]) == (1, 1)
+    assert webapp_db.list_pending_users(conn) == []
+
+    assert webapp_db.set_approved(conn, user_id, False)
+    assert webapp_db.set_admin(conn, user_id, False)
+    user = webapp_db.get_user(conn, user_id)
+    assert user is not None
+    assert (user["is_approved"], user["is_admin"]) == (0, 0)
+    assert not webapp_db.set_approved(conn, 999, True)
+    assert not webapp_db.set_admin(conn, 999, True)
+    conn.close()
+
+
+def test_linking_moves_a_new_sign_in_onto_an_existing_user(tmp_path):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    contributor = webapp_db.get_or_create_user(conn, "User 1")
+    webapp_db.create_recipe(conn, recipe("a-1", "A"), contributor)
+    newcomer = webapp_db.user_for_identity(conn, POOL, "sub-1", "user1@example.com")
+
+    webapp_db.link_identity(conn, newcomer["id"], contributor)
+
+    assert webapp_db.get_user(conn, newcomer["id"]) is None
+    again = webapp_db.user_for_identity(conn, POOL, "sub-1", "user1@example.com")
+    assert again["id"] == contributor
+    assert (again["name"], again["email"], again["is_approved"]) == (
+        "User 1",
+        "user1@example.com",
+        1,
+    )
+    conn.close()
+
+
+@pytest.mark.parametrize(
+    "case, message",
+    [
+        ("missing", "no user"),
+        ("same", "same user"),
+        ("no_identity", "no sign-in"),
+        ("target_linked", "already has a sign-in"),
+        ("source_in_use", "recipes or marks"),
+    ],
+)
+def test_linking_refuses_what_it_cannot_do_safely(tmp_path, case, message):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    plain = webapp_db.get_or_create_user(conn, "User 1")
+    linked = webapp_db.user_for_identity(conn, POOL, "sub-1", "a@example.com")["id"]
+    other_linked = webapp_db.user_for_identity(conn, POOL, "sub-2", "b@example.com")["id"]
+    if case == "source_in_use":
+        webapp_db.create_recipe(conn, recipe("a-1", "A"), linked)
+    source, target = {
+        "missing": (999, plain),
+        "same": (linked, linked),
+        "no_identity": (plain, linked),
+        "target_linked": (linked, other_linked),
+        "source_in_use": (linked, plain),
+    }[case]
+
+    with pytest.raises(webapp_db.LinkError, match=message):
+        webapp_db.link_identity(conn, source, target)
+
+    assert len(webapp_db.list_users(conn)) == 3
+    conn.close()

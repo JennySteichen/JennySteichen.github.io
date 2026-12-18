@@ -14,6 +14,7 @@ LOCATES_ITSELF = {
     "config_utils.py": "the one place that says where config.yaml is",
     "render_recipe_html.py": "its HTML template sits beside it",
     "schema_validator.py": "recipe_schema.json sits beside it",
+    "signin_prototype.py": "its HTML template sits beside it",
     "webapp.py": "its HTML templates sit beside it",
 }
 

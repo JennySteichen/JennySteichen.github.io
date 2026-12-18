@@ -1,0 +1,16 @@
+# The sign-in prototype's settings on the server. Installed as
+# /etc/family-recipes/config.yaml (see deploy/README.md); the service finds it through
+# ASTRAS_RECIPE_CONFIG. No secrets here: those are in /etc/family-recipes/app.env.
+
+paths:
+  # The prototype's own database: test users only, never recipes. The service may write
+  # only inside /var/lib/family-recipes.
+  signin_db: "/var/lib/family-recipes/signin_prototype.db"
+  # No log_file: the app logs to the console, which systemd keeps (journalctl -u family-recipes).
+
+logging:
+  level: "INFO"
+
+# Request limits per minute (rate_limits.py). Leave out to use the defaults.
+# rate_limits:
+#   login: {per_client: 30, overall: 1000}

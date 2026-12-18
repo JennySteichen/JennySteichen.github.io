@@ -1,0 +1,59 @@
+# systemd service for the sign-in prototype. Installed as
+# /etc/systemd/system/family-recipes.service (see deploy/README.md).
+#
+# It listens only on this machine (127.0.0.1:8000); Nginx is the only thing that talks to it.
+# --no-proxy-headers keeps uvicorn from replacing the client address with a forwarded one,
+# so the app's own rule decides when to believe CF-Connecting-IP (rate_limits.py).
+# One worker: the request limits are counted in memory, in one process.
+
+[Unit]
+Description=Family Recipes sign-in prototype
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=family-recipes
+Group=family-recipes
+# Secrets and Cognito settings: root-owned, mode 0600, read by systemd before it drops to
+# the family-recipes user. The app's other settings are in config.yaml.
+EnvironmentFile=/etc/family-recipes/app.env
+Environment=ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml
+# Creates /var/lib/family-recipes, owned by the service user: the only place it may write.
+StateDirectory=family-recipes
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/family-recipes
+ExecStart=/opt/family-recipes/venv/bin/python -m uvicorn astras_recipe_app.signin_prototype:app \
+    --host 127.0.0.1 --port 8000 --workers 1 \
+    --no-proxy-headers --no-server-header --no-access-log \
+    --limit-concurrency 32 --timeout-keep-alive 5
+Restart=on-failure
+RestartSec=5
+# The OCR work and recipes are not here yet; this caps what a runaway can take.
+MemoryMax=400M
+TasksMax=64
+
+# Lock the service down: it can read its code and settings, write only its state folder,
+# and do nothing else on the machine.
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target
