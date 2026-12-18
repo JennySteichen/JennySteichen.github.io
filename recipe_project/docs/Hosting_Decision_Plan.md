@@ -126,6 +126,31 @@ and runs a command-line tool to approve a person or make them an admin. No web p
 or Cognito setting can grant either. Signing in for the first time creates an unapproved,
 non-admin user.
 
+### Status, Dec 18: the sign-in prototype is live
+
+The prototype runs on the 1 GB Lightsail server at the bare domain (the real app will later
+replace it at the same address), following [deploy/README.md](../deploy/README.md).
+
+- **Server:** Ubuntu 24.04, Python 3.14 from uv in `/opt`. The app runs as its own user that
+  cannot sign in and can write only its database folder. Inbound ports: SSH only (Lightsail
+  firewall and the server itself); SSH accepts keys only.
+- **Before the Tunnel, as the exception requires:** AWS budget alert, Lightsail network alarm
+  (outbound 500 MB or more in 5 minutes; Lightsail allows one email contact per region, so it
+  goes to Admin A only), and the Nginx and app request limits.
+- **Public:** Cloudflare Tunnel to Nginx, Always Use HTTPS, and the Cloudflare rate-limiting rule
+  (50 requests per 10 seconds per address).
+- **Acceptance tests passed:** HTTPS health check; signed-out, forged-session and fake-callback
+  requests refused; sign-out from another site refused; two test users each waited for approval,
+  were approved on the server and signed in at the same time; the app's limit counted the
+  visitor's real address and a faked address was refused by Cloudflare; after a reboot the app,
+  Nginx and Tunnel came back and the users were kept.
+- **Learned:** Cognito sends no reset email to a user who never finished the first sign-in; an
+  admin sets a temporary password instead. Nginx needs a restart, not a reload, to close the
+  default site's port 80.
+
+Still to do for the prototype: Admin B's SSH key and console access, and Google sign-in in
+Cognito. Steps 5 to 10 below still apply before any real recipe or family member.
+
 1. **Done Dec 17:** domain registered with Cloudflare, DNSSEC active.
 2. **Server:** create the Lightsail server. Add Admin B with MFA. Set the budget alerts.
    Close every inbound port except SSH, on IPv4 and IPv6. SSH is open to any address but
@@ -152,11 +177,11 @@ non-admin user.
 
 ## 4. Open questions
 
-- **Server memory baseline.** Run `free -m` on the server to see how much Ubuntu, Nginx and
-  the tunnel software use, and confirm it leaves room for the numbers in section 6. PDF
-  generation has not been measured yet.
-- **Transfer allowance.** Confirm the 1 GB plan's monthly allowance in the console. The
-  outbound speed cap and the automatic cutoff (section 5, layers 5 and 7) are set from it.
+- **Answered Dec 18: server memory.** 909 MB total and 590 MB available before anything was
+  installed, plus 1 GB of swap. The running prototype uses about 73 MB, under a 400 MB cap.
+  That leaves room for the OCR numbers in section 6. PDF generation has not been measured yet.
+- **Answered Dec 18: transfer allowance.** 2,048 GB (2 TB) a month, so the outbound speed cap is
+  about 4 Mbit/s and the automatic cutoff is at 1.5 TB (section 5, layers 5 and 7).
 - **Backup size alert.** Decide how to get an alert when backups grow to several GB, in
   whichever of R2 or S3 we use.
 - Which relatives have no Google or Microsoft account? They will use email sign-in, but it
