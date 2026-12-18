@@ -18,6 +18,11 @@ them and `approve` lets them in. `link` is for someone who already has recipes h
 an imported contributor): after they sign in once, it moves that new sign-in onto their
 existing user. `add` makes a user for the stand-in sign-in; importing recipes also adds one
 for each contributor named in them.
+
+Add --prototype (before the command) to work on the sign-in prototype's database
+(`paths.signin_db`) instead of the recipe app's (`paths.webapp_db`):
+
+    python -m astras_recipe_app.manage_users --prototype pending
 """
 
 import argparse
@@ -47,6 +52,11 @@ def describe(user: webapp_db.Row) -> str:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument(
+        "--prototype",
+        action="store_true",
+        help="use the sign-in prototype's database (paths.signin_db)",
     )
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("list", help="list every user")
@@ -102,7 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     """Run one command (see the module docstring). Returns the exit code."""
     args = _parser().parse_args(argv)
     config = load_config(DEFAULT_CONFIG_PATH)
-    conn = webapp_db.init_db(require_path(config, "webapp_db"))
+    conn = webapp_db.init_db(require_path(config, "signin_db" if args.prototype else "webapp_db"))
     try:
         return _run(conn, args)
     finally:

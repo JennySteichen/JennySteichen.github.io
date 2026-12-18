@@ -140,3 +140,22 @@ def test_link_explains_why_it_refuses(tmp_path, monkeypatch, capsys):
 
     assert code == 1
     assert "same user" in capsys.readouterr().err
+
+
+def test_prototype_option_uses_the_sign_in_prototypes_database(tmp_path, monkeypatch, capsys):
+    recipes_db, prototype_db = tmp_path / "app.db", tmp_path / "signin.db"
+    paths = {"webapp_db": str(recipes_db), "signin_db": str(prototype_db)}
+    monkeypatch.setattr(manage_users, "load_config", lambda _path: {"paths": paths})
+    conn = webapp_db.init_db(prototype_db)
+    newcomer = webapp_db.user_for_identity(conn, POOL, "sub-1", "user1@example.com")["id"]
+    conn.close()
+
+    code = manage_users.main(["--prototype", "approve", str(newcomer)])
+
+    assert code == 0
+    conn = webapp_db.init_db(prototype_db)
+    assert webapp_db.list_pending_users(conn) == []
+    conn.close()
+    conn = webapp_db.init_db(recipes_db)
+    assert webapp_db.list_users(conn) == []
+    conn.close()

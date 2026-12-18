@@ -18,6 +18,8 @@ paths:
   nutritional_db_dir: "../nutritional_dbs/FoodData_Central_csv_2025-12-18/FoodData_Central_csv_2025-12-18"
   nutrition_index_cache: "../nutritional_dbs/nutrition_index.json"
   webapp_db: "../data/webapp.db"
+  # The sign-in prototype's own database: test users only, never recipes.
+  signin_db: "../data/signin_prototype.db"
   # Where the program writes, relative to this file's folder (config/). Nothing is written
   # anywhere that is not named here.
   log_file: "../data/logs/recipe_project.log"  # leave out to log to the console only
