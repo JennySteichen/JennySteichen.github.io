@@ -19,7 +19,7 @@ sign-in. The prototype has its own database and holds no recipes.
 | Prototype | `signin_prototype.py` and its template: home, health, login, callback, `/me`, `/protected` and sign-out. Requests that change something must come from the app's own address (`csrf.py`). `manage_users --prototype` works on its database | b1bcd3d |
 | Request limits | `rate_limits.py`: per-address and overall limits per minute for sign-in attempts and refused requests, answered with 429 and Retry-After. The visitor's address comes from `CF-Connecting-IP` only when that is configured and the request came from the server itself | 1ee69c2 |
 | Server files | `deploy/`: a locked-down systemd service and an Nginx site, both listening only on the server, the server config and settings templates, the `family-recipes-users` approval command, and an install, update and rollback guide. `tests/deploy_test.py` guards the safety settings | 86665ef, 61777c9 |
-| Docs | The prototype's status and the answered questions in the hosting plan, and this description | (this commit) |
+| Docs | The prototype's status and the answered questions in the hosting plan, the Plan_Log entry, and this description | (the last two commits) |
 
 ## Reviewing
 
