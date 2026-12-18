@@ -107,10 +107,12 @@ sudo ss -lntu      # what's listening now
    sudo ln -sf /etc/nginx/sites-available/family-recipes /etc/nginx/sites-enabled/family-recipes
    sudo rm -f /etc/nginx/sites-enabled/default
    sudo nginx -t
-   sudo systemctl reload nginx
+   sudo systemctl restart nginx
    curl -s http://127.0.0.1:8080/health
    sudo ss -lntu
    ```
+
+   Restart, not reload: a reload can leave the default site's port 80 open.
 
    `ss` should show 127.0.0.1:8000 and 127.0.0.1:8080, and nothing public except port 22.
 
