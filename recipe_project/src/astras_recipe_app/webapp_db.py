@@ -92,6 +92,15 @@ CREATE TABLE IF NOT EXISTS deleted_recipes (
     id TEXT PRIMARY KEY,
     deleted_at TEXT NOT NULL
 );
+-- Who is signed in. Only a hash of each session's cookie value is kept, so a copy of the
+-- database can't be used to sign in. Times are UTC, to the second (see sessions.py).
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 """
 
 # Columns added after the first version of the recipes table, for databases that predate them.
@@ -436,10 +445,15 @@ def get_user(conn: Connection, user_id: int) -> Row | None:
 def set_approved(conn: Connection, user_id: int, approved: bool) -> bool:
     """Approve a user, or take their approval away. False when there is no such user.
 
-    For the admin command only; nothing on the web calls it.
+    Taking approval away also signs them out everywhere. For the admin command only; nothing
+    on the web calls it.
     """
-    cursor = conn.execute("UPDATE users SET is_approved = ? WHERE id = ?", (int(approved), user_id))
-    conn.commit()
+    with conn:
+        cursor = conn.execute(
+            "UPDATE users SET is_approved = ? WHERE id = ?", (int(approved), user_id)
+        )
+        if not approved:
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
     return cursor.rowcount > 0
 
 
@@ -485,11 +499,52 @@ def link_identity(conn: Connection, from_user_id: int, to_user_id: int) -> None:
     if in_use:
         raise LinkError(f"{source['name']} already has recipes or marks, so it can't be merged.")
     with conn:
-        conn.execute("DELETE FROM users WHERE id = ?", (from_user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (from_user_id,))  # and its sessions
         conn.execute(
             "UPDATE users SET cognito_issuer = ?, cognito_sub = ?, email = ? WHERE id = ?",
             (source["cognito_issuer"], source["cognito_sub"], source["email"], to_user_id),
         )
+
+
+# -------------------------
+# Sessions (the rules are in sessions.py)
+# -------------------------
+
+
+def add_session(
+    conn: Connection, token_hash: str, user_id: int, created_at: str, expires_at: str
+) -> None:
+    """Store a new session, and drop every session that expired by `created_at`."""
+    with conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (created_at,))
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at)"
+            " VALUES (?, ?, ?, ?)",
+            (token_hash, user_id, created_at, expires_at),
+        )
+
+
+def session_user(conn: Connection, token_hash: str, now: str) -> Row | None:
+    """The user a session belongs to, if it hasn't expired by `now` and they are approved."""
+    return conn.execute(
+        f"SELECT {', '.join(f'users.{field}' for field in _USER_FIELDS.split(', '))}"
+        " FROM sessions JOIN users ON users.id = sessions.user_id"
+        " WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.is_approved = 1",
+        (token_hash, now),
+    ).fetchone()
+
+
+def delete_session(conn: Connection, token_hash: str) -> None:
+    """Forget one session (signing out). Nothing happens if there is no such session."""
+    with conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_user_sessions(conn: Connection, user_id: int) -> int:
+    """Sign a user out everywhere. Returns how many sessions were ended."""
+    with conn:
+        cursor = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    return cursor.rowcount
 
 
 def list_recipes_for(conn: Connection, user_id: int, mark_filter: str | None = None) -> list[Row]:

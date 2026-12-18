@@ -29,7 +29,7 @@ from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, req
 # Commands that take one user id and turn a setting on or off: (setter, value, done message).
 _SWITCHES = {
     "approve": (webapp_db.set_approved, True, "approved"),
-    "revoke": (webapp_db.set_approved, False, "no longer approved"),
+    "revoke": (webapp_db.set_approved, False, "no longer approved, and signed out everywhere"),
     "make-admin": (webapp_db.set_admin, True, "now an admin"),
     "remove-admin": (webapp_db.set_admin, False, "no longer an admin"),
 }
