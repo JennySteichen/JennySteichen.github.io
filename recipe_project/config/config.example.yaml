@@ -83,3 +83,10 @@ synonym_map: "data/ingredient_synonyms.yaml"
 output:
   pretty_json: true
   overwrite_existing: false
+
+# Request limits for the sign-in prototype, per minute (rate_limits.py). Leave out to use the
+# defaults below; change a number here without editing code.
+# rate_limits:
+#   login: {per_client: 30, overall: 1000}            # starting a sign-in and Cognito's redirect back
+#   invalid_session: {per_client: 30, overall: 1000}  # refused because not signed in (401)
+#   forbidden: {per_client: 30, overall: 1000}        # refused for another reason (403)

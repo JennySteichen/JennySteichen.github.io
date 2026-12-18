@@ -348,3 +348,113 @@ def test_the_app_refuses_to_start_without_its_own_database_setting():
 
     with pytest.raises(ConfigError, match="signin_db"), TestClient(app):
         pass
+
+
+# -------------------------
+# Request limits
+# -------------------------
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1_000_040.0  # 20 seconds into a minute
+
+    def __call__(self):
+        return self.now
+
+
+def limited_client(db_path, cognito, limits, env=ENV, peer="testclient", clock=None):
+    app = signin_prototype.create_app(
+        {"paths": {"signin_db": str(db_path)}, "rate_limits": limits},
+        env,
+        post_form=cognito.post_form,
+        signing_key=cognito.signing_key,
+        clock=clock or Clock(),
+    )
+    return TestClient(app, base_url=BASE, follow_redirects=False, client=(peer, 50000))
+
+
+def test_too_many_sign_in_attempts_are_refused_before_reaching_cognito(db_path, cognito):
+    calls = []
+    real_post = cognito.post_form
+    cognito.post_form = lambda *args: calls.append(args) or real_post(*args)
+    with limited_client(db_path, cognito, {"login": {"per_client": 2}}) as client:
+        state = start(client, cognito)
+        assert client.get("/auth/callback", params={"state": state, "code": "c"}).status_code
+        refused = client.get("/login")
+        refused_callback = client.get("/auth/callback", params={"state": state, "code": "c"})
+
+    assert refused.status_code == 429
+    assert refused.headers["retry-after"] == "40"
+    assert refused.text == "Too many requests. Please wait a minute and try again."
+    assert "location" not in refused.headers
+    assert refused_callback.status_code == 429
+    assert len(calls) == 1  # only the allowed callback reached the token endpoint
+
+
+def test_the_sign_in_limit_resets_after_a_minute(db_path, cognito):
+    clock = Clock()
+    with limited_client(db_path, cognito, {"login": {"per_client": 1}}, clock=clock) as client:
+        assert client.get("/login").status_code == 303
+        assert client.get("/login").status_code == 429
+        clock.now += 40
+        assert client.get("/login").status_code == 303
+
+
+def test_a_client_with_too_many_refusals_is_turned_away_early(db_path, cognito):
+    with limited_client(db_path, cognito, {"invalid_session": {"per_client": 3}}) as client:
+        statuses = [client.get("/me").status_code for _ in range(5)]
+        home = client.get("/")
+        health = client.get("/health")
+
+    assert statuses == [401, 401, 401, 429, 429]
+    assert home.status_code == 429
+    assert health.status_code == 200
+
+
+def test_too_many_forged_posts_are_counted_and_turned_away(db_path, cognito):
+    with limited_client(db_path, cognito, {"forbidden": {"per_client": 2}}) as client:
+        statuses = [client.post("/logout").status_code for _ in range(4)]
+
+    assert statuses == [403, 403, 429, 429]
+
+
+def test_someone_with_a_session_cookie_is_not_turned_away_by_others_failures(db_path, cognito):
+    with limited_client(db_path, cognito, {"invalid_session": {"per_client": 2}}) as client:
+        signed_in_approved(client, cognito, db_path)
+        session = client.cookies[sessions.COOKIE_NAME]
+        client.cookies.clear()
+        for _ in range(3):
+            client.get("/me")  # someone else at the same address, not signed in
+        assert client.get("/me").status_code == 429
+
+        client.cookies.set(sessions.COOKIE_NAME, session)
+        assert client.get("/me").status_code == 200
+
+
+def test_behind_the_proxy_each_visitor_is_counted_by_their_own_address(db_path, cognito):
+    env = {**ENV, "TRUSTED_CLIENT_IP_HEADER": "CF-Connecting-IP"}
+    limits = {"login": {"per_client": 1}}
+    with limited_client(db_path, cognito, limits, env=env, peer="127.0.0.1") as client:
+        first = client.get("/login", headers={"CF-Connecting-IP": "203.0.113.5"})
+        again = client.get("/login", headers={"CF-Connecting-IP": "203.0.113.5"})
+        other = client.get("/login", headers={"CF-Connecting-IP": "203.0.113.6"})
+
+    assert (first.status_code, again.status_code, other.status_code) == (303, 429, 303)
+
+
+def test_a_visitor_cannot_dodge_the_limit_by_making_up_an_address_header(db_path, cognito):
+    limits = {"login": {"per_client": 1}}
+    with limited_client(db_path, cognito, limits, peer="198.51.100.7") as client:
+        first = client.get("/login", headers={"CF-Connecting-IP": "203.0.113.5"})
+        again = client.get("/login", headers={"CF-Connecting-IP": "203.0.113.6"})
+
+    assert (first.status_code, again.status_code) == (303, 429)
+
+
+def test_the_app_refuses_to_start_with_bad_limit_settings(db_path, cognito):
+    with (
+        pytest.raises(ConfigError, match="not a known category"),
+        limited_client(db_path, cognito, {"logins": {"overall": 5}}),
+    ):
+        pass

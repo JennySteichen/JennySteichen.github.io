@@ -29,7 +29,12 @@ import argparse
 import sys
 
 from astras_recipe_app import webapp_db
-from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    load_config,
+    require_path,
+)
 
 # Commands that take one user id and turn a setting on or off: (setter, value, done message).
 _SWITCHES = {
@@ -112,7 +117,12 @@ def main(argv: list[str] | None = None) -> int:
     """Run one command (see the module docstring). Returns the exit code."""
     args = _parser().parse_args(argv)
     config = load_config(DEFAULT_CONFIG_PATH)
-    conn = webapp_db.init_db(require_path(config, "signin_db" if args.prototype else "webapp_db"))
+    try:
+        db_path = require_path(config, "signin_db" if args.prototype else "webapp_db")
+    except ConfigError as error:
+        print(f"{error} in {DEFAULT_CONFIG_PATH.name}.", file=sys.stderr)
+        return 1
+    conn = webapp_db.init_db(db_path)
     try:
         return _run(conn, args)
     finally:

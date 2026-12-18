@@ -159,3 +159,12 @@ def test_prototype_option_uses_the_sign_in_prototypes_database(tmp_path, monkeyp
     conn = webapp_db.init_db(recipes_db)
     assert webapp_db.list_users(conn) == []
     conn.close()
+
+
+def test_a_missing_database_setting_is_explained_without_a_traceback(monkeypatch, capsys):
+    monkeypatch.setattr(manage_users, "load_config", lambda _path: {"paths": {}})
+
+    code = manage_users.main(["--prototype", "pending"])
+
+    assert code == 1
+    assert "paths.signin_db is not configured" in capsys.readouterr().err
