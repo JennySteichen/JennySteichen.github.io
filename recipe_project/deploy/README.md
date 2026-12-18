@@ -1,0 +1,183 @@
+# Running the sign-in prototype on the server
+
+How either admin installs, updates and rolls back the sign-in prototype on the Lightsail server.
+The plan and the reasons are in [docs/Hosting_Decision_Plan.md](../docs/Hosting_Decision_Plan.md).
+Whoever starts an install, update or rollback tells the other admin first.
+
+Written for Ubuntu 24.04 LTS. Every command runs on the server, over SSH.
+
+## How it fits together
+
+```text
+visitor ──https──▶ Cloudflare ──Tunnel──▶ cloudflared ──▶ Nginx 127.0.0.1:8080 ──▶ app 127.0.0.1:8000
+```
+
+Nothing listens on a public address except SSH (port 22). Nginx and the app listen only on
+this machine, so the only way in from the web is through the Tunnel.
+
+| File in deploy/ | Installed as | What it is |
+| --- | --- | --- |
+| `family-recipes.service` | `/etc/systemd/system/family-recipes.service` | Runs the app as the `family-recipes` user, locked down |
+| `nginx-family-recipes.conf` | `/etc/nginx/sites-available/family-recipes` | Request limits and security headers in front of the app |
+| `config.server.yaml` | `/etc/family-recipes/config.yaml` | Where the database is, log level |
+| `app.env.example` | `/etc/family-recipes/app.env` (root only, 0600) | Cognito settings and secrets |
+| `family-recipes-users` | `/usr/local/bin/family-recipes-users` | Approve users and grant admin |
+
+| Place | What's there | Owner |
+| --- | --- | --- |
+| `/opt/family-recipes/src` | This repository, checked out | root |
+| `/opt/family-recipes/python` | Python 3.14 | root |
+| `/opt/family-recipes/venv` | The app and its packages | root |
+| `/var/lib/family-recipes` | The prototype's database: the only place the app can write | family-recipes |
+
+The app can't change its own code or settings: they belong to root.
+
+## Before the first install
+
+```sh
+free -m            # memory and swap: note the numbers in the plan's open questions
+lsb_release -d     # should say Ubuntu 24.04
+sudo ss -lntu      # what's listening now
+```
+
+## First install
+
+1. Packages, and the user the app runs as (it can't sign in):
+
+   ```sh
+   sudo apt update
+   sudo apt install -y nginx git sqlite3 curl
+   sudo useradd --system --no-create-home --shell /usr/sbin/nologin family-recipes
+   ```
+
+2. Python 3.14. Ubuntu 24.04 comes with 3.12, so install 3.14 with uv, into `/opt` where
+   the locked-down service can read it (not a home folder):
+
+   ```sh
+   curl -LsSf https://astral.sh/uv/install.sh | sudo env UV_INSTALL_DIR=/usr/local/bin sh
+   sudo mkdir -p /opt/family-recipes
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/family-recipes/python uv python install 3.14
+   sudo env UV_PYTHON_INSTALL_DIR=/opt/family-recipes/python \
+       uv venv --python 3.14 /opt/family-recipes/venv
+   ```
+
+3. The code, then the app with its pinned packages:
+
+   ```sh
+   sudo git clone --branch feat/hosting <repository URL> /opt/family-recipes/src
+   sudo uv pip install --python /opt/family-recipes/venv/bin/python \
+       /opt/family-recipes/src/recipe_project
+   ```
+
+4. Settings. The config file is readable by everyone; the settings file only by root:
+
+   ```sh
+   cd /opt/family-recipes/src/recipe_project/deploy
+   sudo install -d -m 0755 /etc/family-recipes
+   sudo install -m 0644 config.server.yaml /etc/family-recipes/config.yaml
+   sudo install -m 0600 app.env.example /etc/family-recipes/app.env
+   /opt/family-recipes/venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"
+   sudo nano /etc/family-recipes/app.env
+   ```
+
+   In the editor, fill in the Cognito values, `APP_BASE_URL=https://<hostname>`, the
+   `SESSION_SECRET` just printed, and the Cognito client secret. Make a new session secret
+   here: never reuse the one on a laptop. Don't paste secrets into chat or a document.
+
+   In Cognito, add `https://<hostname>/auth/callback` to the allowed callback URLs and
+   `https://<hostname>/` (with the slash) to the allowed sign-out URLs.
+
+5. Start the app, and check it answers on this machine only:
+
+   ```sh
+   sudo install -m 0644 family-recipes.service /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now family-recipes
+   systemctl status family-recipes
+   curl -s http://127.0.0.1:8000/health
+   ```
+
+   If it doesn't start, `journalctl -u family-recipes -n 50` shows why: a missing or wrong
+   setting is named there.
+
+6. Nginx in front of it, with Ubuntu's default site (which listens on port 80) removed:
+
+   ```sh
+   sudo install -m 0644 nginx-family-recipes.conf /etc/nginx/sites-available/family-recipes
+   sudo ln -sf /etc/nginx/sites-available/family-recipes /etc/nginx/sites-enabled/family-recipes
+   sudo rm -f /etc/nginx/sites-enabled/default
+   sudo nginx -t
+   sudo systemctl reload nginx
+   curl -s http://127.0.0.1:8080/health
+   sudo ss -lntu
+   ```
+
+   `ss` should show 127.0.0.1:8000 and 127.0.0.1:8080, and nothing public except port 22.
+
+7. The approval command:
+
+   ```sh
+   sudo install -m 0755 family-recipes-users /usr/local/bin/family-recipes-users
+   sudo family-recipes-users list
+   ```
+
+Don't connect the Tunnel until the plan's before-launch list is done: the AWS budget alert,
+the Lightsail network alarm, and these request limits running.
+
+## Approving people
+
+Only an admin, signed in over SSH, can approve someone or make them an admin:
+
+```sh
+sudo family-recipes-users pending     # who signed in and is waiting
+sudo family-recipes-users approve 3
+sudo family-recipes-users revoke 3    # no longer approved, and signed out everywhere
+sudo family-recipes-users --help      # every command
+```
+
+## Updating
+
+```sh
+cd /opt/family-recipes/src
+git rev-parse --short HEAD            # write this down: it's what you roll back to
+sudo git pull
+sudo sqlite3 /var/lib/family-recipes/signin_prototype.db \
+    ".backup /var/lib/family-recipes/before-update.db"
+sudo uv pip install --reinstall-package astras-recipe-app \
+    --python /opt/family-recipes/venv/bin/python /opt/family-recipes/src/recipe_project
+sudo systemctl restart family-recipes
+curl -s http://127.0.0.1:8080/health
+```
+
+If a file in `deploy/` changed, install it again as in the first install (step 4 for the
+config, 5 for the service, 6 for Nginx), then `sudo systemctl daemon-reload` and restart.
+The settings file is never replaced: add any new setting to it by hand.
+
+## Rolling back
+
+```sh
+cd /opt/family-recipes/src
+sudo git checkout <the commit you wrote down>
+sudo uv pip install --reinstall-package astras-recipe-app \
+    --python /opt/family-recipes/venv/bin/python /opt/family-recipes/src/recipe_project
+sudo systemctl restart family-recipes
+curl -s http://127.0.0.1:8080/health
+```
+
+Only if the update broke the database too, put the copy back while the app is stopped:
+
+```sh
+sudo systemctl stop family-recipes
+sudo install -o family-recipes -g family-recipes -m 0600 \
+    /var/lib/family-recipes/before-update.db /var/lib/family-recipes/signin_prototype.db
+sudo systemctl start family-recipes
+```
+
+Afterwards, `sudo git checkout feat/hosting` returns to the branch for the next update.
+
+## Logs
+
+```sh
+journalctl -u family-recipes --since today
+sudo tail /var/log/nginx/error.log      # requests Nginx refused show here
+```

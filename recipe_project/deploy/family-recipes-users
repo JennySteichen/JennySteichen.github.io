@@ -1,0 +1,12 @@
+#!/bin/sh
+# Approve users and grant admin on the server, as the service's own user and settings.
+# Installed as /usr/local/bin/family-recipes-users (see deploy/README.md). Run with sudo:
+#
+#   sudo family-recipes-users pending
+#   sudo family-recipes-users approve 3
+#
+# Every manage_users command works; --prototype is added for you.
+set -eu
+exec sudo -u family-recipes \
+    ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml \
+    /opt/family-recipes/venv/bin/python -m astras_recipe_app.manage_users --prototype "$@"

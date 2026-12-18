@@ -94,6 +94,9 @@ The three checks above run automatically on staged Python files before each comm
 - Relative paths resolve from a fixed anchor (the config file's folder; a module's own location
   only for files that ship beside it, such as templates), not from whatever directory the command
   happens to run in. ✅
+- The exception is the server files in `deploy/`: they may name the server's fixed locations
+  (`/opt/family-recipes`, `/etc/family-recipes`, `/var/lib/family-recipes`), which are the same on
+  any server and belong to no one person.
 
 recipe_project: configuration lives in `config/`. `config/config.yaml` paths are relative to
 `config/` or `${NAME}` variables, filled in by
