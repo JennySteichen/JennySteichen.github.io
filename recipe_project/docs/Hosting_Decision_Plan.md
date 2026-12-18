@@ -49,7 +49,7 @@ Dec 21. The real choice is where each *piece* lives.
 | Domain, DNS, DNSSEC | Cloudflare (done Dec 17) |
 | Front door | Cloudflare HTTPS, DDoS protection and rate limiting, through a Cloudflare Tunnel. The server has no open web ports. |
 | Sign-in | **Amazon Cognito**: Google plus email sign-in for relatives with no Google account. Self-registration off, SMS off, an admin approves each person. |
-| App server | Lightsail, in Virginia (`us-east-1`). Currently 512 MB; whether that is enough is still open (section 4). |
+| App server | Lightsail, in Virginia (`us-east-1`). Upgrade from 512 MB to **1 GB** for headroom (memory test in section 6). |
 | Backups | Cloudflare R2 or Amazon S3, in a private bucket of their own. Nightly, kept 30 days. An alert if backups grow to several GB. |
 
 **Why Cognito and not Cloudflare Access:** Access is built for companies guarding internal
@@ -152,12 +152,11 @@ non-admin user.
 
 ## 4. Open questions
 
-- **Server size.** The server is 512 MB. Find out whether that, plus a swap file, is enough,
-  or whether it runs out of memory. The sign-in prototype is small and should fit. Photo
-  upload with OCR and PDF generation use much more memory, so test those before they go
-  on the server. Also confirm the plan's monthly transfer allowance in the console: the
-  smallest plans may allow less than 2 TB, and the outbound speed cap (section 5, layer 5)
-  must be set below whatever the allowance is.
+- **Server memory baseline.** Run `free -m` on the server to see how much Ubuntu, Nginx and
+  the tunnel software use, and confirm it leaves room for the numbers in section 6. PDF
+  generation has not been measured yet.
+- **Transfer allowance.** Confirm the 1 GB plan's monthly allowance in the console. The
+  outbound speed cap and the automatic cutoff (section 5, layers 5 and 7) are set from it.
 - **Backup size alert.** Decide how to get an alert when backups grow to several GB, in
   whichever of R2 or S3 we use.
 - Which relatives have no Google or Microsoft account? They will use email sign-in, but it
@@ -180,7 +179,69 @@ the revised hosting proposal from the Dec 17 review.
 | 6. Usage tracking and alerts | Counters that survive reboots, plus a Lightsail network alarm, an AWS budget alert and Cloudflare notifications to both admins | Keep. Needed even with the cap, because inbound traffic also uses the allowance. |
 | 7. Automatic cutoff | Stops the tunnel at 75% of the plan's monthly allowance (1.5 TB for a 2 TB allowance) | Keep as the last resort. Build it last and test it with lowered thresholds. SSH must keep working so we can recover. |
 
-## 6. Domain notes
+## 6. Photo upload and OCR limits
+
+Not part of the sign-in prototype, which has no uploads. Needed before photo upload goes on
+the server.
+
+### Memory test (Dec 17, on Windows, two test photos)
+
+| What the browser sends | Size sent | Server memory during OCR |
+|---|---|---|
+| Original phone photo | 2.4–3.3 MB | 250–261 MB |
+| Shrunk to 3,000 px, color | 0.6–0.8 MB | 192–198 MB |
+| Shrunk to 3,000 px, grayscale | 0.55–0.7 MB | 153–159 MB |
+
+The app itself idles at about 72 MB. Most of the OCR memory is the app decoding the full
+photo, not Tesseract (about 55–65 MB). Linux numbers are usually similar or a little lower.
+
+**Browser shrinking:** the upload page shrinks the photo to 3,000 px on the long side, and
+converts it to grayscale, before sending. The server still enforces the 15 MB limit and
+shrinks the photo itself, because it cannot trust what a browser sends. Before relying on
+this, compare the OCR text from shrunk and original photos: the shrunk ones read slightly
+fewer characters. A higher JPEG quality in the browser (such as 0.9) may close the gap.
+
+### OCR line
+
+Today the upload runs OCR in the app's thread pool, which allows up to 40 at once. That is
+enough to run any server out of memory.
+
+1. **One OCR at a time, three waiting.** A fourth waiting upload is turned away at once.
+   **One per person:** someone with a photo already reading or waiting cannot add another.
+2. **OCR runs in a short-lived helper process**, so its memory is returned when it exits and
+   a crash or hang there does not take the app down. Each photo has a **time limit of about
+   30 seconds**. When it runs out, the helper is stopped and the person sees **"Uploading the
+   photo timed out. Please try again."**
+3. **Cheap checks first:** sign-in, approval, the one-per-person rule and a reserved waiting
+   slot are checked before the photo is decoded.
+
+**When the line is full:** status 503 with Retry-After of about 30 seconds, and the upload
+page again with "Several photos are being read right now, so yours wasn't added. Please try
+again in a minute." The chosen section is kept and nothing is saved. A person who already
+has a photo in line gets status 429 and "Your last photo is still being read. Wait for it to
+finish first." Each turn-away is logged, so a burst of them reaches the admins as a warning.
+
+**How the waiting works:** the upload page waits for its turn and shows "Reading your
+photo…". A counter in the app does the limiting, so the app runs as a **single process**. If
+it ever runs more than one, the counter must move somewhere they share, such as SQLite.
+Waiting plus OCR must stay well under Cloudflare's 100-second limit for one request; three
+slots and a 30-second limit keep it there. If waits ever get long, move to a background job
+queue in SQLite that the page checks back on.
+
+**Worst-case memory with these limits:** about 250 MB for Ubuntu and services, 72 MB for the
+app, about 200 MB for one OCR, and 45 MB for three waiting 15 MB uploads: **about 570 MB of
+1 GB**, however much traffic arrives.
+
+### Known gap: a hacked client can still crash the server (later phase)
+
+A specially made image can be small to upload but enormous once decoded. Today the app checks
+an upload by fully decoding it inside the app itself, before OCR. So a hacked client, one
+that skips the browser's shrinking, could run the server out of memory. Accepted for phase 1:
+the first users are trusted family, and a crash is recoverable. **Fix in a later phase,
+before anyone untrusted can upload:** decode only inside the OCR helper, give the helper a
+hard memory cap, and lower Pillow's limit on image size in pixels.
+
+## 7. Domain notes
 
 - **Registrar and DNS:** Cloudflare, registered Dec 17.
 - **DNSSEC: on**, confirmed active in the dashboard. Cloudflare is both registrar and DNS host, so it adds and maintains the DS
