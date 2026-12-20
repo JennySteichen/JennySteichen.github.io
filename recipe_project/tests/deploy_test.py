@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from astras_recipe_app import backup
 from astras_recipe_app.cognito_auth import ENV_NAMES
 
 DEPLOY_DIR = Path(__file__).resolve().parents[1] / "deploy"
@@ -85,6 +86,61 @@ def test_the_database_is_in_the_service_state_folder():
     config = yaml.safe_load(read("config.server.yaml"))
 
     assert config["paths"]["signin_db"].startswith("/var/lib/family-recipes/")
+
+
+def test_the_app_does_not_get_the_backup_key():
+    assert "backup.env" not in read("family-recipes.service")
+    assert "EnvironmentFile=/etc/family-recipes/backup.env" in read("family-recipes-backup.service")
+
+
+def test_the_backup_settings_template_holds_no_secrets():
+    settings = dict(
+        line.split("=", 1)
+        for line in read("backup.env.example").splitlines()
+        if line and not line.startswith("#")
+    )
+
+    assert settings == {
+        "AWS_REGION": "us-east-1",
+        "BACKUP_BUCKET": "",
+        "AWS_ACCESS_KEY_ID": "",
+        "AWS_SECRET_ACCESS_KEY": "",
+    }
+
+
+def test_the_backup_bucket_is_private_and_survives_the_stack():
+    bucket = yaml.safe_load(read("backup-bucket.yaml"))["Resources"]["BackupBucket"]
+
+    assert set(bucket["Properties"]["PublicAccessBlockConfiguration"].values()) == {True}
+    assert bucket["DeletionPolicy"] == "Retain"
+
+
+def test_the_servers_backup_key_can_only_add_and_list():
+    user = yaml.safe_load(read("backup-bucket.yaml"))["Resources"]["ServerUser"]
+    statements = user["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
+
+    assert [statement["Action"] for statement in statements] == [
+        "s3:PutObject",
+        "s3:ListBucket",
+        "cloudwatch:PutMetricData",
+    ]
+
+
+def test_photos_in_use_are_sent_again_before_the_bucket_deletes_them():
+    resources = yaml.safe_load(read("backup-bucket.yaml"))["Resources"]
+    rules = resources["BackupBucket"]["Properties"]["LifecycleConfiguration"]["Rules"]
+    days = {rule["Prefix"]: rule["ExpirationInDays"] for rule in rules if "Prefix" in rule}
+
+    assert days[backup.DB_PREFIX] == 30
+    assert days[backup.PHOTO_PREFIX] >= days[backup.DB_PREFIX] + backup.PHOTO_REFRESH_DAYS
+
+
+def test_the_missing_backup_alarm_watches_what_the_backup_reports():
+    alarm = yaml.safe_load(read("backup-bucket.yaml"))["Resources"]["BackupMissingAlarm"]
+
+    assert alarm["Properties"]["Namespace"] == backup.METRIC_NAMESPACE
+    assert alarm["Properties"]["MetricName"] == backup.METRIC_NAME
+    assert alarm["Properties"]["TreatMissingData"] == "breaching"
 
 
 def test_the_approval_command_runs_as_the_service_user_on_the_prototype():

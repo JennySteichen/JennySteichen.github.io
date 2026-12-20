@@ -28,6 +28,7 @@ dependencies = [
     "uvicorn==0.56.0",
     "python-multipart==0.0.34",  # reads the photo a person uploads in a form
     "pyjwt[crypto]==2.15.1",  # checks the signed sign-in tokens Cognito returns
+    "boto3==1.45.5",  # sends the nightly backup to Amazon S3 (backup.py)
 ]
 
 [project.optional-dependencies]

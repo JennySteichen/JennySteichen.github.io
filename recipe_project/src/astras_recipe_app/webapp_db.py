@@ -170,6 +170,60 @@ def init_db(db_path: str | Path) -> Connection:
     return conn
 
 
+class DamagedDatabaseError(Exception):
+    """A database file failed SQLite's own check."""
+
+
+def check_database(db_path: str | Path) -> None:
+    """Run SQLite's integrity check on a database file.
+
+    Raises:
+        FileNotFoundError: There is no such file (opening it would create an empty one).
+        DamagedDatabaseError: It isn't a database, or the check found a problem.
+    """
+    if not Path(db_path).is_file():
+        raise FileNotFoundError(f"There is no database at {db_path}")
+    conn = sqlite3.connect(db_path)
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise DamagedDatabaseError(f"{Path(db_path).name}: {error}") from error
+    finally:
+        conn.close()
+    if result != "ok":
+        raise DamagedDatabaseError(f"{Path(db_path).name}: {result}")
+
+
+def copy_database(source: str | Path, target: str | Path) -> None:
+    """Copy a database that may be in use into one complete, checked file.
+
+    Copying the file itself would miss changes still in SQLite's write-ahead log; this uses
+    SQLite's backup, so the copy is the database as it was at one moment.
+
+    Raises:
+        FileNotFoundError: There is no database at `source`.
+        DamagedDatabaseError: The copy failed SQLite's check.
+    """
+    if not Path(source).is_file():
+        raise FileNotFoundError(f"There is no database at {source}")
+    live, copy = connect(source), sqlite3.connect(target)
+    try:
+        live.backup(copy)
+        copy.execute("PRAGMA journal_mode=DELETE")  # one file, with no log beside it
+    finally:
+        copy.close()
+        live.close()
+    check_database(target)
+
+
+def list_photo_files(conn: Connection) -> list[str]:
+    """The file name of every photo a recipe was read from."""
+    rows = conn.execute(
+        "SELECT DISTINCT photo_file FROM recipes WHERE photo_file IS NOT NULL ORDER BY photo_file"
+    ).fetchall()
+    return [row["photo_file"] for row in rows]
+
+
 def _owner_for(conn: Connection, recipe: dict, owner_ids: dict[str, int]) -> int | None:
     """The id of the user named as the recipe's contributor (added if new), or None."""
     name = str(recipe.get("contributor") or "").strip()

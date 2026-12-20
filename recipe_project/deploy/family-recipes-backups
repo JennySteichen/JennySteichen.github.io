@@ -1,0 +1,12 @@
+#!/bin/sh
+# List or restore backups on the server, as the service's own user and settings.
+# Installed as /usr/local/bin/family-recipes-backups (see deploy/README.md). Run with sudo:
+#
+#   sudo family-recipes-backups --bucket <name> list
+#   sudo family-recipes-backups --bucket <name> restore --to /var/lib/family-recipes/restored
+#
+# It asks for the restore user's key, which is never stored on the server.
+set -eu
+exec sudo -u family-recipes \
+    ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml \
+    /opt/family-recipes/venv/bin/python -m astras_recipe_app.backup --prototype "$@"

@@ -22,6 +22,10 @@ this machine, so the only way in from the web is through the Tunnel.
 | `config.server.yaml` | `/etc/family-recipes/config.yaml` | Where the database is, log level |
 | `app.env.example` | `/etc/family-recipes/app.env` (root only, 0600) | Cognito settings and secrets |
 | `family-recipes-users` | `/usr/local/bin/family-recipes-users` | Approve users and grant admin |
+| `family-recipes-backup.service`, `.timer` | `/etc/systemd/system/` | Back up to S3 every night |
+| `backup.env.example` | `/etc/family-recipes/backup.env` (root only, 0600) | The bucket's name and the limited backup key |
+| `family-recipes-backups` | `/usr/local/bin/family-recipes-backups` | List and restore backups |
+| `backup-bucket.yaml` | A CloudFormation stack in AWS | The backup bucket, its users and its alerts |
 | `family_recipes_traffic.py` | `/usr/local/sbin/family-recipes-traffic` | Keeps the server inside its transfer allowance |
 | `family-recipes-traffic.service`, `.timer` | `/etc/systemd/system/` | Run that check every minute and at start-up |
 
@@ -168,6 +172,95 @@ sudo family-recipes-traffic --hour-gb 0
 To bring the site back during a real pause, first find out what used the traffic. Then turn the
 check off with `sudo systemctl stop family-recipes-traffic.timer`, start `cloudflared`, and turn
 the check on again (`start`) as soon as possible: nothing limits the total while it is off.
+
+## Backups
+
+Every night at 08:20 UTC the server copies the database, checks the copy, and sends it to a
+private S3 bucket with any new photos.
+
+| What | Kept |
+| --- | --- |
+| Database backups | 30 days |
+| Photos still in use | Always; sent again every 15 days |
+| Photos deleted from the app | Up to 45 days, so every database backup kept still has its photos |
+| A file that was overwritten | 7 more days, in case someone with the server's key did it |
+
+AWS emails the admins when no backup has succeeded for over a day (even if the whole server is
+down), when backups work again, and when the bucket passes 5 GB.
+
+### Set up AWS, once
+
+1. In the AWS console, in **us-east-1**: **CloudFormation → Create stack → With new resources**.
+   Choose **Upload a template file** and pick `deploy/backup-bucket.yaml`.
+2. Stack name `family-recipes-backups`. Fill in the admin email, and the second one or blank.
+3. Accept the defaults on the next page, tick the box that says the stack creates IAM resources,
+   and create it. It takes a minute or two.
+4. Each admin opens the email from AWS Notifications and clicks **Confirm subscription**. Without
+   that, no alert arrives. An alert about a missing backup is expected until the first one runs.
+5. On the stack's **Outputs** tab, note `BucketName` and `ServerUserName`.
+6. **IAM → Users →** that server user **→ Security credentials → Create access key**, for an
+   application running outside AWS. Keep the page open for the next part. Make no key for the
+   restore user.
+
+### Set up the server, once
+
+Update the app first ("Updating" below), then:
+
+```sh
+cd /opt/family-recipes/src/recipe_project/deploy
+sudo install -m 0600 backup.env.example /etc/family-recipes/backup.env
+sudo nano /etc/family-recipes/backup.env      # the bucket's name and the server user's key
+sudo install -m 0755 family-recipes-backups /usr/local/bin/family-recipes-backups
+sudo install -m 0644 family-recipes-backup.service family-recipes-backup.timer \
+    /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start family-recipes-backup    # the first backup, now
+sudo journalctl -u family-recipes-backup -n 20
+sudo systemctl enable --now family-recipes-backup.timer
+systemctl list-timers family-recipes-backup.timer
+```
+
+The log should say `Backed up ... recipes and ... users`. Don't turn the timer on until it does.
+
+### Restore drill
+
+Do this once after setting up and again after big changes: a backup that has never been restored
+isn't known to work. It doesn't touch the live database.
+
+1. In IAM, create an access key for the stack's `RestoreUserName`.
+2. On the server, with the stack's `BucketName`. Each command asks for the restore user's key:
+
+   ```sh
+   sudo family-recipes-backups --bucket <BucketName> list
+   sudo family-recipes-backups --bucket <BucketName> restore \
+       --to /var/lib/family-recipes/restored
+   ```
+
+   Add `--backup <name from the list>` for an older one. It prints how many recipes, users and
+   photos came back; compare them with the live app.
+3. Delete the restore user's access key in IAM.
+4. After a drill, remove the copy: `sudo rm -r /var/lib/family-recipes/restored`.
+
+### Restoring for real
+
+Tell the other admin first. Restore into a folder as in the drill, check the numbers, then swap
+it in. The old database and photos are kept beside it:
+
+```sh
+sudo systemctl stop family-recipes
+sudo sh -c 'cd /var/lib/family-recipes && mkdir before-restore &&
+    for f in signin_prototype.db signin_prototype.db-wal signin_prototype.db-shm uploads; do
+        if [ -e "$f" ]; then mv "$f" before-restore/; fi
+    done && mv restored/* . && rmdir restored'
+sudo systemctl start family-recipes
+curl -s http://127.0.0.1:8080/health
+```
+
+Everyone's approval and sign-in go back to how they were in that backup: run
+`sudo family-recipes-users list` and revoke anyone who was revoked since. Delete `before-restore`
+once you're sure.
+
+If the server itself is gone, do the first install on a new one, then restore.
 
 ## Approving people
 
