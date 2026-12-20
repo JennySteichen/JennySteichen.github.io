@@ -202,6 +202,21 @@ down), when backups work again, and when the bucket passes 5 GB.
    application running outside AWS. Keep the page open for the next part. Make no key for the
    restore user.
 
+What the stack creates (the names on its **Resources** tab):
+
+| Name | What it is |
+| --- | --- |
+| `BackupBucket` | The private storage for backups. Deleting the stack keeps it. |
+| `BackupBucketPolicy` | Allows only encrypted connections to the bucket |
+| `ServerUser` | The server's user: can add and list backups, not read or delete them |
+| `RestoreUser` | Can only read backups. Has no key except during a restore. |
+| `AlertTopic` | Sends the alert emails |
+| `AdminSubscription`, `SecondAdminSubscription` | Who gets them (the second only if filled in) |
+| `BackupMissingAlarm` | Emails when no backup has succeeded for over a day |
+| `BackupSizeAlarm` | Emails when the backups pass the size limit (5 GB) |
+
+To change an email address or the size limit, update the stack rather than editing these by hand.
+
 ### Set up the server, once
 
 Update the app first ("Updating" below), then:
