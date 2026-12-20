@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Family Recipes</title>
+
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      line-height: 1.5;
+      margin: 2rem;
+      max-width: 800px;
+    }
+
+    h1 {
+      margin-bottom: 1.5rem;
+    }
+
+    h2 {
+      border-bottom: 1px solid #ccc;
+      padding-bottom: 0.25rem;
+      margin-top: 2rem;
+    }
+
+    ul {
+      list-style: none;
+      padding-left: 0;
+    }
+
+    li {
+      margin-bottom: 0.4rem;
+    }
+
+    a {
+      color: #1a5f3f;
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    .who {
+      color: #555;
+      display: flex;
+      gap: 0.75rem;
+      align-items: center;
+    }
+
+    .who form {
+      margin: 0;
+    }
+
+    .badge {
+      background: #eee;
+      border-radius: 0.6rem;
+      color: #555;
+      font-size: 0.75rem;
+      margin-left: 0.4rem;
+      padding: 0.1rem 0.5rem;
+    }
+
+    .filters {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem;
+      margin: 1rem 0;
+    }
+
+    .filters a {
+      border: 1px solid #1a5f3f;
+      border-radius: 1rem;
+      padding: 0.2rem 0.8rem;
+    }
+
+    .filters a.active {
+      background: #1a5f3f;
+      color: #fff;
+    }
+
+    .stars {
+      color: #b07d00;
+      font-size: 0.85rem;
+      margin-left: 0.4rem;
+    }
+
+    .empty {
+      color: #666;
+      font-style: italic;
+    }
+  </style>
+</head>
+<body>
+
+<h1>Family Recipes</h1>
+
+{% if user %}
+  <div class="who">
+    Signed in as {{ user.name }}
+    <form method="post" action="/logout"><button type="submit">Sign out</button></form>
+  </div>
+{% endif %}
+
+{% if user %}
+  <p><a href="/upload">+ Add a recipe from a photo</a></p>
+  <nav class="filters">
+    <a href="/recipes"{% if not show %} class="active"{% endif %}>All</a>
+    {% for key, label in filters.items() %}
+      <a href="/recipes?show={{ key }}"{% if show == key %} class="active"{% endif %}>{{ label }}</a>
+    {% endfor %}
+  </nav>
+{% endif %}
+
+{% if not grouped and show %}
+  <p class="empty">Nothing here yet. Rate a recipe, or say how well you know it, on its page.</p>
+{% elif not grouped %}
+  <p class="empty">No recipes to show. Run import_recipes_to_db.py to add some; private recipes show only for their owner.</p>
+{% endif %}
+
+{% for meal_type, recipes in grouped.items() %}
+  <section>
+    <h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2>
+    <ul>
+      {% for r in recipes %}
+        <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a>{% if r.my_stars %}<span class="stars" title="Your rating">{{ r.my_stars|stars }}</span>{% endif %}{% if r.visibility == "private" %}<span class="badge">Private</span>{% endif %}</li>
+      {% endfor %}
+    </ul>
+  </section>
+{% endfor %}
+
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

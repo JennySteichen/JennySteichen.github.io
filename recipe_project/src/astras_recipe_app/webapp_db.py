@@ -20,6 +20,7 @@ operations. The database persists across both web app and import runs.
 import json
 import logging
 import sqlite3
+from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -29,8 +30,29 @@ logger = logging.getLogger(__name__)
 
 # The connection type callers use, so they need not import sqlite3 themselves.
 Connection = sqlite3.Connection
+Row = sqlite3.Row
+
+VISIBILITIES = ("private", "family")
+
+# How well a person knows a recipe. `recommended` ("someone else made it and I liked it") is
+# for the contributor, who got the recipe from somebody; others pick from the rest.
+EXPERIENCES = ("made_often", "made_once", "recommended", "to_try")
+CONTRIBUTOR_ONLY_EXPERIENCES = frozenset({"recommended"})
+STAR_RANGE = range(1, 6)
+
+# The list filters on a person's own marks: filter name -> a condition on their mark `m`.
+MARK_FILTERS = {
+    "stars5": "m.stars = 5",
+    "made_often": "m.experience = 'made_often'",
+    "want_to_try": "m.experience = 'to_try'",
+}
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    is_admin INTEGER NOT NULL DEFAULT 0
+);
 CREATE TABLE IF NOT EXISTS recipes (
     id TEXT PRIMARY KEY,
     title TEXT NOT NULL,
@@ -38,23 +60,55 @@ CREATE TABLE IF NOT EXISTS recipes (
     content_hash TEXT,
     source_file_path TEXT,
     json_blob TEXT NOT NULL,
-    imported_at TEXT NOT NULL
+    imported_at TEXT NOT NULL,
+    owner_id INTEGER REFERENCES users(id),
+    visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family')),
+    edited_at TEXT,
+    photo_file TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
+CREATE TABLE IF NOT EXISTS marks (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    recipe_id TEXT NOT NULL REFERENCES recipes(id) ON DELETE CASCADE,
+    experience TEXT CHECK (experience IN ('made_often', 'made_once', 'recommended', 'to_try')),
+    stars INTEGER CHECK (stars BETWEEN 1 AND 5),
+    experience_public INTEGER NOT NULL DEFAULT 0,
+    stars_public INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, recipe_id)
+);
+-- Recipes a contributor deleted. Importing the original file again must not bring them back.
+CREATE TABLE IF NOT EXISTS deleted_recipes (
+    id TEXT PRIMARY KEY,
+    deleted_at TEXT NOT NULL
+);
 """
 
+# Columns added after the first version of the recipes table, for databases that predate them.
+_ADDED_RECIPE_COLUMNS = {
+    "owner_id": "INTEGER REFERENCES users(id)",
+    "visibility": "TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))",
+    "edited_at": "TEXT",
+    "photo_file": "TEXT",
+}
 
-def connect(db_path: str | Path) -> Connection:
+
+def connect(db_path: str | Path, *, any_thread: bool = False) -> Connection:
     """
     Open a SQLite connection configured per the hosting plan's multi-user
     settings (WAL journal, busy_timeout) even though local dev is
     single-user -- so the same settings carry forward unchanged when this
     code eventually runs on the production host.
+
+    A connection may only be used on the thread that opened it, unless
+    `any_thread` is set. Set it only for a connection that one caller uses at
+    a time and that is never shared, such as one connection per web request:
+    FastAPI may open it, use it and close it on three different threads.
     """
     db_path = Path(db_path)
     db_path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(db_path)
-    conn.row_factory = sqlite3.Row
+    conn = sqlite3.connect(db_path, check_same_thread=not any_thread)
+    conn.row_factory = Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.execute("PRAGMA busy_timeout=5000")
@@ -65,8 +119,24 @@ def init_db(db_path: str | Path) -> Connection:
     """Open a connection and ensure the schema exists. Caller closes it."""
     conn = connect(db_path)
     conn.executescript(SCHEMA)
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(recipes)")}
+    for column, definition in _ADDED_RECIPE_COLUMNS.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE recipes ADD COLUMN {column} {definition}")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes(owner_id)")
     conn.commit()
     return conn
+
+
+def _owner_for(conn: Connection, recipe: dict, owner_ids: dict[str, int]) -> int | None:
+    """The id of the user named as the recipe's contributor (added if new), or None."""
+    name = str(recipe.get("contributor") or "").strip()
+    if not name:
+        logger.warning("Recipe %s has no contributor, so it has no owner", recipe.get("id"))
+        return None
+    if name not in owner_ids:
+        owner_ids[name] = get_or_create_user(conn, name)
+    return owner_ids[name]
 
 
 def import_json_recipes(
@@ -93,11 +163,19 @@ def import_json_recipes(
       current ingest pipeline already carry a content_hash; older files
       don't, so it's computed on the fly here the same way
       recipe_ingest.py does for pre-existing recipes. A hash already
-      present in the database (this run or an earlier one) or seen
-      earlier in this run wins; later files sharing it are skipped. This
-      check is skipped for a recipe whose id is already in the database
-      -- that's a refresh of a known recipe, not a candidate duplicate,
-      and must still update even if its content_hash happens to collide.
+      present in the database (this run or an earlier one) wins; later
+      files sharing it are skipped. This check is skipped for a recipe
+      whose id is already in the database -- that's a refresh of a known
+      recipe, not a candidate duplicate, and must still update even if its
+      content_hash happens to collide. A refreshed recipe's hash is
+      replaced, not added to: its old content no longer counts as present.
+
+    A recipe that has been edited in the app is left as it is and counted as skipped, and a
+    recipe a contributor deleted stays deleted.
+
+    A new recipe is owned by the user named as its contributor and starts
+    `private`. An existing recipe keeps its owner and its sharing setting; it
+    gets an owner only if it had none.
 
     Returns (inserted_count, updated_count, skipped_count).
     """
@@ -108,11 +186,22 @@ def import_json_recipes(
         return inserted, updated, skipped
 
     now = datetime.now(UTC).isoformat()
-    existing_ids = {row["id"] for row in conn.execute("SELECT id FROM recipes")}
-    seen_hashes = {
-        row["content_hash"]
-        for row in conn.execute("SELECT content_hash FROM recipes WHERE content_hash IS NOT NULL")
+    # Each recipe's current hash, and how many recipes hold each hash. A recipe
+    # that is updated gives up its old hash and takes its new one, so a different
+    # recipe with the old content is no longer skipped as a duplicate of it.
+    hash_of_id = {
+        row["id"]: row["content_hash"]
+        for row in conn.execute("SELECT id, content_hash FROM recipes")
     }
+    hash_counts = Counter(h for h in hash_of_id.values() if h is not None)
+    owner_ids: dict[str, int] = {}  # contributor name -> user id, looked up once per name
+    # Recipes someone has edited in the app: the database copy is the real one, so an import
+    # of the original file must not overwrite it.
+    edited_ids = {
+        row["id"] for row in conn.execute("SELECT id FROM recipes WHERE edited_at IS NOT NULL")
+    }
+
+    deleted_ids = {row["id"] for row in conn.execute("SELECT id FROM deleted_recipes")}
 
     for json_path in sorted(json_recipe_dir.rglob("*.json")):
         try:
@@ -130,7 +219,11 @@ def import_json_recipes(
             skipped += 1
             continue
 
-        is_update = recipe_id in existing_ids
+        if recipe_id in edited_ids or recipe_id in deleted_ids:
+            skipped += 1
+            continue
+
+        is_update = recipe_id in hash_of_id
 
         content_hash = recipe.get("content_hash")
         if not content_hash:
@@ -139,24 +232,24 @@ def import_json_recipes(
             except KeyError:
                 content_hash = None  # malformed enough that dedup can't run; still import it
 
-        if content_hash is not None and not is_update:
-            if content_hash in seen_hashes:
-                skipped += 1
-                continue
-            seen_hashes.add(content_hash)
+        if content_hash is not None and not is_update and hash_counts[content_hash] > 0:
+            skipped += 1
+            continue
 
         conn.execute(
             """
             INSERT INTO recipes
-                (id, title, meal_type, content_hash, source_file_path, json_blob, imported_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (id, title, meal_type, content_hash, source_file_path, json_blob, imported_at,
+                 owner_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 title=excluded.title,
                 meal_type=excluded.meal_type,
                 content_hash=excluded.content_hash,
                 source_file_path=excluded.source_file_path,
                 json_blob=excluded.json_blob,
-                imported_at=excluded.imported_at
+                imported_at=excluded.imported_at,
+                owner_id=COALESCE(recipes.owner_id, excluded.owner_id)
             """,
             (
                 recipe_id,
@@ -166,9 +259,15 @@ def import_json_recipes(
                 (recipe.get("source") or {}).get("file_path"),
                 raw,
                 now,
+                _owner_for(conn, recipe, owner_ids),
             ),
         )
-        existing_ids.add(recipe_id)
+        old_hash = hash_of_id.get(recipe_id)
+        if old_hash is not None:
+            hash_counts[old_hash] -= 1
+        if content_hash is not None:
+            hash_counts[content_hash] += 1
+        hash_of_id[recipe_id] = content_hash
 
         if is_update:
             updated += 1
@@ -199,7 +298,7 @@ def count_recipes(conn: Connection) -> int:
     return conn.execute("SELECT COUNT(*) AS n FROM recipes").fetchone()["n"]
 
 
-def list_recipes(conn: Connection) -> list[sqlite3.Row]:
+def list_recipes(conn: Connection) -> list[Row]:
     """(id, title, meal_type) for every recipe, ordered for a grouped list view."""
     return conn.execute(
         "SELECT id, title, meal_type FROM recipes ORDER BY meal_type, title"
@@ -212,3 +311,406 @@ def get_recipe(conn: Connection, recipe_id: str) -> dict | None:
     if row is None:
         return None
     return json.loads(row["json_blob"])
+
+
+# -------------------------
+# Users and sharing
+# -------------------------
+
+
+def get_or_create_user(conn: Connection, name: str, is_admin: bool = False) -> int:
+    """The id of the user called `name` (case ignored); added if there is none.
+
+    An existing user keeps their admin setting: `is_admin` applies to a new user only.
+    """
+    row = conn.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
+    if row is not None:
+        return row["id"]
+    cursor = conn.execute("INSERT INTO users (name, is_admin) VALUES (?, ?)", (name, int(is_admin)))
+    conn.commit()
+    return cursor.lastrowid or 0
+
+
+def list_users(conn: Connection) -> list[Row]:
+    """(id, name, is_admin) for every user, by name."""
+    return conn.execute("SELECT id, name, is_admin FROM users ORDER BY name").fetchall()
+
+
+def get_user(conn: Connection, user_id: int) -> Row | None:
+    """The user with this id (id, name, is_admin), or None."""
+    return conn.execute("SELECT id, name, is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def list_recipes_for(conn: Connection, user_id: int, mark_filter: str | None = None) -> list[Row]:
+    """(id, title, meal_type, visibility, my_stars) of the recipes this user may see, ordered
+    for a grouped list.
+
+    A user sees the recipes shared with the family and their own, private or not. With a
+    `mark_filter` (a key of MARK_FILTERS) only the recipes whose mark by this user matches.
+
+    Raises:
+        ValueError: `mark_filter` is not one of MARK_FILTERS.
+    """
+    if mark_filter is not None and mark_filter not in MARK_FILTERS:
+        raise ValueError(f"mark_filter must be one of {sorted(MARK_FILTERS)}, not {mark_filter!r}")
+    # The condition comes from the fixed MARK_FILTERS table, never from the request.
+    condition = f"AND {MARK_FILTERS[mark_filter]}" if mark_filter else ""
+    return conn.execute(
+        f"""
+        SELECT r.id, r.title, r.meal_type, r.visibility, m.stars AS my_stars
+        FROM recipes r
+        LEFT JOIN marks m ON m.recipe_id = r.id AND m.user_id = :user
+        WHERE (r.visibility = 'family' OR r.owner_id = :user) {condition}
+        ORDER BY r.meal_type, r.title
+        """,
+        {"user": user_id},
+    ).fetchall()
+
+
+def get_recipe_for(conn: Connection, recipe_id: str, user_id: int) -> dict | None:
+    """The recipe, with its `owner` name and `visibility` added, or None when this user
+    may not see it (the same answer as for a recipe that doesn't exist)."""
+    row = conn.execute(
+        """
+        SELECT recipes.json_blob, recipes.visibility, recipes.owner_id, users.name AS owner
+        FROM recipes LEFT JOIN users ON users.id = recipes.owner_id
+        WHERE recipes.id = ?
+        """,
+        (recipe_id,),
+    ).fetchone()
+    if row is None or not (row["visibility"] == "family" or row["owner_id"] == user_id):
+        return None
+    recipe = json.loads(row["json_blob"])
+    recipe["owner"] = row["owner"]
+    recipe["visibility"] = row["visibility"]
+    recipe["is_owner"] = row["owner_id"] == user_id
+    return recipe
+
+
+def set_visibility(conn: Connection, recipe_id: str, user_id: int, visibility: str) -> bool:
+    """Set a recipe's sharing to `private` or `family`. Only its owner may.
+
+    Returns:
+        True when it was changed (or already set), False when there is no such recipe
+        or the user doesn't own it.
+
+    Raises:
+        ValueError: `visibility` is not one of the allowed settings.
+    """
+    if visibility not in VISIBILITIES:
+        raise ValueError(f"visibility must be one of {VISIBILITIES}, not {visibility!r}")
+    cursor = conn.execute(
+        "UPDATE recipes SET visibility = ? WHERE id = ? AND owner_id = ?",
+        (visibility, recipe_id, user_id),
+    )
+    conn.commit()
+    return cursor.rowcount == 1
+
+
+# -------------------------
+# Experience and stars
+# -------------------------
+
+
+def get_mark(conn: Connection, user_id: int, recipe_id: str) -> dict | None:
+    """This user's mark on a recipe: experience, stars and whether each is shown to the
+    family; or None when they have none."""
+    row = conn.execute(
+        """
+        SELECT experience, stars, experience_public, stars_public FROM marks
+        WHERE user_id = ? AND recipe_id = ?
+        """,
+        (user_id, recipe_id),
+    ).fetchone()
+    if row is None:
+        return None
+    return {
+        "experience": row["experience"],
+        "stars": row["stars"],
+        "experience_public": bool(row["experience_public"]),
+        "stars_public": bool(row["stars_public"]),
+    }
+
+
+def set_mark(
+    conn: Connection,
+    user_id: int,
+    recipe_id: str,
+    experience: str | None = None,
+    stars: int | None = None,
+    experience_public: bool = False,
+    stars_public: bool = False,
+) -> bool:
+    """Save this user's mark on a recipe, replacing any earlier one; with neither an
+    experience nor stars, remove it.
+
+    The recipe's contributor has an experience that is always shown to the family, and gives
+    no stars. Everyone else's experience and stars are private unless the matching `*_public`
+    switch is on. A user can only mark a recipe they may see.
+
+    Returns:
+        True when saved (or removed); False when there is no such recipe or this user may
+        not see it.
+
+    Raises:
+        ValueError: An unknown experience, stars outside 1 to 5, stars from the contributor,
+            or `recommended` from someone who isn't the contributor.
+    """
+    if experience is not None and experience not in EXPERIENCES:
+        raise ValueError(f"experience must be one of {EXPERIENCES}, not {experience!r}")
+    if stars is not None and stars not in STAR_RANGE:
+        raise ValueError(f"stars must be from 1 to 5, not {stars!r}")
+    recipe = conn.execute(
+        "SELECT owner_id, visibility FROM recipes WHERE id = ?", (recipe_id,)
+    ).fetchone()
+    if recipe is None or not (recipe["visibility"] == "family" or recipe["owner_id"] == user_id):
+        return False
+    if recipe["owner_id"] == user_id:
+        if stars is not None:
+            raise ValueError("the contributor does not give their own recipe stars")
+        experience_public = experience is not None
+    elif experience in CONTRIBUTOR_ONLY_EXPERIENCES:
+        raise ValueError(f"only the contributor can choose {experience!r}")
+
+    if experience is None and stars is None:
+        conn.execute("DELETE FROM marks WHERE user_id = ? AND recipe_id = ?", (user_id, recipe_id))
+    else:
+        conn.execute(
+            """
+            INSERT INTO marks
+                (user_id, recipe_id, experience, stars, experience_public, stars_public,
+                 updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, recipe_id) DO UPDATE SET
+                experience=excluded.experience,
+                stars=excluded.stars,
+                experience_public=excluded.experience_public,
+                stars_public=excluded.stars_public,
+                updated_at=excluded.updated_at
+            """,
+            (
+                user_id,
+                recipe_id,
+                experience,
+                stars,
+                int(experience is not None and experience_public),
+                int(stars is not None and stars_public),
+                datetime.now(UTC).isoformat(),
+            ),
+        )
+    conn.commit()
+    return True
+
+
+def public_marks(conn: Connection, recipe_id: str) -> list[dict]:
+    """What people have chosen to show about a recipe: for each, their name, whether they
+    are the contributor, and the experience and stars they made public (the other is None).
+
+    The contributor first, then the rest by name. People who show nothing are left out.
+    """
+    rows = conn.execute(
+        """
+        SELECT users.name, marks.user_id = recipes.owner_id AS is_owner,
+               CASE WHEN marks.experience_public THEN marks.experience END AS experience,
+               CASE WHEN marks.stars_public THEN marks.stars END AS stars
+        FROM marks
+        JOIN users ON users.id = marks.user_id
+        JOIN recipes ON recipes.id = marks.recipe_id
+        WHERE marks.recipe_id = ?
+        ORDER BY is_owner DESC, users.name
+        """,
+        (recipe_id,),
+    ).fetchall()
+    return [
+        {
+            "name": row["name"],
+            "is_owner": bool(row["is_owner"]),
+            "experience": row["experience"],
+            "stars": row["stars"],
+        }
+        for row in rows
+        if row["experience"] is not None or row["stars"] is not None
+    ]
+
+
+def update_recipe(conn: Connection, recipe_id: str, user_id: int, recipe: dict) -> bool:
+    """Replace a recipe's content with an edited version. Only its owner may.
+
+    The stored title, section and content hash follow the new content, and the recipe is marked as
+    edited so that importing the original file again leaves it alone.
+
+    Returns:
+        True when saved; False when there is no such recipe or the user doesn't own it.
+    """
+    cursor = conn.execute(
+        """
+        UPDATE recipes
+        SET title = ?, meal_type = ?, content_hash = ?, json_blob = ?, edited_at = ?
+        WHERE id = ? AND owner_id = ?
+        """,
+        (
+            recipe["title"],
+            recipe["meal_type"],
+            recipe["content_hash"],
+            json.dumps(recipe, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            recipe_id,
+            user_id,
+        ),
+    )
+    conn.commit()
+    return cursor.rowcount == 1
+
+
+def list_owned_recipes(conn: Connection, user_id: int, leave_out: str | None = None) -> list[Row]:
+    """(id, title, meal_type) of the recipes this user owns, by title; `leave_out` is one id to
+    skip (the recipe being merged into)."""
+    return conn.execute(
+        """
+        SELECT id, title, meal_type FROM recipes
+        WHERE owner_id = ? AND id IS NOT ? ORDER BY title
+        """,
+        (user_id, leave_out),
+    ).fetchall()
+
+
+def _forget_recipe(conn: Connection, recipe_id: str) -> str | None:
+    """Remove a recipe and its marks, and record its id so an import doesn't bring it back.
+    Does not commit. Returns the name of its photo file, if any."""
+    row = conn.execute("SELECT photo_file FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
+    conn.execute("DELETE FROM recipes WHERE id = ?", (recipe_id,))  # its marks go with it
+    conn.execute(
+        "INSERT OR REPLACE INTO deleted_recipes (id, deleted_at) VALUES (?, ?)",
+        (recipe_id, datetime.now(UTC).isoformat()),
+    )
+    return row["photo_file"] if row else None
+
+
+def delete_recipe(conn: Connection, recipe_id: str, user_id: int) -> tuple[bool, str | None]:
+    """Delete a recipe for good, with everyone's ratings of it. Only its owner may.
+
+    Returns:
+        (True, the recipe's photo file name or None) when deleted, so the caller can remove
+        the file; (False, None) when there is no such recipe or the user doesn't own it.
+    """
+    owned = conn.execute(
+        "SELECT 1 FROM recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
+    ).fetchone()
+    if owned is None:
+        return False, None
+    photo_file = _forget_recipe(conn, recipe_id)
+    conn.commit()
+    return True, photo_file
+
+
+def merge_recipes(
+    conn: Connection, keep_id: str, other_id: str, user_id: int, merged: dict
+) -> tuple[bool, str | None]:
+    """Save `merged` as the recipe `keep_id`, then delete `other_id`.
+
+    Only for recipes the user owns.
+
+    `merged` is the finished recipe the person built from the two (recipe_merge); the other's
+    ratings and photo move to the kept recipe where it has none of its own. Everything else of
+    the other goes with it, and its id is recorded so an import doesn't bring it back.
+
+    Returns:
+        (True, the other's photo file name when it was not moved, so the caller can remove it)
+        when merged; (False, None) when either recipe is missing, not the user's, or they are
+        the same recipe.
+    """
+    if keep_id == other_id:
+        return False, None
+    rows = {
+        row["id"]: row
+        for row in conn.execute(
+            "SELECT id, photo_file FROM recipes WHERE id IN (?, ?) AND owner_id = ?",
+            (keep_id, other_id, user_id),
+        )
+    }
+    if len(rows) != 2:
+        return False, None
+
+    # Marks the kept recipe has no answer for yet move over; the rest go with the other recipe.
+    conn.execute(
+        "UPDATE OR IGNORE marks SET recipe_id = ? WHERE recipe_id = ?", (keep_id, other_id)
+    )
+    spare_photo = rows[other_id]["photo_file"]
+    if rows[keep_id]["photo_file"] is None and spare_photo is not None:
+        conn.execute("UPDATE recipes SET photo_file = ? WHERE id = ?", (spare_photo, keep_id))
+        spare_photo = None
+    conn.execute(
+        """
+        UPDATE recipes
+        SET title = ?, meal_type = ?, content_hash = ?, json_blob = ?, edited_at = ?
+        WHERE id = ?
+        """,
+        (
+            merged["title"],
+            merged["meal_type"],
+            merged["content_hash"],
+            json.dumps(merged, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            keep_id,
+        ),
+    )
+    _forget_recipe(conn, other_id)
+    conn.commit()
+    return True, spare_photo
+
+
+def create_recipe(
+    conn: Connection, recipe: dict, owner_id: int, photo_file: str | None = None
+) -> None:
+    """Add a new recipe owned by this user, private, such as a draft read from a photo.
+
+    Args:
+        conn: The connection.
+        recipe: The recipe; its `id` must be new.
+        owner_id: The user who owns it.
+        photo_file: The name of the photo it was read from, kept so the owner can compare.
+
+    Raises:
+        sqlite3.IntegrityError: A recipe with this id already exists.
+    """
+    conn.execute(
+        """
+        INSERT INTO recipes
+            (id, title, meal_type, content_hash, source_file_path, json_blob, imported_at,
+             owner_id, photo_file)
+        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+        """,
+        (
+            recipe["id"],
+            recipe["title"],
+            recipe["meal_type"],
+            recipe["content_hash"],
+            json.dumps(recipe, ensure_ascii=False),
+            datetime.now(UTC).isoformat(),
+            owner_id,
+            photo_file,
+        ),
+    )
+    conn.commit()
+
+
+def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None:
+    """The name of the photo a recipe was read from, only for its owner (a photo of a
+    cookbook page is not for the family to browse); None for anyone else or when there is none."""
+    row = conn.execute(
+        "SELECT photo_file FROM recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
+    ).fetchone()
+    return row["photo_file"] if row else None
+
+
+def list_sections(conn: Connection, user_id: int) -> list[str]:
+    """The sections (meal types) of the recipes this user may see, alphabetically."""
+    rows = conn.execute(
+        """
+        SELECT DISTINCT meal_type FROM recipes
+        WHERE visibility = 'family' OR owner_id = ?
+        ORDER BY meal_type
+        """,
+        (user_id,),
+    ).fetchall()
+    return [row["meal_type"] for row in rows]

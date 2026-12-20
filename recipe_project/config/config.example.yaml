@@ -1,8 +1,14 @@
 # Copy this file to config.yaml and set RECIPE_DIR and JSON_RECIPE_DIR in
 # recipe_project/.env. config.yaml is local-only and gitignored.
 # Who is credited as the contributor of the recipes you ingest. Replace the
-# placeholder. If it is missing, ingest asks for a name when it runs.
+# placeholder. If it is missing, ingest asks for a name when it runs and saves the
+# answer here.
 contributor: "User 1"
+
+# Sign-in for the local app. "dev" lets you pick a user with no password: only for
+# running on your own computer. Leave it out and nobody can sign in.
+auth:
+  mode: "dev"
 
 paths:
   recipe_dir: "${RECIPE_DIR}"
