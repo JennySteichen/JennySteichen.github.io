@@ -8,18 +8,25 @@ owned by the person, and opened in the edit form next to the photo. OCR of a pho
 is often rough, so the draft is a starting point and the edit form is the fix, never a
 dead end.
 
+The photo itself is opened and read in a separate helper process with a time limit
+(photo_reader.py), never in the web app. photo_queue.py decides whose turn it is.
+
 This is the web app's reader. `recipe_ingest.read_image` is the command-line one: it
 reads a file path and the global config, so it can't be used for an upload.
 """
 
-import io
+import contextlib
+import json
+import logging
+import os
 import re
+import signal
+import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-import pytesseract
-from PIL import Image, ImageOps, UnidentifiedImageError
-
+from astras_recipe_app.photo_reader import NOT_A_PHOTO, PhotoError, PhotoTimeoutError
 from astras_recipe_app.recipe_ingest import (
     clean_lines,
     generate_id,
@@ -28,84 +35,115 @@ from astras_recipe_app.recipe_ingest import (
 )
 from astras_recipe_app.schema_validator import validate_recipe
 
-MAX_PHOTO_BYTES = 15 * 1024 * 1024
-MAX_SIDE_PIXELS = 3000  # a 12-megapixel phone photo is read as well at this size, and faster
-EXTENSIONS = {"JPEG": ".jpg", "PNG": ".png"}
-MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}
-UNTITLED = "Recipe from a photo"
+__all__ = ["PhotoError", "PhotoPage", "PhotoTimeoutError", "draft_from_text", "read_photo"]
 
+logger = logging.getLogger(__name__)
+
+MAX_PHOTO_BYTES = 15 * 1024 * 1024
+MEDIA_TYPES = {".jpg": "image/jpeg", ".png": "image/png"}  # older uploads may be PNG
+UNTITLED = "Recipe from a photo"
+HELPER_SECONDS = 30.0  # the helper gives up by itself at 25; this stops one that hangs
+HELPER_COMMAND = (sys.executable, "-I", "-m", "astras_recipe_app.photo_reader")
+# All the helper may see of this process's environment: never the sign-in secrets.
+HELPER_ENVIRONMENT = ("PATH", "SYSTEMROOT", "TEMP", "TMP", "TMPDIR", "LANG", "TESSDATA_PREFIX")
+
+_JPEG_START = b"\xff\xd8\xff"
+_PNG_START = b"\x89PNG\r\n\x1a\n"
 _LETTER_RE = re.compile(r"[^\W\d_]")
 
 
-class PhotoError(Exception):
-    """The photo can't be used; the message says why in words for the person who uploaded it."""
+@dataclass(frozen=True)
+class PhotoPage:
+    """A photo that was read: its text, and the cleaned-up JPEG to keep."""
+
+    text: str
+    jpeg: bytes
 
 
-def photo_extension(data: bytes) -> str:
-    """The file extension for an uploaded photo (`.jpg` or `.png`), after checking it is one.
+def check_upload(size: int, start: bytes) -> None:
+    """Refuse an upload that can't be a usable photo, from its size and first bytes alone.
 
     Raises:
-        PhotoError: The upload is empty, too large, not an image, or not a JPEG or PNG.
+        PhotoError: It is empty, too large, or not a JPEG or PNG.
     """
-    if not data:
+    if not size:
         raise PhotoError("Choose a photo first.")
-    if len(data) > MAX_PHOTO_BYTES:
+    if size > MAX_PHOTO_BYTES:
         raise PhotoError(
             f"That photo is too large (the limit is {MAX_PHOTO_BYTES // (1024 * 1024)} MB). "
             "Try a smaller one."
         )
+    if not start.startswith((_JPEG_START, _PNG_START)):
+        raise PhotoError(NOT_A_PHOTO)
+
+
+def _stop(helper: subprocess.Popen[bytes]) -> None:
+    """Stop the helper and the Tesseract it started."""
+    if sys.platform == "win32":
+        helper.kill()
+    else:
+        with contextlib.suppress(ProcessLookupError):  # it ended by itself just now
+            os.killpg(helper.pid, signal.SIGKILL)  # it was started as its own group's leader
+    helper.communicate()
+
+
+def _ask_helper(data: bytes, tesseract_cmd: str | None) -> bytes:
+    """The helper's reply for this photo.
+
+    Raises:
+        PhotoTimeoutError: It didn't finish in HELPER_SECONDS, and was stopped.
+        PhotoError: It ended without a reply, such as when the server ran out of memory.
+    """
+    environment = {name: os.environ[name] for name in HELPER_ENVIRONMENT if name in os.environ}
+    environment["OMP_THREAD_LIMIT"] = "1"  # Tesseract: leave a processor for the site
+    helper = subprocess.Popen(
+        [*HELPER_COMMAND, *([tesseract_cmd] if tesseract_cmd else [])],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=environment,
+        start_new_session=True,
+    )
     try:
-        with Image.open(io.BytesIO(data)) as image:
-            image.load()  # a cut-off file fails here, not later in the middle of reading it
-            extension = EXTENSIONS.get(image.format or "")
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
-        raise PhotoError("That file isn't a photo we can read. Use a JPEG or PNG photo.") from error
-    if extension is None:
-        raise PhotoError("Use a JPEG or PNG photo.")
-    return extension
+        reply, complaint = helper.communicate(data, timeout=HELPER_SECONDS)
+    except subprocess.TimeoutExpired as error:
+        _stop(helper)
+        raise PhotoTimeoutError from error
+    if helper.returncode != 0 or not reply:
+        last_line = complaint.decode("utf-8", errors="replace").strip().rpartition("\n")[2]
+        logger.error("The photo helper ended with code %s: %s", helper.returncode, last_line)
+        raise PhotoError("That photo couldn't be read. Try another one.")
+    return reply
 
 
-def _prepare(data: bytes) -> Image.Image:
-    """The photo turned upright, in grey, with its contrast stretched and at a size OCR likes."""
-    with Image.open(io.BytesIO(data)) as image:
-        upright = ImageOps.exif_transpose(image)  # phones store "rotated" photos with a flag
-        grey = ImageOps.autocontrast(upright.convert("L"))
-    grey.thumbnail((MAX_SIDE_PIXELS, MAX_SIDE_PIXELS))
-    return grey
+def read_photo(data: bytes, tesseract_cmd: str | None = None) -> PhotoPage:
+    """Read the text in an uploaded photo, in a helper process.
 
-
-def ocr_photo(data: bytes, tesseract_cmd: str | None = None) -> str:
-    """Read the text in a photo.
+    It takes up to HELPER_SECONDS: call it from a worker thread, and one photo at a time
+    (photo_queue.py).
 
     Args:
         data: The uploaded file's bytes.
         tesseract_cmd: Where Tesseract is installed (`paths.tesseract`), or None to find it
             on the PATH.
 
-    Returns:
-        The text, with line breaks as in the photo.
-
     Raises:
         PhotoError: The photo is unusable, Tesseract isn't set up, or no text was found.
+        PhotoTimeoutError: Reading took too long.
     """
-    photo_extension(data)
-    if tesseract_cmd:
-        settings: Any = pytesseract.pytesseract  # its typed default is the literal "tesseract"
-        settings.tesseract_cmd = tesseract_cmd
-    try:
-        text = pytesseract.image_to_string(_prepare(data))
-    except pytesseract.TesseractNotFoundError as error:
-        raise PhotoError(
-            "Reading photos isn't set up on this computer. You can still add the recipe by hand."
-        ) from error
-    except pytesseract.TesseractError as error:
-        raise PhotoError("That photo couldn't be read. Try another one.") from error
-    if not _LETTER_RE.search(text):
+    check_upload(len(data), data[:16])
+    first_line, _, jpeg = _ask_helper(data, tesseract_cmd).partition(b"\n")
+    reply = json.loads(first_line)
+    if reply.get("timed_out"):
+        raise PhotoTimeoutError
+    if "problem" in reply:
+        raise PhotoError(reply["problem"])
+    if not _LETTER_RE.search(reply["text"]):
         raise PhotoError(
             "We couldn't find any writing in that photo. Try again closer, straight on and in "
             "good light."
         )
-    return text
+    return PhotoPage(reply["text"], jpeg)
 
 
 def draft_from_text(text: str, section: str, contributor: str) -> dict:
@@ -136,5 +174,5 @@ def draft_from_text(text: str, section: str, contributor: str) -> dict:
     recipe["contributor"] = contributor
     problems = validate_recipe(recipe)
     if problems:  # a bug, not the person's fault; still never lose the upload
-        raise PhotoError("That photo couldn't be turned into a recipe. You can add it by hand.")
+        raise PhotoError("That photo couldn't be turned into a recipe. You can type it in instead.")
     return recipe

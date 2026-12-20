@@ -6,8 +6,9 @@
 auth:
   mode: "cognito"
 
-# Off until photos are read one at a time, with a queue (Hosting_Decision_Plan.md, section 6).
-photo_upload: false
+# Adding recipes from photos. Needs Tesseract (sudo apt install tesseract-ocr). To turn it off,
+# set this to false and restart the app.
+photo_upload: true
 
 paths:
   # The service may write only inside /var/lib/family-recipes. Photos go in uploads/ beside it.

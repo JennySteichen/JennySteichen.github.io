@@ -24,9 +24,9 @@ then share it when you're ready.</p>
 
 {% if problem %}<div class="problem"><strong>{{ problem }}</strong></div>{% endif %}
 
-<form method="post" action="/upload" enctype="multipart/form-data">
+<form method="post" action="/upload" enctype="multipart/form-data" data-upload>
   <label for="photo">Photo of the recipe</label>
-  <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time; for a recipe on two pages, photograph the first page and add the rest by hand for now.</p>
+  <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time; for a recipe on two pages, photograph the first page and type in the rest for now.</p>
   <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required>
 
   <label for="section">Where should it go?</label>
@@ -38,7 +38,9 @@ then share it when you're ready.</p>
     <button type="submit">Read the photo</button>
     <a href="/recipes">Cancel</a>
   </div>
+  <p class="help" data-status role="status" hidden>This usually takes under half a minute, or longer if other photos are ahead of yours. Keep this page open.</p>
 </form>
+<script src="/static/upload.js" defer></script>
 {% include "disclaimer_partial.html" %}
 </body>
 </html>

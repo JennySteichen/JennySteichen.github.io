@@ -29,9 +29,12 @@ ExecStart=/opt/family-recipes/venv/bin/python -m uvicorn astras_recipe_app.webap
     --limit-concurrency 32 --timeout-keep-alive 5
 Restart=on-failure
 RestartSec=5
-# Photo reading is not on yet and will need more; this caps what a runaway can take.
-MemoryMax=400M
-TasksMax=64
+# Caps what a runaway can take, leaving the rest of the machine's 1 GB for Nginx, the Tunnel
+# and SSH. Reading a photo needs up to about 260 MB beside the app. If that is ever not
+# enough, only the photo's helper process is stopped (photo_reader.py), not the site.
+MemoryMax=550M
+OOMPolicy=continue
+TasksMax=96
 
 # Lock the service down: it can read its code and settings, write only its state folder,
 # and do nothing else on the machine.

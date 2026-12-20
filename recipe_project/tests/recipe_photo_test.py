@@ -1,15 +1,22 @@
 """Tests for reading a photo of a recipe into a draft (recipe_photo.py)."""
 
 import io
+import os
 import shutil
-from typing import Any
+import sys
+import time
 
-import pytesseract
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw, ImageFont
 
 from astras_recipe_app import recipe_photo
-from astras_recipe_app.recipe_photo import PhotoError, draft_from_text, ocr_photo, photo_extension
+from astras_recipe_app.recipe_photo import (
+    PhotoError,
+    PhotoTimeoutError,
+    check_upload,
+    draft_from_text,
+    read_photo,
+)
 from astras_recipe_app.schema_validator import validate_recipe
 
 RECIPE_TEXT = """Homemade Cocoa
@@ -24,148 +31,138 @@ Instructions
 1) Heat the milk in a pot.
 2) Whisk in the cocoa.
 """
+JPEG = b"\xff\xd8\xff and the rest"
+TESSERACT = os.environ.get("TESSERACT_PATH") or shutil.which("tesseract")
 
 
-def image_bytes(image_format="JPEG", size=(200, 100), **save_options):
-    buffer = io.BytesIO()
-    Image.new("RGB", size, "white").save(buffer, image_format, **save_options)
-    return buffer.getvalue()
-
-
-class SeenImage:
-    """Stands in for pytesseract.image_to_string and keeps the image it was given."""
-
-    def __init__(self, text="some words"):
-        self.text = text
-        self.image = None
-
-    def __call__(self, image):
-        self.image = image
-        return self.text
-
-
-@pytest.fixture(autouse=True)
-def restore_tesseract_command():
-    settings: Any = pytesseract.pytesseract
-    before = settings.tesseract_cmd
-    yield
-    settings.tesseract_cmd = before
+def use_helper(monkeypatch, script):
+    """Run this Python code as the helper process instead of photo_reader."""
+    code = "import os, sys, time; data = sys.stdin.buffer.read(); out = sys.stdout.buffer\n"
+    monkeypatch.setattr(recipe_photo, "HELPER_COMMAND", (sys.executable, "-I", "-c", code + script))
 
 
 # -------------------------
-# Is it a usable photo?
+# The checks before a photo joins the line
 # -------------------------
 
 
-@pytest.mark.parametrize("image_format, extension", [("JPEG", ".jpg"), ("PNG", ".png")])
-def test_jpeg_and_png_photos_are_accepted(image_format, extension):
-    assert photo_extension(image_bytes(image_format)) == extension
+@pytest.mark.parametrize("start", [JPEG, b"\x89PNG\r\n\x1a\n"])
+def test_jpeg_and_png_photos_are_accepted(start):
+    check_upload(1000, start)
 
 
 @pytest.mark.parametrize(
-    "data, message",
+    "size, start, message",
     [
-        (b"", "Choose a photo first"),
-        (b"%PDF-1.7 not an image", "isn't a photo"),
-        (image_bytes("JPEG")[:100], "isn't a photo"),  # cut off
-        (image_bytes("GIF"), "JPEG or PNG"),
-        (image_bytes("BMP"), "JPEG or PNG"),
+        (0, b"", "Choose a photo first"),
+        (1000, b"%PDF-1.7 not an image", "isn't a photo"),
+        (1000, b"GIF89a", "JPEG or PNG"),
+        (recipe_photo.MAX_PHOTO_BYTES + 1, JPEG, "too large .the limit is 15 MB"),
     ],
 )
-def test_other_files_are_refused_with_a_plain_message(data, message):
+def test_other_files_are_refused_with_a_plain_message(size, start, message):
     with pytest.raises(PhotoError, match=message):
-        photo_extension(data)
+        check_upload(size, start)
 
 
-def test_a_photo_over_the_size_limit_is_refused(monkeypatch):
-    monkeypatch.setattr(recipe_photo, "MAX_PHOTO_BYTES", 1000)
+def test_a_file_that_is_not_a_photo_never_reaches_the_helper(monkeypatch):
+    monkeypatch.setattr(recipe_photo, "HELPER_COMMAND", ("no-such-program",))
 
-    with pytest.raises(PhotoError, match="too large"):
-        photo_extension(image_bytes("PNG", size=(400, 400)))
+    with pytest.raises(PhotoError, match="isn't a photo"):
+        read_photo(b"%PDF-1.7 not an image")
 
 
 # -------------------------
-# Reading the text
+# The helper process
 # -------------------------
 
 
-def test_the_photo_is_prepared_and_the_text_returned(monkeypatch):
-    reader = SeenImage("Cocoa\n2 cups milk")
-    monkeypatch.setattr(pytesseract, "image_to_string", reader)
+def test_the_helper_gets_the_photo_and_its_text_and_jpeg_come_back(monkeypatch):
+    use_helper(
+        monkeypatch,
+        """out.write(b'{"text": "Cocoa ' + sys.argv[1].encode() + b'"}\\n' + data + b"\\nkept")""",
+    )
 
-    text = ocr_photo(image_bytes(size=(4000, 3000)), "C:/tools/tesseract.exe")
+    page = read_photo(JPEG, "tesseract-here")
 
-    assert text == "Cocoa\n2 cups milk"
-    assert pytesseract.pytesseract.tesseract_cmd == "C:/tools/tesseract.exe"
-    assert reader.image is not None
-    assert reader.image.mode == "L"  # grey
-    assert max(reader.image.size) <= recipe_photo.MAX_SIDE_PIXELS
-
-
-def test_a_photo_a_phone_stored_sideways_is_turned_upright(monkeypatch):
-    reader = SeenImage()
-    monkeypatch.setattr(pytesseract, "image_to_string", reader)
-    image = Image.new("RGB", (300, 100), "white")
-    exif = Image.Exif()
-    exif[0x0112] = 6  # "rotate 90 degrees to display"
-    buffer = io.BytesIO()
-    image.save(buffer, "JPEG", exif=exif)
-
-    ocr_photo(buffer.getvalue())
-
-    assert reader.image is not None
-    assert reader.image.size == (100, 300)
+    assert page.text == "Cocoa tesseract-here"
+    assert page.jpeg == JPEG + b"\nkept"  # a line break inside the photo is part of it
 
 
-def test_without_a_tesseract_setting_the_installed_command_is_left_alone(monkeypatch):
-    monkeypatch.setattr(pytesseract, "image_to_string", SeenImage())
-    settings: Any = pytesseract.pytesseract
-    settings.tesseract_cmd = "already-set"
+def test_the_helper_does_not_get_the_apps_secrets(monkeypatch):
+    monkeypatch.setenv("SESSION_SECRET", "hidden")
+    monkeypatch.setenv("COGNITO_CLIENT_SECRET", "hidden")
+    use_helper(
+        monkeypatch,
+        """import json; out.write(json.dumps({"text": " ".join(os.environ)}).encode())""",
+    )
 
-    ocr_photo(image_bytes(), None)
+    names = read_photo(JPEG).text.upper().split()
 
-    assert pytesseract.pytesseract.tesseract_cmd == "already-set"
-
-
-@pytest.mark.parametrize(
-    "error, message",
-    [
-        (pytesseract.TesseractNotFoundError(), "isn't set up"),
-        (pytesseract.TesseractError(1, "boom"), "couldn't be read"),
-    ],
-)
-def test_a_reader_that_fails_gives_a_plain_message(monkeypatch, error, message):
-    def broken(image):
-        raise error
-
-    monkeypatch.setattr(pytesseract, "image_to_string", broken)
-
-    with pytest.raises(PhotoError, match=message):
-        ocr_photo(image_bytes())
+    assert "OMP_THREAD_LIMIT" in names
+    assert not [name for name in names if "SECRET" in name]
 
 
-@pytest.mark.parametrize("text", ["", "  \n\n", "--- 12 ---", "| / \\"])
+def test_a_helper_that_hangs_is_stopped(monkeypatch):
+    monkeypatch.setattr(recipe_photo, "HELPER_SECONDS", 0.5)
+    use_helper(monkeypatch, "time.sleep(60)")
+    started = time.monotonic()
+
+    with pytest.raises(PhotoTimeoutError):
+        read_photo(JPEG)
+
+    assert time.monotonic() - started < 20
+
+
+def test_the_helpers_own_timeout_is_passed_on(monkeypatch):
+    use_helper(monkeypatch, """out.write(b'{"timed_out": true}')""")
+
+    with pytest.raises(PhotoTimeoutError):
+        read_photo(JPEG)
+
+
+def test_a_problem_the_helper_found_is_passed_on(monkeypatch):
+    use_helper(monkeypatch, """out.write(b'{"problem": "Too many pixels."}')""")
+
+    with pytest.raises(PhotoError, match="Too many pixels."):
+        read_photo(JPEG)
+
+
+@pytest.mark.parametrize("script", ["raise SystemExit('broke')", "pass"])
+def test_a_helper_that_ends_without_an_answer_is_logged(monkeypatch, caplog, script):
+    use_helper(monkeypatch, script)
+
+    with pytest.raises(PhotoError, match="couldn't be read"):
+        read_photo(JPEG)
+
+    assert "The photo helper ended with code" in caplog.text
+
+
+@pytest.mark.parametrize("text", ["", "--- 12 ---", "| /"])
 def test_a_photo_with_no_writing_is_refused(monkeypatch, text):
-    monkeypatch.setattr(pytesseract, "image_to_string", SeenImage(text))
+    use_helper(monkeypatch, f"""out.write(b'{{"text": "{text}"}}')""")
 
     with pytest.raises(PhotoError, match="any writing"):
-        ocr_photo(image_bytes())
+        read_photo(JPEG)
 
 
-@pytest.mark.skipif(shutil.which("tesseract") is None, reason="Tesseract is not installed")
+def test_the_real_helper_starts_and_refuses_a_broken_photo():
+    with pytest.raises(PhotoError, match="isn't a photo"):
+        read_photo(JPEG)
+
+
+@pytest.mark.skipif(TESSERACT is None, reason="Tesseract is not installed")
 def test_real_tesseract_reads_a_rendered_line_of_text():
-    from PIL import ImageDraw, ImageFont
-
     image = Image.new("RGB", (900, 200), "white")
-    try:
-        font = ImageFont.load_default(size=60)
-    except TypeError:  # an older Pillow
-        pytest.skip("this Pillow can't draw large text")
+    font = ImageFont.load_default(size=60)
     ImageDraw.Draw(image).text((30, 60), "Homemade Cocoa", fill="black", font=font)
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
 
-    assert "Cocoa" in ocr_photo(buffer.getvalue())
+    page = read_photo(buffer.getvalue(), TESSERACT)
+
+    assert "Cocoa" in page.text
+    assert Image.open(io.BytesIO(page.jpeg)).size == (900, 200)
 
 
 # -------------------------

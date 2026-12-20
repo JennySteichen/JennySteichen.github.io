@@ -1,0 +1,143 @@
+"""Tests for the helper process that opens and reads one photo (photo_reader.py)."""
+
+import io
+import json
+import sys
+import types
+from typing import Any
+
+import pytesseract
+import pytest
+from PIL import Image
+
+from astras_recipe_app import photo_reader
+from astras_recipe_app.photo_reader import PhotoError, open_photo, reply_to
+
+
+def image_bytes(image_format="JPEG", size=(200, 100), **save_options):
+    buffer = io.BytesIO()
+    Image.new("RGB", size, "white").save(buffer, image_format, **save_options)
+    return buffer.getvalue()
+
+
+def phone_exif():
+    """The hidden details of a photo held sideways, with the phone's maker."""
+    exif = Image.Exif()
+    exif[0x0112] = 6  # "rotate 90 degrees to display"
+    exif[0x010F] = "Phone maker"
+    return exif
+
+
+def split_reply(reply):
+    first_line, _, jpeg = reply.partition(b"\n")
+    return json.loads(first_line), jpeg
+
+
+@pytest.fixture(autouse=True)
+def restore_tesseract_command():
+    settings: Any = pytesseract.pytesseract
+    before = settings.tesseract_cmd
+    yield
+    settings.tesseract_cmd = before
+
+
+@pytest.fixture
+def fake_tesseract(monkeypatch):
+    """Tesseract always reads "Cocoa"; the images it was given are kept."""
+    seen = []
+
+    def reader(image, timeout):
+        seen.append(image)
+        return "Cocoa\n2 cups milk"
+
+    monkeypatch.setattr(pytesseract, "image_to_string", reader)
+    return seen
+
+
+@pytest.mark.parametrize("image_format", ["JPEG", "PNG"])
+def test_a_large_photo_is_made_grey_and_smaller(image_format):
+    photo = open_photo(image_bytes(image_format, size=(4000, 3000)))
+
+    assert photo.mode == "L"
+    assert photo.size == (3000, 2250)
+
+
+def test_a_photo_a_phone_stored_sideways_is_turned_upright():
+    assert open_photo(image_bytes(size=(300, 100), exif=phone_exif())).size == (100, 300)
+
+
+@pytest.mark.parametrize(
+    "data",
+    [b"", b"%PDF-1.7", image_bytes("JPEG")[:100], image_bytes("GIF"), image_bytes("BMP")],
+)
+def test_other_files_are_refused(data):
+    with pytest.raises(PhotoError, match="isn't a photo"):
+        open_photo(data)
+
+
+def test_a_photo_claiming_to_be_enormous_is_refused_before_it_is_decoded(monkeypatch):
+    def decode(self):
+        raise AssertionError("it was decoded")
+
+    data = image_bytes("PNG")
+    monkeypatch.setattr(photo_reader, "MAX_PIXELS", 1000)
+    monkeypatch.setattr("PIL.PngImagePlugin.PngImageFile.load", decode)
+
+    with pytest.raises(PhotoError, match="too many pixels"):
+        open_photo(data)
+
+
+def test_the_reply_has_the_text_and_a_copy_without_hidden_details(fake_tesseract):
+    reply, jpeg = split_reply(reply_to(image_bytes(exif=phone_exif(), comment=b"at home")))
+
+    assert reply == {"text": "Cocoa\n2 cups milk"}
+    kept = Image.open(io.BytesIO(jpeg))
+    assert kept.format == "JPEG"
+    assert kept.size == (100, 200)
+    assert not kept.getexif()
+    assert b"Phone maker" not in jpeg
+    assert b"at home" not in jpeg
+
+
+def test_the_tesseract_setting_is_used_and_the_installed_one_otherwise(fake_tesseract):
+    settings: Any = pytesseract.pytesseract
+    settings.tesseract_cmd = "already-set"
+
+    reply_to(image_bytes())
+    assert settings.tesseract_cmd == "already-set"
+
+    reply_to(image_bytes(), "C:/tools/tesseract.exe")
+    assert settings.tesseract_cmd == "C:/tools/tesseract.exe"
+
+
+@pytest.mark.parametrize(
+    "error, key, message",
+    [
+        (pytesseract.TesseractNotFoundError(), "problem", "isn't set up"),
+        (pytesseract.TesseractError(1, "boom"), "problem", "couldn't be read"),
+        (RuntimeError("Tesseract process timeout"), "timed_out", "True"),
+    ],
+)
+def test_a_failure_is_a_plain_reply_with_no_photo(monkeypatch, error, key, message):
+    def broken(image, timeout):
+        raise error
+
+    monkeypatch.setattr(pytesseract, "image_to_string", broken)
+
+    reply, jpeg = split_reply(reply_to(image_bytes()))
+
+    assert message in str(reply[key])
+    assert jpeg == b""
+
+
+def test_the_command_reads_standard_input_and_writes_standard_output(monkeypatch, fake_tesseract):
+    out = io.BytesIO()
+    monkeypatch.setattr(photo_reader, "_be_stopped_first", lambda: None)  # not the test run!
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(image_bytes())))
+    monkeypatch.setattr(sys, "stdout", types.SimpleNamespace(buffer=out))
+
+    assert photo_reader.main(["tesseract-here"]) == 0
+
+    reply, jpeg = split_reply(out.getvalue())
+    assert reply["text"].startswith("Cocoa")
+    assert jpeg.startswith(b"\xff\xd8")

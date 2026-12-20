@@ -32,6 +32,7 @@ current Python interpreter to run the module it just installed)
 Then open http://localhost:8000/ (Cognito allows plain http only for "localhost").
 """
 
+import logging
 import os
 from collections import defaultdict
 from collections.abc import Callable, Mapping
@@ -59,6 +60,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from astras_recipe_app import (
     auth,
     cognito_auth,
+    photo_queue,
     recipe_edit,
     recipe_merge,
     recipe_photo,
@@ -75,6 +77,8 @@ from astras_recipe_app.render_recipe_html import (
     star_text,
 )
 from astras_recipe_app.signin_routes import DbConn
+
+logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = TEMPLATE_DIR.with_name("static")
@@ -567,6 +571,11 @@ async def merge_recipe(
 
 
 DEFAULT_UPLOAD_SECTION = "Other"
+STILL_READING = "Your last photo is still being read. Wait for it to finish first."
+LINE_FULL = (
+    "Several photos are being read right now, so yours wasn't added. Please try again in a minute."
+)
+READING_TIMED_OUT = "Uploading the photo timed out. Please try again."
 
 
 def photo_upload_on(request: Request) -> None:
@@ -607,30 +616,45 @@ def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLRespon
 async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
     """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
 
-    A photo that can't be used (not an image, too large, no writing, reading photos not set
-    up) shows the upload page again with a plain message (status 400), and nothing is saved.
+    Photos are read one at a time (photo_queue.py), and this waits for its turn. When nothing
+    was saved, the upload page comes back with a plain message and the chosen section kept:
+    400 for a photo that can't be used, 429 when this person already has one in the line, 503
+    when the line is full or reading took too long.
     """
-    form = await request.form()
+    form = await request.form()  # a large file goes to disk, not memory, while it waits
     photo = form.get("photo")
     choices = request.app.state.categories
     chosen = form.get("section")
     section = chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_UPLOAD_SECTION
     if not isinstance(photo, UploadFile):
         return upload_page(request, conn, user, "Choose a photo first.", section, 400)
-    data = await photo.read(recipe_photo.MAX_PHOTO_BYTES + 1)
+    queue: photo_queue.PhotoQueue = request.app.state.photo_queue
     try:
-        extension = recipe_photo.photo_extension(data)
-        text = await run_in_threadpool(
-            recipe_photo.ocr_photo, data, request.app.state.tesseract_cmd
-        )
-        recipe = recipe_photo.draft_from_text(text, section, user["name"])
+        recipe_photo.check_upload(photo.size or 0, await photo.read(16))
+        await photo.seek(0)
+        async with queue.turn(user["id"]):
+            page = await run_in_threadpool(
+                recipe_photo.read_photo, await photo.read(), request.app.state.tesseract_cmd
+            )
+        recipe = recipe_photo.draft_from_text(page.text, section, user["name"])
     except recipe_photo.PhotoError as error:
         return upload_page(request, conn, user, str(error), section, 400)
+    except photo_queue.AlreadyInLineError:
+        logger.warning("User %s already has a photo in the line", user["id"])
+        return upload_page(request, conn, user, STILL_READING, section, 429)
+    except photo_queue.LineFullError:
+        logger.warning("The photo line was full for user %s", user["id"])
+        response = upload_page(request, conn, user, LINE_FULL, section, 503)
+        response.headers["Retry-After"] = "30"
+        return response
+    except recipe_photo.PhotoTimeoutError:
+        logger.warning("Reading a photo timed out for user %s", user["id"])
+        return upload_page(request, conn, user, READING_TIMED_OUT, section, 503)
 
     upload_dir: Path = request.app.state.upload_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
-    photo_file = f"{recipe['id']}{extension}"
-    (upload_dir / photo_file).write_bytes(data)
+    photo_file = f"{recipe['id']}.jpg"
+    (upload_dir / photo_file).write_bytes(page.jpeg)
     webapp_db.create_recipe(conn, recipe, user["id"], photo_file)
     return redirect(f"/recipes/{recipe['id']}/edit?new=photo")
 
@@ -811,6 +835,7 @@ def create_app(
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"
         application.state.photo_upload = app_config.get("photo_upload", True) is not False
+        application.state.photo_queue = photo_queue.PhotoQueue()
         application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)

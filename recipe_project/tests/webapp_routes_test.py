@@ -1,13 +1,15 @@
 import html
 import json
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from astras_recipe_app import webapp, webapp_db
+from astras_recipe_app import photo_queue, webapp, webapp_db
 
 
 def recipe_json(recipe_id: str, title: str, contributor: str) -> dict:
@@ -800,16 +802,19 @@ def photo_bytes(image_format: str = "JPEG") -> bytes:
     return buffer.getvalue()
 
 
+KEPT_JPEG = b"\xff\xd8\xff the cleaned-up copy"
+
+
 @pytest.fixture
 def fake_ocr(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     """A reader that returns PHOTO_TEXT, and records which Tesseract it was given."""
     seen: list[str | None] = []
 
-    def reader(data: bytes, tesseract_cmd: str | None = None) -> str:
+    def reader(data: bytes, tesseract_cmd: str | None = None) -> webapp.recipe_photo.PhotoPage:
         seen.append(tesseract_cmd)
-        return PHOTO_TEXT
+        return webapp.recipe_photo.PhotoPage(PHOTO_TEXT, KEPT_JPEG)
 
-    monkeypatch.setattr(webapp.recipe_photo, "ocr_photo", reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photo", reader)
     return seen
 
 
@@ -879,7 +884,7 @@ def test_only_the_owner_can_see_the_photo(
         mine = client.get(f"/recipes/{recipe_id}/photo")
         assert mine.status_code == 200
         assert mine.headers["content-type"] == "image/jpeg"
-        assert mine.content == photo_bytes() or mine.content.startswith(b"\xff\xd8")
+        assert mine.content == KEPT_JPEG  # not the file that was sent
 
         share(db_path, recipe_id, "User 1")
         sign_in(client, db_path, "User 2")
@@ -963,10 +968,10 @@ def test_a_form_sent_without_a_photo_is_refused(
 def test_a_photo_that_cannot_be_read_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def no_reader(data: bytes, tesseract_cmd: str | None = None) -> str:
+    def no_reader(data: bytes, tesseract_cmd: str | None = None) -> None:
         raise webapp.recipe_photo.PhotoError("Reading photos isn't set up on this computer.")
 
-    monkeypatch.setattr(webapp.recipe_photo, "ocr_photo", no_reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photo", no_reader)
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
@@ -974,6 +979,68 @@ def test_a_photo_that_cannot_be_read_says_why(
 
         assert response.status_code == 400
         assert "Reading photos isn't set up on this computer." in html.unescape(response.text)
+
+
+class ClosedQueue:
+    """A photo line that turns everyone away."""
+
+    def __init__(self, reason: type[Exception]) -> None:
+        self.reason = reason
+
+    @asynccontextmanager
+    async def turn(self, user_id: int) -> AsyncGenerator[None]:
+        raise self.reason
+        yield
+
+
+@pytest.mark.parametrize(
+    "reason, status, message",
+    [
+        (photo_queue.LineFullError, 503, "Several photos are being read right now"),
+        (photo_queue.AlreadyInLineError, 429, "Your last photo is still being read."),
+    ],
+)
+def test_someone_turned_away_from_the_line_is_told_why_and_keeps_their_section(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_ocr: list[str | None],
+    caplog: pytest.LogCaptureFixture,
+    reason: type[Exception],
+    status: int,
+    message: str,
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        cast(FastAPI, client.app).state.photo_queue = ClosedQueue(reason)
+
+        response = upload(client, section="Breakfasts")
+
+        assert response.status_code == status
+        assert message in response.text
+        assert '<option value="Breakfasts" selected' in response.text
+        assert response.headers.get("retry-after") == ("30" if status == 503 else None)
+        assert fake_ocr == []  # the photo was never opened
+        assert not (db_path.parent / "uploads").exists()
+        assert "photo" in caplog.text
+
+
+def test_a_photo_that_takes_too_long_asks_to_try_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(data: bytes, tesseract_cmd: str | None = None) -> None:
+        raise webapp.recipe_photo.PhotoTimeoutError
+
+    monkeypatch.setattr(webapp.recipe_photo, "read_photo", slow)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        for _ in range(2):  # the place in the line is given back each time
+            response = upload(client)
+
+            assert response.status_code == 503
+            assert "Uploading the photo timed out. Please try again." in response.text
+        assert not (db_path.parent / "uploads").exists()
 
 
 def test_uploading_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

@@ -54,7 +54,7 @@ sudo ss -lntu      # what's listening now
 
    ```sh
    sudo apt update
-   sudo apt install -y nginx git sqlite3 curl
+   sudo apt install -y nginx git sqlite3 curl tesseract-ocr
    sudo useradd --system --no-create-home --shell /usr/sbin/nologin family-recipes
    ```
 

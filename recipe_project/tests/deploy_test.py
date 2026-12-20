@@ -9,7 +9,7 @@ from pathlib import Path
 
 import yaml
 
-from astras_recipe_app import backup
+from astras_recipe_app import backup, photo_queue, recipe_photo
 from astras_recipe_app.auth import COGNITO_MODE
 from astras_recipe_app.cognito_auth import ENV_NAMES
 from astras_recipe_app.webapp import TEMPLATE_DIR
@@ -97,10 +97,26 @@ def test_the_server_runs_the_recipe_app_with_the_real_sign_in():
     assert config["auth"]["mode"] == COGNITO_MODE
 
 
-def test_photo_upload_stays_off_while_nginx_has_no_room_for_photos():
-    config = yaml.safe_load(read("config.server.yaml"))
+def test_nginx_lets_a_photo_through_and_waits_for_it_to_be_read():
+    assert yaml.safe_load(read("config.server.yaml"))["photo_upload"] is True
+    upload = (
+        read("nginx-family-recipes.conf").partition("location = /upload {")[2].partition("}")[0]
+    )
 
-    assert config["photo_upload"] is False
+    largest = int(upload.partition("client_max_body_size ")[2].partition("m;")[0])
+    longest = int(upload.partition("proxy_read_timeout ")[2].partition("s;")[0])
+
+    assert largest * 1024 * 1024 > recipe_photo.MAX_PHOTO_BYTES
+    assert longest > photo_queue.MAX_WAIT_SECONDS + recipe_photo.HELPER_SECONDS
+    assert "proxy_set_header" not in upload  # one here would drop all the shared ones
+
+
+def test_waiting_and_reading_end_before_cloudflare_gives_up():
+    assert photo_queue.MAX_WAIT_SECONDS + recipe_photo.HELPER_SECONDS < 100
+
+
+def test_running_out_of_memory_stops_the_photo_helper_and_not_the_site():
+    assert "OOMPolicy=continue" in read("family-recipes.service")
 
 
 def test_no_page_has_a_script_the_content_policy_would_block():
