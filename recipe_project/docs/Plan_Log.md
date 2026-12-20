@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,068 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,092 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -48,7 +48,8 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
 - **Hosting** (branch `feat/hosting`, from `feat/user-features`; description
   in `docs/pull_requests/hosting.md`): the sign-in prototype is live with test
   users (2026-12-18). The recipe app has the Cognito sign-in (2026-12-19). Left: try it
-  with the real pool; backups to S3 and a restore drill; the recipe app's
+  with the real pool; set up the S3 backups (built 2026-12-19, guide in
+  `deploy/README.md`) and do a restore drill; the recipe app's
   server files (`categories.yaml` must sit beside the server's config, and
   Nginx's content policy blocks the print button's inline script); open the
   PR; Admin B's SSH key and console access, put off for now. No real
@@ -428,6 +429,10 @@ copies or scratch output first; the real folder is only ever read.
   forged-post check moved to `signin_routes.py`, which both apps use. `auth.mode` is `cognito` or
   `dev`; the app doesn't start without one, or with `dev` and a server's settings, and the
   stand-in's pages don't exist in `cognito` mode.
+- **Nightly backups to S3, built but not set up yet** (`backup.py`, `deploy/backup-bucket.yaml`).
+  A checked copy of the database every night, and each photo only when new or about to expire.
+  The server's key can add and list backups but not read or delete them. AWS emails the admins
+  when no success is reported for over a day, so a server that is down can't hide a missed one.
 - **Decided:** this goes in the hosting PR, whose review waits for it; backups go to S3; Admin B's
   access is put off.
 

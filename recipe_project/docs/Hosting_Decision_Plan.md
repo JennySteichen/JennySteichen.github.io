@@ -50,7 +50,7 @@ Dec 21. The real choice is where each *piece* lives.
 | Front door | Cloudflare HTTPS, DDoS protection and rate limiting, through a Cloudflare Tunnel. The server has no open web ports. |
 | Sign-in | **Amazon Cognito**: Google plus email sign-in for relatives with no Google account. Self-registration off, SMS off, an admin approves each person. |
 | App server | Lightsail, in Virginia (`us-east-1`). Upgrade from 512 MB to **1 GB** for headroom (memory test in section 6). |
-| Backups | Amazon S3 (chosen Dec 19), in a private bucket of their own. Nightly, kept 30 days. An alert if backups grow to several GB. |
+| Backups | Amazon S3 (chosen Dec 19), in a private bucket of their own. Nightly, kept 30 days; a deleted photo up to 45, so every kept database still has its photos. An alert if backups grow to several GB. |
 
 **Why Cognito and not Cloudflare Access:** Access is built for companies guarding internal
 tools, not for a family app with its own users, and its free plan ends at 50 users. The app
@@ -181,7 +181,9 @@ is not on the server yet. Admin B's SSH key and console access are put off for n
   That leaves room for the OCR numbers in section 6. PDF generation has not been measured yet.
 - **Answered Dec 18: transfer allowance.** 2,048 GB (2 TB) a month, so the traffic
   limits are 2 GB an hour and 1.5 TB a month (section 5, layers 5 to 7).
-- **Backup size alert.** Decide how to get an alert when backups grow to several GB, in S3.
+- **Answered Dec 19: backup size alert.** A CloudWatch alarm emails the admins when the bucket
+  passes 5 GB, and another when no backup succeeds for over a day. Both are in
+  `deploy/backup-bucket.yaml`, which is not set up in AWS yet.
 - Which relatives have no Google or Microsoft account? They will use email sign-in, but it
   is still worth knowing before the invite.
 - Do we want a "request access" page, or do relatives ask an admin directly?
