@@ -19,7 +19,9 @@ sign-in. The prototype has its own database and holds no recipes.
 | Prototype | `signin_prototype.py` and its template: home, health, login, callback, `/me`, `/protected` and sign-out. Requests that change something must come from the app's own address (`csrf.py`). `manage_users --prototype` works on its database | b1bcd3d |
 | Request limits | `rate_limits.py`: per-address and overall limits per minute for sign-in attempts and refused requests, answered with 429 and Retry-After. The visitor's address comes from `CF-Connecting-IP` only when that is configured and the request came from the server itself | 1ee69c2 |
 | Server files | `deploy/`: a locked-down systemd service and an Nginx site, both listening only on the server, the server config and settings templates, the `family-recipes-users` approval command, and an install, update and rollback guide. `tests/deploy_test.py` guards the safety settings | 86665ef, 61777c9 |
-| Docs | The prototype's status and the answered questions in the hosting plan, the Plan_Log entry, and this description | (the last two commits) |
+| Privacy | A public privacy policy at `/privacy`, which Google sign-in links to | 762ffc4 |
+| Traffic limits | `deploy/family_recipes_traffic.py`, run every minute: pauses the Tunnel past 2 GB in an hour or 1.5 TB in a month, and caps sending at 50 Mbit/s, so the server stays inside its 2 TB allowance | (the last commit) |
+| Docs | The prototype's status and the answered questions in the hosting plan, the Plan_Log entry, and this description | ebcea2d, 6a1ba88 |
 
 ## Reviewing
 
@@ -85,7 +87,7 @@ Read it commit by commit. Three places deserve the closest look:
 ## Not in this PR
 
 The real app's move to Cognito sign-in; Google sign-in; Admin B's access to the server;
-backups and the restore drill; the outbound speed cap and the automatic cutoff (layers 5 to 7);
+backups and the restore drill;
 the OCR queue and shrinking photos in the browser. They are in `Hosting_Decision_Plan.md`.
 
 ## Code standards

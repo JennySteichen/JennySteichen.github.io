@@ -162,8 +162,8 @@ Cognito. Steps 5 to 10 below still apply before any real recipe or family member
    tunnel. No Cloudflare Tunnel yet, so it has no public address.
 4. **Sign-in:** set up Cognito and replace the stand-in sign-in in the app (section 2).
    Add the check that refuses to start in production with the stand-in on.
-5. **Protection:** layers 3 to 6: Nginx limits, app limits, the outbound speed cap, usage
-   counters and alerts to both admins.
+5. **Protection:** layers 3 to 7: Nginx limits, app limits, the hourly and monthly traffic
+   limits with their usage counters, and alerts to both admins.
 6. **Backups:** nightly backup to R2, then a **restore drill**: restore last night's backup
    to a scratch copy and open a recipe from it. A backup that has not been restored is not
    a backup.
@@ -172,16 +172,15 @@ Cognito. Steps 5 to 10 below still apply before any real recipe or family member
    photos need sign-in.
 8. **Test:** a family member signs in and tries it.
 9. **Invite the family.**
-10. **After launch:** layer 7, the automatic cutoff, built and tested with lowered
-    thresholds.
+10. **After launch:** nothing planned. The automatic cutoff (layer 7) was moved up to step 5.
 
 ## 4. Open questions
 
 - **Answered Dec 18: server memory.** 909 MB total and 590 MB available before anything was
   installed, plus 1 GB of swap. The running prototype uses about 73 MB, under a 400 MB cap.
   That leaves room for the OCR numbers in section 6. PDF generation has not been measured yet.
-- **Answered Dec 18: transfer allowance.** 2,048 GB (2 TB) a month, so the outbound speed cap is
-  about 4 Mbit/s and the automatic cutoff is at 1.5 TB (section 5, layers 5 and 7).
+- **Answered Dec 18: transfer allowance.** 2,048 GB (2 TB) a month, so the traffic
+  limits are 2 GB an hour and 1.5 TB a month (section 5, layers 5 to 7).
 - **Backup size alert.** Decide how to get an alert when backups grow to several GB, in
   whichever of R2 or S3 we use.
 - Which relatives have no Google or Microsoft account? They will use email sign-in, but it
@@ -200,9 +199,9 @@ the revised hosting proposal from the Dec 17 review.
 | 2. Tunnel, no open ports | Nothing reaches the server except through Cloudflare | Keep. The strongest piece. |
 | 3. Nginx | Upload size limits and request and connection limits, applied before Python | Keep, with numbers sized for about ten users |
 | 4. App limits | OCR and export concurrency of 1, storage quotas, limits per signed-in user | Keep |
-| 5. Outbound speed cap (tc) | Caps outbound traffic below the plan's monthly allowance. For a 2 TB allowance, about 4 Mbit/s (about 1.34 TB a month). For a 1 TB allowance, about 2.5 Mbit/s (about 0.8 TB). | Keep. A few lines of configuration that put a hard limit on what the server can send. |
-| 6. Usage tracking and alerts | Counters that survive reboots, plus a Lightsail network alarm, an AWS budget alert and Cloudflare notifications to both admins | Keep. Needed even with the cap, because inbound traffic also uses the allowance. |
-| 7. Automatic cutoff | Stops the tunnel at 75% of the plan's monthly allowance (1.5 TB for a 2 TB allowance) | Keep as the last resort. Build it last and test it with lowered thresholds. SSH must keep working so we can recover. |
+| 5. Hourly share and speed cap | The server may move 2 GB an hour, counting both directions; past that the tunnel pauses until the next hour. Sending is capped at 50 Mbit/s so little can leave between the checks, which run every minute. | Built Dec 19 (`deploy/family_recipes_traffic.py`). Replaces a constant 4 Mbit/s cap, which would have made every photo slow. |
+| 6. Usage tracking and alerts | Counters that survive reboots, plus a Lightsail network alarm, an AWS budget alert and Cloudflare notifications to both admins | Counters built Dec 19 with layer 5. Cloudflare notifications still to do. |
+| 7. Automatic cutoff | Stops the tunnel at 75% of the plan's monthly allowance (1.5 TB for a 2 TB allowance) | Built Dec 19 with layer 5; it was planned for after launch. SSH keeps working so we can recover. |
 
 ## 6. Photo upload and OCR limits
 

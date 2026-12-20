@@ -22,6 +22,8 @@ this machine, so the only way in from the web is through the Tunnel.
 | `config.server.yaml` | `/etc/family-recipes/config.yaml` | Where the database is, log level |
 | `app.env.example` | `/etc/family-recipes/app.env` (root only, 0600) | Cognito settings and secrets |
 | `family-recipes-users` | `/usr/local/bin/family-recipes-users` | Approve users and grant admin |
+| `family_recipes_traffic.py` | `/usr/local/sbin/family-recipes-traffic` | Keeps the server inside its transfer allowance |
+| `family-recipes-traffic.service`, `.timer` | `/etc/systemd/system/` | Run that check every minute and at start-up |
 
 | Place | What's there | Owner |
 | --- | --- | --- |
@@ -123,8 +125,49 @@ sudo ss -lntu      # what's listening now
    sudo family-recipes-users list
    ```
 
+8. The traffic limits (next section):
+
+   ```sh
+   sudo install -m 0755 family_recipes_traffic.py /usr/local/sbin/family-recipes-traffic
+   sudo install -m 0644 family-recipes-traffic.service family-recipes-traffic.timer \
+       /etc/systemd/system/
+   sudo systemctl daemon-reload
+   sudo systemctl enable family-recipes-traffic.service
+   sudo systemctl enable --now family-recipes-traffic.timer
+   ```
+
 Don't connect the Tunnel until the plan's before-launch list is done: the AWS budget alert,
-the Lightsail network alarm, and these request limits running.
+the Lightsail network alarm, and the request and traffic limits running.
+
+## Traffic limits
+
+Every minute the server adds up what it sent and received. Hours and months are UTC.
+
+| Limit | What happens |
+| --- | --- |
+| 2 GB in an hour | The Tunnel pauses until the next hour starts |
+| 1,500 GB in a month | The Tunnel stays off until the next month |
+| 50 Mbit/s sending, always | Little can leave between two checks |
+| The check itself fails | The Tunnel stops until an admin starts it: `sudo systemctl start cloudflared` |
+
+While the Tunnel is off the site is offline, but the app and SSH keep running. The plan allows
+2,048 GB, so there is room for the minute between checks.
+
+```sh
+sudo family-recipes-traffic --status                         # the totals
+sudo journalctl -u family-recipes-traffic --since today      # when it paused, and why
+```
+
+To test it, pretend the hour's share is zero. The site goes offline, and the next check (within
+a minute) brings it back:
+
+```sh
+sudo family-recipes-traffic --hour-gb 0
+```
+
+To bring the site back during a real pause, first find out what used the traffic. Then turn the
+check off with `sudo systemctl stop family-recipes-traffic.timer`, start `cloudflared`, and turn
+the check on again (`start`) as soon as possible: nothing limits the total while it is off.
 
 ## Approving people
 
