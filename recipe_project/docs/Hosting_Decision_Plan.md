@@ -206,8 +206,7 @@ the revised hosting proposal from the Dec 17 review.
 
 ## 6. Photo upload and OCR limits
 
-Not part of the sign-in prototype, which has no uploads. Needed before photo upload goes on
-the server.
+Built Dec 20 on `feat/add-recipes` (`photo_reader.py`, `photo_queue.py`, `static/upload.js`).
 
 ### Memory test (Dec 17, on Windows, two test photos)
 
@@ -222,14 +221,10 @@ photo, not Tesseract (about 55–65 MB). Linux numbers are usually similar or a 
 
 **Browser shrinking:** the upload page shrinks the photo to 3,000 px on the long side, and
 converts it to grayscale, before sending. The server still enforces the 15 MB limit and
-shrinks the photo itself, because it cannot trust what a browser sends. Before relying on
-this, compare the OCR text from shrunk and original photos: the shrunk ones read slightly
-fewer characters. A higher JPEG quality in the browser (such as 0.9) may close the gap.
+shrinks the photo itself, because it cannot trust what a browser sends. Compared on
+three real phone photos (Dec 20), the shrunk ones read about as well as the originals.
 
 ### OCR line
-
-Today the upload runs OCR in the app's thread pool, which allows up to 40 at once. That is
-enough to run any server out of memory.
 
 1. **One OCR at a time, three waiting.** A fourth waiting upload is turned away at once.
    **One per person:** someone with a photo already reading or waiting cannot add another.
@@ -249,22 +244,24 @@ finish first." Each turn-away is logged, so a burst of them reaches the admins a
 **How the waiting works:** the upload page waits for its turn and shows "Reading your
 photo…". A counter in the app does the limiting, so the app runs as a **single process**. If
 it ever runs more than one, the counter must move somewhere they share, such as SQLite.
-Waiting plus OCR must stay well under Cloudflare's 100-second limit for one request; three
-slots and a 30-second limit keep it there. If waits ever get long, move to a background job
+Waiting plus OCR must stay under Cloudflare's 100-second limit for one request. Three slow
+photos ahead could take 90 seconds by themselves, so nobody waits more than **60 seconds**:
+after that they get the "line is full" answer. If waits ever get long, move to a background job
 queue in SQLite that the page checks back on.
 
 **Worst-case memory with these limits:** about 250 MB for Ubuntu and services, 72 MB for the
 app, about 200 MB for one OCR, and 45 MB for three waiting 15 MB uploads: **about 570 MB of
 1 GB**, however much traffic arrives.
 
-### Known gap: a hacked client can still crash the server (later phase)
+### A harmful photo can't take the site down (built Dec 20)
 
-A specially made image can be small to upload but enormous once decoded. Today the app checks
-an upload by fully decoding it inside the app itself, before OCR. So a hacked client, one
-that skips the browser's shrinking, could run the server out of memory. Accepted for phase 1:
-the first users are trusted family, and a crash is recoverable. **Fix in a later phase,
-before anyone untrusted can upload:** decode only inside the OCR helper, give the helper a
-hard memory cap, and lower Pillow's limit on image size in pixels.
+A specially made image can be small to upload but enormous once decoded. This was going to be
+a later phase, but came with the helper: photos are opened only there, never in the app. The
+helper refuses more than 60 megapixels before decoding, and on the server it is the first
+thing stopped if memory runs out, while the site keeps running. It doesn't get the app's
+secrets, and the photo kept is a fresh copy without the location a phone adds.
+
+**Still open:** a storage limit per person (layer 4 in section 5).
 
 ## 7. Domain notes
 

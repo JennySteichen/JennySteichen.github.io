@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,117 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,144 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -50,8 +50,8 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   users (2026-12-18). The recipe app has the Cognito sign-in, the S3
   backups run and a restore drill passed (2026-12-20). The recipe
   app and all 425 recipes are live (2026-12-20), and the server's copy is
-  now the real one. Left: open the PR; the OCR
-  queue, then turn photo upload on; search; Admin B's SSH key and console
+  now the real one. Left: open the PR; photo upload
+  on the server (built on `feat/add-recipes`); search; Admin B's SSH key and console
   access, put off for now. The protection layers and backups the plan asks
   for before real recipes are in place; photo upload and search come before
   the family is invited.
@@ -416,13 +416,27 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-20 — Adding recipes from photos on the server (`feat/add-recipes`)
+
+- **One photo is read at a time,** three wait, one per person (`photo_queue.py`). Reading
+  happens in a helper process with a 30-second limit (`photo_reader.py`), which is the only
+  place an uploaded file is opened.
+- **The wait is capped at 60 seconds,** so waiting and reading end before Cloudflare's
+  100-second limit. The plan's three slots alone would have allowed 120.
+- **The photo kept is now a grey copy,** at most 3,000 px and without the phone's hidden
+  details such as location. The original file is not stored.
+- **Tried with the real Tesseract in a browser:** a 6.2 MB phone photo of a cookbook page
+  opened as a draft in 2 seconds with the right title. The page's curve still garbled some
+  ingredient lines, which is what the edit form is for. Six uploads at once gave four drafts
+  one after another, one "still being read" and one "try again in a minute".
+- **Not done:** a storage limit per person, and recipes on two pages.
+
 ### 2026-12-20 — Typing in a new recipe (`feat/add-recipes`)
 
 - **Found by the first family tester:** there was no way to add a recipe without a photo, and
   photo upload is off on the server. `/recipes/new` is now the edit form, empty. The title, a
   category and one ingredient are required; the recipe starts private and belongs to whoever
   typed it. Saving the identical form twice keeps one copy.
-- **Next on this branch:** adding from a photo, with the OCR queue and browser shrinking.
 
 ### 2026-12-20 — Restore drill and the recipe app's server files (`feat/hosting`)
 

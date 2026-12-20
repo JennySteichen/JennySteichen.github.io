@@ -1,0 +1,40 @@
+# Draft pull request: Adding recipes by typing or from a photo
+
+Base branch: `feat/hosting` (this PR is stacked on the hosting PR; merge that first).
+
+Family members can add their own recipes on the live site: by typing one in, or by uploading a
+photo that is read into a draft. Photos were possible before only on a laptop, because reading
+several at once could run the server out of memory. They now wait in a short line.
+
+## What changed
+
+| Area | What |
+|---|---|
+| Typing in a recipe | `/recipes/new` is the edit form, empty. The recipe starts private and belongs to whoever typed it |
+| Reading photos | `photo_reader.py` runs as a separate process for each photo, with a 30-second limit. It is the only code that opens an uploaded file, and it doesn't get the app's secrets |
+| The line | `photo_queue.py`: one photo read at a time, three waiting, one per person, and nobody waits over 60 seconds. Anyone turned away keeps their chosen section and is told why (429 or 503) |
+| Upload page | `static/upload.js` shrinks the photo to 3,000 px in grey before sending and shows "Reading your photo…". If that fails, the original is sent |
+| What is kept | A grey JPEG made from the picture, without the phone's hidden details such as location, instead of the original file |
+| Server files | Nginx allows 16 MB and 100 seconds for `/upload` only; the service gets 550 MB and survives its photo helper being stopped; `photo_upload` is on; Tesseract joins the install steps |
+
+## Reviewing
+
+- **The app must stay a single process.** The line is counted in memory, like the request limits.
+- **The time limits depend on each other:** 25 seconds for Tesseract, 30 for the helper, 60 for
+  waiting, 100 for Nginx and Cloudflare. `tests/deploy_test.py` checks that they still fit.
+- **A timeout answers 503, not 504,** because Cloudflare can replace a 504 with its own page.
+
+## Testing
+
+- 1,144 tests pass, including one with the real Tesseract, with 93% coverage (80% floor). ruff
+  and ty are clean.
+- In headless Edge with the server's content policy: a real 6.2 MB phone photo became a draft
+  beside its photo, a file that isn't a photo was refused, and the Back button left the page usable.
+- Six uploads within a second gave four drafts in turn, one 429 and one 503, and the health page
+  answered in 0.02 seconds meanwhile.
+
+## Not in this PR
+
+A storage limit per person, recipes that span two photos, and search.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
