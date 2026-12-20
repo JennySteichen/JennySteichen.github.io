@@ -276,5 +276,11 @@ From `recipe_project/`, with the project environment and local config set:
 .venv\Scripts\python -m uvicorn astras_recipe_app.webapp:app --reload --host 127.0.0.1
 ```
 
-Open `http://127.0.0.1:8000/`. The web app is read-only and unauthenticated;
-do not expose it to a network or deploy it publicly.
+Open `http://localhost:8000/`. `auth.mode` in `config.yaml` says how people sign in, and the
+app doesn't start without it:
+
+- `dev`: pick a user from a list, with no password. Only for your own computer; the app refuses
+  to start with it when `APP_BASE_URL` or `TRUSTED_CLIENT_IP_HEADER` is a server's.
+- `cognito`: the real sign-in. It needs the Cognito settings in `.env` (see `.env.example`). A
+  new person waits until an admin runs `manage_users approve`; someone who already has recipes
+  here gets them with `manage_users link`.

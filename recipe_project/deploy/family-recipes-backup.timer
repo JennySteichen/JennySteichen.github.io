@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up Family Recipes every night
+
+[Timer]
+# 08:20 UTC is 3:20 in the morning in New York (4:20 in summer).
+OnCalendar=*-*-* 08:20:00 UTC
+# If the server was off at that time, back up when it starts.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

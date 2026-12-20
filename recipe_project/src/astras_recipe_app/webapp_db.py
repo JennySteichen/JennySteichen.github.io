@@ -47,11 +47,22 @@ MARK_FILTERS = {
     "want_to_try": "m.experience = 'to_try'",
 }
 
+# A user is identified by their Cognito issuer and subject together: the subject is permanent
+# and unique within one user pool, and the issuer names the pool. The email is for display and
+# contact only and never decides who someone is. A user with no identity can't sign in through
+# Cognito (stand-in users, imported contributors) until an admin links one by command.
+# is_approved and is_admin are set only by an admin command (manage_users.py), never by the web.
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    is_admin INTEGER NOT NULL DEFAULT 0
+    is_admin INTEGER NOT NULL DEFAULT 0,
+    cognito_issuer TEXT,
+    cognito_sub TEXT,
+    email TEXT,
+    is_approved INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT,
+    admin_told_at TEXT
 );
 CREATE TABLE IF NOT EXISTS recipes (
     id TEXT PRIMARY KEY,
@@ -82,6 +93,15 @@ CREATE TABLE IF NOT EXISTS deleted_recipes (
     id TEXT PRIMARY KEY,
     deleted_at TEXT NOT NULL
 );
+-- Who is signed in. Only a hash of each session's cookie value is kept, so a copy of the
+-- database can't be used to sign in. Times are UTC, to the second (see sessions.py).
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 """
 
 # Columns added after the first version of the recipes table, for databases that predate them.
@@ -91,6 +111,22 @@ _ADDED_RECIPE_COLUMNS = {
     "edited_at": "TEXT",
     "photo_file": "TEXT",
 }
+
+
+# Columns added after the first version of the users table. Users who already exist when
+# is_approved arrives were all added by an admin (by command or by import), so they become
+# approved; anyone created by signing in later starts unapproved.
+_ADDED_USER_COLUMNS = {
+    "cognito_issuer": "TEXT",
+    "cognito_sub": "TEXT",
+    "email": "TEXT",
+    "is_approved": "INTEGER NOT NULL DEFAULT 0",
+    "created_at": "TEXT",
+    # When the admins were emailed that this person is waiting (notify_admins.py); empty text
+    # when an admin dealt with them first, so they never need announcing.
+    "admin_told_at": "TEXT",
+}
+_USER_FIELDS = "id, name, is_admin, is_approved, email, cognito_issuer, cognito_sub, created_at"
 
 
 def connect(db_path: str | Path, *, any_thread: bool = False) -> Connection:
@@ -124,8 +160,72 @@ def init_db(db_path: str | Path) -> Connection:
         if column not in existing:
             conn.execute(f"ALTER TABLE recipes ADD COLUMN {column} {definition}")
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes(owner_id)")
+    existing = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
+    for column, definition in _ADDED_USER_COLUMNS.items():
+        if column not in existing:
+            conn.execute(f"ALTER TABLE users ADD COLUMN {column} {definition}")
+            if column == "is_approved":
+                conn.execute("UPDATE users SET is_approved = 1")
+    conn.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_identity "
+        "ON users(cognito_issuer, cognito_sub) WHERE cognito_sub IS NOT NULL"
+    )
     conn.commit()
     return conn
+
+
+class DamagedDatabaseError(Exception):
+    """A database file failed SQLite's own check."""
+
+
+def check_database(db_path: str | Path) -> None:
+    """Run SQLite's integrity check on a database file.
+
+    Raises:
+        FileNotFoundError: There is no such file (opening it would create an empty one).
+        DamagedDatabaseError: It isn't a database, or the check found a problem.
+    """
+    if not Path(db_path).is_file():
+        raise FileNotFoundError(f"There is no database at {db_path}")
+    conn = sqlite3.connect(db_path)
+    try:
+        result = conn.execute("PRAGMA integrity_check").fetchone()[0]
+    except sqlite3.DatabaseError as error:
+        raise DamagedDatabaseError(f"{Path(db_path).name}: {error}") from error
+    finally:
+        conn.close()
+    if result != "ok":
+        raise DamagedDatabaseError(f"{Path(db_path).name}: {result}")
+
+
+def copy_database(source: str | Path, target: str | Path) -> None:
+    """Copy a database that may be in use into one complete, checked file.
+
+    Copying the file itself would miss changes still in SQLite's write-ahead log; this uses
+    SQLite's backup, so the copy is the database as it was at one moment.
+
+    Raises:
+        FileNotFoundError: There is no database at `source`.
+        DamagedDatabaseError: The copy failed SQLite's check.
+    """
+    if not Path(source).is_file():
+        raise FileNotFoundError(f"There is no database at {source}")
+    live, copy = connect(source), sqlite3.connect(target)
+    try:
+        live.backup(copy)
+        copy.execute("PRAGMA journal_mode=DELETE")  # one file, with no log beside it
+    finally:
+        copy.close()
+        live.close()
+    check_database(target)
+
+
+def list_photo_files(conn: Connection) -> list[str]:
+    """The file name of every photo a recipe was read from."""
+    rows = conn.execute(
+        "SELECT DISTINCT photo_file FROM recipes WHERE photo_file IS NOT NULL ORDER BY photo_file"
+    ).fetchall()
+    return [row["photo_file"] for row in rows]
 
 
 def _owner_for(conn: Connection, recipe: dict, owner_ids: dict[str, int]) -> int | None:
@@ -319,26 +419,217 @@ def get_recipe(conn: Connection, recipe_id: str) -> dict | None:
 
 
 def get_or_create_user(conn: Connection, name: str, is_admin: bool = False) -> int:
-    """The id of the user called `name` (case ignored); added if there is none.
+    """The id of the user called `name` (case ignored); added, approved, if there is none.
 
-    An existing user keeps their admin setting: `is_admin` applies to a new user only.
+    For users an admin adds (by command or by importing their recipes), so a new one is
+    approved. An existing user keeps their admin setting: `is_admin` applies to a new user only.
     """
     row = conn.execute("SELECT id FROM users WHERE name = ?", (name,)).fetchone()
     if row is not None:
         return row["id"]
-    cursor = conn.execute("INSERT INTO users (name, is_admin) VALUES (?, ?)", (name, int(is_admin)))
+    cursor = conn.execute(
+        "INSERT INTO users (name, is_admin, is_approved, created_at) VALUES (?, ?, 1, ?)",
+        (name, int(is_admin), datetime.now(UTC).isoformat()),
+    )
     conn.commit()
     return cursor.lastrowid or 0
 
 
+def _free_name(conn: Connection, wanted: str) -> str:
+    """`wanted`, or `wanted 2`, `wanted 3`... whichever no user has yet (case ignored)."""
+    name, number = wanted, 1
+    while conn.execute("SELECT 1 FROM users WHERE name = ?", (name,)).fetchone() is not None:
+        number += 1
+        name = f"{wanted} {number}"
+    return name
+
+
+def user_for_identity(
+    conn: Connection, issuer: str, subject: str, email: str, display_name: str = ""
+) -> Row:
+    """The user who signs in as this Cognito identity, created if this is their first sign-in.
+
+    A new user is unapproved and not an admin: only an admin command changes that. The name
+    is `display_name`, else the part of `email` before the @, with a number added if another
+    user has it. An existing user's email is updated when it changed in Cognito. Nobody is
+    ever matched by email.
+
+    Raises:
+        ValueError: `issuer` or `subject` is empty.
+    """
+    if not issuer or not subject:
+        raise ValueError("A sign-in identity needs an issuer and a subject")
+    row = conn.execute(
+        f"SELECT {_USER_FIELDS} FROM users WHERE cognito_issuer = ? AND cognito_sub = ?",
+        (issuer, subject),
+    ).fetchone()
+    if row is not None:
+        if email and email != row["email"]:
+            conn.execute("UPDATE users SET email = ? WHERE id = ?", (email, row["id"]))
+            conn.commit()
+        user = get_user(conn, row["id"])
+        assert user is not None  # just read it
+        return user
+    wanted = display_name.strip() or email.partition("@")[0].strip() or "New user"
+    cursor = conn.execute(
+        "INSERT INTO users (name, cognito_issuer, cognito_sub, email, is_admin, is_approved,"
+        " created_at) VALUES (?, ?, ?, ?, 0, 0, ?)",
+        (_free_name(conn, wanted), issuer, subject, email, datetime.now(UTC).isoformat()),
+    )
+    conn.commit()
+    user = get_user(conn, cursor.lastrowid or 0)
+    assert user is not None  # just added
+    logger.info("First sign-in created unapproved user %s", user["id"])
+    return user
+
+
 def list_users(conn: Connection) -> list[Row]:
-    """(id, name, is_admin) for every user, by name."""
-    return conn.execute("SELECT id, name, is_admin FROM users ORDER BY name").fetchall()
+    """Every user, by name: id, name, is_admin, is_approved, email and Cognito identity."""
+    return conn.execute(f"SELECT {_USER_FIELDS} FROM users ORDER BY name").fetchall()
+
+
+def list_pending_users(conn: Connection) -> list[Row]:
+    """Users who have signed in but are not approved, oldest first."""
+    return conn.execute(
+        f"SELECT {_USER_FIELDS} FROM users WHERE is_approved = 0 ORDER BY created_at, id"
+    ).fetchall()
+
+
+def list_unannounced_users(conn: Connection) -> list[int]:
+    """The ids of people waiting for approval whom the admins haven't been told about."""
+    rows = conn.execute(
+        "SELECT id FROM users WHERE is_approved = 0 AND cognito_sub IS NOT NULL"
+        " AND admin_told_at IS NULL ORDER BY id"
+    ).fetchall()
+    return [row["id"] for row in rows]
+
+
+def last_announcement(conn: Connection) -> str | None:
+    """When the admins were last told that someone is waiting, or None."""
+    return conn.execute(
+        "SELECT MAX(admin_told_at) AS last FROM users WHERE admin_told_at != ''"
+    ).fetchone()["last"]
+
+
+def mark_announced(conn: Connection, user_ids: list[int], told_at: str) -> None:
+    """Remember that the admins have been told about these people."""
+    with conn:
+        conn.executemany(
+            "UPDATE users SET admin_told_at = ? WHERE id = ?",
+            [(told_at, user_id) for user_id in user_ids],
+        )
 
 
 def get_user(conn: Connection, user_id: int) -> Row | None:
-    """The user with this id (id, name, is_admin), or None."""
-    return conn.execute("SELECT id, name, is_admin FROM users WHERE id = ?", (user_id,)).fetchone()
+    """The user with this id (id, name, is_admin, is_approved, email, identity), or None."""
+    return conn.execute(f"SELECT {_USER_FIELDS} FROM users WHERE id = ?", (user_id,)).fetchone()
+
+
+def set_approved(conn: Connection, user_id: int, approved: bool) -> bool:
+    """Approve a user, or take their approval away. False when there is no such user.
+
+    Taking approval away also signs them out everywhere. For the admin command only; nothing
+    on the web calls it.
+    """
+    with conn:
+        cursor = conn.execute(
+            "UPDATE users SET is_approved = ?, admin_told_at = COALESCE(admin_told_at, '')"
+            " WHERE id = ?",
+            (int(approved), user_id),
+        )
+        if not approved:
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    return cursor.rowcount > 0
+
+
+def set_admin(conn: Connection, user_id: int, is_admin: bool) -> bool:
+    """Make a user an admin, or stop them being one. False when there is no such user.
+
+    For the admin command only; nothing on the web calls it.
+    """
+    cursor = conn.execute("UPDATE users SET is_admin = ? WHERE id = ?", (int(is_admin), user_id))
+    conn.commit()
+    return cursor.rowcount > 0
+
+
+class LinkError(Exception):
+    """A sign-in identity can't be linked to that user; the message says why."""
+
+
+def link_identity(conn: Connection, from_user_id: int, to_user_id: int) -> None:
+    """Move the sign-in identity of a newly signed-in user onto an existing user.
+
+    For an existing user (such as an imported contributor) who then signs in through Cognito:
+    the sign-in made a new, empty user, and this gives its identity and email to the existing
+    one and deletes the new one. Approval and admin are not changed.
+
+    Raises:
+        LinkError: Either user is missing, they are the same user, the first has no identity,
+            the second already has one, or the first already owns recipes or marks.
+    """
+    source, target = get_user(conn, from_user_id), get_user(conn, to_user_id)
+    if source is None or target is None:
+        raise LinkError("There is no user with that id.")
+    if from_user_id == to_user_id:
+        raise LinkError("Those are the same user.")
+    if source["cognito_sub"] is None:
+        raise LinkError(f"{source['name']} has no sign-in to move.")
+    if target["cognito_sub"] is not None:
+        raise LinkError(f"{target['name']} already has a sign-in.")
+    in_use = conn.execute(
+        "SELECT (SELECT COUNT(*) FROM recipes WHERE owner_id = :id)"
+        " + (SELECT COUNT(*) FROM marks WHERE user_id = :id) AS n",
+        {"id": from_user_id},
+    ).fetchone()["n"]
+    if in_use:
+        raise LinkError(f"{source['name']} already has recipes or marks, so it can't be merged.")
+    with conn:
+        conn.execute("DELETE FROM users WHERE id = ?", (from_user_id,))  # and its sessions
+        conn.execute(
+            "UPDATE users SET cognito_issuer = ?, cognito_sub = ?, email = ? WHERE id = ?",
+            (source["cognito_issuer"], source["cognito_sub"], source["email"], to_user_id),
+        )
+
+
+# -------------------------
+# Sessions (the rules are in sessions.py)
+# -------------------------
+
+
+def add_session(
+    conn: Connection, token_hash: str, user_id: int, created_at: str, expires_at: str
+) -> None:
+    """Store a new session, and drop every session that expired by `created_at`."""
+    with conn:
+        conn.execute("DELETE FROM sessions WHERE expires_at <= ?", (created_at,))
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, created_at, expires_at)"
+            " VALUES (?, ?, ?, ?)",
+            (token_hash, user_id, created_at, expires_at),
+        )
+
+
+def session_user(conn: Connection, token_hash: str, now: str) -> Row | None:
+    """The user a session belongs to, if it hasn't expired by `now` and they are approved."""
+    return conn.execute(
+        f"SELECT {', '.join(f'users.{field}' for field in _USER_FIELDS.split(', '))}"
+        " FROM sessions JOIN users ON users.id = sessions.user_id"
+        " WHERE sessions.token_hash = ? AND sessions.expires_at > ? AND users.is_approved = 1",
+        (token_hash, now),
+    ).fetchone()
+
+
+def delete_session(conn: Connection, token_hash: str) -> None:
+    """Forget one session (signing out). Nothing happens if there is no such session."""
+    with conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_user_sessions(conn: Connection, user_id: int) -> int:
+    """Sign a user out everywhere. Returns how many sessions were ended."""
+    with conn:
+        cursor = conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+    return cursor.rowcount
 
 
 def list_recipes_for(conn: Connection, user_id: int, mark_filter: str | None = None) -> list[Row]:

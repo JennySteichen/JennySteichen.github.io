@@ -221,7 +221,8 @@
   <a class="back" href="/recipes">&larr; All recipes</a>
   <span>
     {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a> &middot; <a href="/recipes/{{ recipe.id }}/merge">Merge</a> &middot; <a class="danger" href="/recipes/{{ recipe.id }}/delete">Delete</a> &middot; {% endif %}
-    <button type="button" class="link-button" onclick="window.print()">Print or save as PDF</button>
+    <button type="button" class="link-button" data-print>Print or save as PDF</button>
+    <script src="/static/print.js" defer></script>
   </span>
 </div>
 {% endif %}

@@ -6,11 +6,13 @@ render_recipe_html.py uses for static HTML export. No upload, no cloud -- this i
 Implementation Order step 2 of docs/recipe_app_aws_hosting_plan.md. Everything
 after this (upload, editing, deploy) builds on top of it.
 
-Sign-in is a stand-in (see auth.py): pick a user, no password. Keep the
-server bound to 127.0.0.1; do not expose it on a network or deploy it publicly
-until Cognito replaces it. Each recipe has an owner and is `private` (only its
-owner sees it) or `family` (everyone signed in sees it); the list and detail
-pages show only what the signed-in user may see.
+How people sign in is `auth.mode` in config.yaml (see auth.py). `cognito` is the real sign-in,
+with the request limits and the check for forged posts in front of every page
+(signin_routes.py); it needs the Cognito settings in `.env`. `dev` is a stand-in with no
+password, for your own computer only: keep the server bound to 127.0.0.1. The app doesn't
+start without one of them, or with `dev` on a server. Each recipe has an owner and is
+`private` (only its owner sees it) or `family` (everyone signed in sees it); the list and
+detail pages show only what the signed-in user may see.
 
 Adding recipes and running the web app are deliberately two separate
 steps. This file only ever *reads* from data/webapp.db -- it never
@@ -27,10 +29,12 @@ on every server start):
 installed -- `python -m uvicorn` always works since it just asks the
 current Python interpreter to run the module it just installed)
 
-Then open http://127.0.0.1:8000/
+Then open http://localhost:8000/ (Cognito allows plain http only for "localhost").
 """
 
+import os
 from collections import defaultdict
+from collections.abc import Callable, Mapping
 from contextlib import asynccontextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -40,12 +44,28 @@ from urllib.parse import parse_qs
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
 from fastapi.exception_handlers import http_exception_handler
-from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
+from fastapi.responses import (
+    FileResponse,
+    HTMLResponse,
+    JSONResponse,
+    RedirectResponse,
+    Response,
+)
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from astras_recipe_app import auth, recipe_edit, recipe_merge, recipe_photo, webapp_db
+from astras_recipe_app import (
+    auth,
+    cognito_auth,
+    recipe_edit,
+    recipe_merge,
+    recipe_photo,
+    sessions,
+    signin_routes,
+    webapp_db,
+)
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
 from astras_recipe_app.formatting_utils import load_categories
 from astras_recipe_app.logging_utils import configure_logging_from_config
@@ -54,14 +74,17 @@ from astras_recipe_app.render_recipe_html import (
     format_quantity,
     star_text,
 )
+from astras_recipe_app.signin_routes import DbConn
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+STATIC_DIR = TEMPLATE_DIR.with_name("static")
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity
 templates.env.filters["stars"] = star_text
 
 router = APIRouter()
+dev_router = APIRouter()  # the stand-in sign-in; added to the app in dev mode only
 
 # How each stored experience reads on the page. The contributor can choose all four; everyone
 # else is offered the ones that fit someone trying another person's recipe.
@@ -87,29 +110,23 @@ def experience_choices(is_contributor: bool) -> list[tuple[str, str]]:
     ]
 
 
-def get_db(request: Request):
-    """Per-request SQLite connection. Each request gets its own, never shared
-    between requests; FastAPI may open it, use it in the route and close it on
-    different threads of its threadpool, which `any_thread` allows."""
-    conn = webapp_db.connect(request.app.state.db_path, any_thread=True)
-    try:
-        yield conn
-    finally:
-        conn.close()
+def signed_in_user(request: Request, conn: DbConn) -> webapp_db.Row | None:
+    """The signed-in user, or None."""
+    if request.app.state.auth_mode == auth.COGNITO_MODE:
+        return sessions.current_user(conn, request.cookies.get(sessions.COOKIE_NAME))
+    user_id = auth.read_session(request.cookies.get(auth.COOKIE_NAME), request.app.state.secret)
+    return webapp_db.get_user(conn, user_id) if user_id is not None else None
 
 
-# FastAPI's recommended form for dependencies (avoids a function call in a default argument).
-DbConn = Annotated[webapp_db.Connection, Depends(get_db)]
+MaybeUser = Annotated[webapp_db.Row | None, Depends(signed_in_user)]
 
 
-def get_current_user(request: Request, conn: DbConn) -> webapp_db.Row:
+def get_current_user(user: MaybeUser) -> webapp_db.Row:
     """The signed-in user.
 
     Raises:
-        auth.NotSignedIn: There is no valid sign-in; the app redirects to the login page.
+        auth.NotSignedIn: There is no valid sign-in; the app asks the person to sign in.
     """
-    user_id = auth.read_session(request.cookies.get(auth.COOKIE_NAME), request.app.state.secret)
-    user = webapp_db.get_user(conn, user_id) if user_id is not None else None
     if user is None:
         raise auth.NotSignedIn
     return user
@@ -123,31 +140,54 @@ def redirect(url: str) -> RedirectResponse:
     return RedirectResponse(url=url, status_code=303)
 
 
-@router.get("/")
-def home() -> RedirectResponse:
-    """Send the home page to the recipe list."""
-    return RedirectResponse(url="/recipes")
-
-
-@router.get("/login", response_class=HTMLResponse)
-def login_page(request: Request, conn: DbConn) -> HTMLResponse:
-    """The stand-in sign-in page: the users to pick from (none unless `auth.mode` is dev)."""
-    dev_login = request.app.state.auth_mode == auth.DEV_MODE
-    users = webapp_db.list_users(conn) if dev_login else []
+def sign_in_page(
+    request: Request,
+    heading: str,
+    *,
+    message: str = "",
+    show_sign_in: bool = False,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """A page for someone who isn't signed in: a message and, when asked for, a sign-in link."""
     return templates.TemplateResponse(
-        request, "login_template.html", {"dev_login": dev_login, "users": users}
+        request,
+        "sign_in_template.html",
+        {"heading": heading, "message": message, "show_sign_in": show_sign_in},
+        status_code=status_code,
     )
 
 
-@router.post("/login")
+@router.get("/")
+def home(request: Request, user: MaybeUser) -> Response:
+    """The recipe list for someone signed in; a welcome page with a sign-in link if not.
+
+    With the stand-in sign-in there is no welcome page: /recipes sends them to its login page.
+    """
+    if user is None and request.app.state.auth_mode == auth.COGNITO_MODE:
+        return sign_in_page(
+            request,
+            "Family Recipes",
+            message="A private site for sharing recipes within a family.",
+            show_sign_in=True,
+        )
+    return RedirectResponse(url="/recipes")
+
+
+@dev_router.get("/login", response_class=HTMLResponse)
+def login_page(request: Request, conn: DbConn) -> HTMLResponse:
+    """The stand-in sign-in page: the users to pick from."""
+    return templates.TemplateResponse(
+        request, "login_template.html", {"users": webapp_db.list_users(conn)}
+    )
+
+
+@dev_router.post("/login")
 async def login(request: Request, conn: DbConn) -> Response:
-    """Sign in as the chosen user (stand-in sign-in; dev mode only).
+    """Sign in as the chosen user (stand-in sign-in).
 
     Raises:
-        HTTPException: 403 when stand-in sign-in is off; 400 for a user that doesn't exist.
+        HTTPException: 400 for a user that doesn't exist.
     """
-    if request.app.state.auth_mode != auth.DEV_MODE:
-        raise HTTPException(status_code=403, detail="Sign-in is not available")
     fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
     raw_id = (fields.get("user_id") or [""])[0]
     user = webapp_db.get_user(conn, int(raw_id)) if raw_id.isdigit() else None
@@ -163,9 +203,9 @@ async def login(request: Request, conn: DbConn) -> Response:
     return response
 
 
-@router.post("/logout")
+@dev_router.post("/logout")
 def logout() -> Response:
-    """Sign out and go to the login page."""
+    """Sign out of the stand-in and go to its login page."""
     response = redirect("/login")
     response.delete_cookie(auth.COOKIE_NAME)
     return response
@@ -196,6 +236,7 @@ def recipe_list(
             "user": user,
             "filters": LIST_FILTERS,
             "show": show,
+            "photo_upload": request.app.state.photo_upload,
         },
     )
 
@@ -486,6 +527,16 @@ async def merge_recipe(
 DEFAULT_UPLOAD_SECTION = "Other"
 
 
+def photo_upload_on(request: Request) -> None:
+    """Stop here when `photo_upload: false` in config.yaml turns adding photos off.
+
+    Raises:
+        HTTPException: 404 when it is off.
+    """
+    if not request.app.state.photo_upload:
+        raise HTTPException(status_code=404, detail="Adding photos is turned off")
+
+
 def upload_page(
     request: Request,
     conn: webapp_db.Connection,
@@ -504,13 +555,13 @@ def upload_page(
     )
 
 
-@router.get("/upload", response_class=HTMLResponse)
+@router.get("/upload", response_class=HTMLResponse, dependencies=[Depends(photo_upload_on)])
 def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
     """The page for adding a recipe from a photo."""
     return upload_page(request, conn, user)
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(photo_upload_on)])
 async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
     """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
 
@@ -651,45 +702,87 @@ async def show_error(request: Request, exc: Exception) -> Response:
     )
 
 
-def send_to_login(_request: Request, _exc: Exception) -> Response:
-    """Answer a request with no sign-in by redirecting to the login page."""
-    return redirect("/login")
+def ask_to_sign_in(request: Request, _exc: Exception) -> Response:
+    """Answer a request with no sign-in.
+
+    With Cognito it is a 401, which the request limits count: a page with a sign-in link for a
+    browser, JSON otherwise. The stand-in redirects to its login page.
+    """
+    if request.app.state.auth_mode != auth.COGNITO_MODE:
+        return redirect("/login")
+    if "text/html" not in request.headers.get("accept", ""):
+        return JSONResponse({"detail": "Not signed in"}, status_code=401)
+    return sign_in_page(
+        request,
+        "Please sign in",
+        message="You need to sign in to see this page.",
+        show_sign_in=True,
+        status_code=401,
+    )
 
 
 def create_app(
     config: dict[str, Any] | None = None,
     db_path: Path | None = None,
+    env: Mapping[str, str] | None = None,
+    *,
+    post_form: cognito_auth.PostForm | None = None,
+    signing_key: cognito_auth.SigningKey | None = None,
+    clock: Callable[[], float] | None = None,
 ) -> FastAPI:
     """Build the web app.
 
     Args:
         config: The settings; loaded from the config file when None.
         db_path: The database file; `paths.webapp_db` from the config when None.
+        env: Where the Cognito settings are read from; the process environment when None.
+        post_form, signing_key: Replace the calls to Cognito; for tests only.
+        clock: The time in seconds for the request limits; for tests only.
 
     Returns:
-        The FastAPI app. Starting it creates the database schema but imports no recipes.
+        The FastAPI app. Starting it creates the database schema but imports no recipes. It
+        raises ConfigError when `auth.mode` is missing, or is `dev` on a server, and
+        cognito_auth.SettingsError when `auth.mode` is `cognito` and a setting is missing or
+        unsafe, so it never runs without a sign-in that suits where it is.
     """
 
     @asynccontextmanager
     async def lifespan(application: FastAPI):
         app_config = config if config is not None else load_config(DEFAULT_CONFIG_PATH)
         configure_logging_from_config(app_config)
+        environment = env if env is not None else os.environ
+        mode = auth.sign_in_mode(app_config, environment)
+        application.state.auth_mode = mode
+        if mode == auth.COGNITO_MODE:
+            signin_routes.start(application, app_config, environment, clock)
+            application.include_router(
+                signin_routes.cognito_router(
+                    sign_in_page, "/recipes", post_form=post_form, signing_key=signing_key
+                )
+            )
+        else:
+            application.state.secret = auth.new_secret()
+            application.include_router(dev_router)
         app_db_path = db_path or require_path(app_config, "webapp_db")
         application.state.db_path = app_db_path
         application.state.categories = load_categories()
-        application.state.auth_mode = (app_config.get("auth") or {}).get("mode")
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"
+        application.state.photo_upload = app_config.get("photo_upload", True) is not False
         application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
-        application.state.secret = auth.new_secret()
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
         conn.close()
         yield
 
-    application = FastAPI(title="Family Recipes", lifespan=lifespan)
+    application = FastAPI(
+        title="Family Recipes", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+    )
+    signin_routes.add_guard(application)
+    application.include_router(signin_routes.public_router)
     application.include_router(router)
-    application.add_exception_handler(auth.NotSignedIn, send_to_login)
+    application.mount("/static", StaticFiles(directory=STATIC_DIR))  # public: holds no data
+    application.add_exception_handler(auth.NotSignedIn, ask_to_sign_in)
     application.add_exception_handler(StarletteHTTPException, show_error)
     return application
 
