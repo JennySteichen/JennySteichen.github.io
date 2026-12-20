@@ -9,11 +9,15 @@ from pathlib import Path
 
 import pytest
 
-from config_utils import (
+from astras_recipe_app.config_utils import (
+    CONFIG_ENV_VAR,
     ConfigError,
+    default_config_path,
     load_config,
     load_env_file,
+    require_contributor,
     require_dir,
+    require_existing_files,
     require_path,
     resolve_path,
 )
@@ -78,7 +82,7 @@ def test_unset_variable_gives_none(tmp_path, monkeypatch):
 
 
 def test_missing_config_file_is_an_error(tmp_path):
-    with pytest.raises(ConfigError, match="not found"):
+    with pytest.raises(ConfigError, match=f"not found.*{CONFIG_ENV_VAR}"):
         load_config(tmp_path / "missing.yaml")
 
 
@@ -107,3 +111,82 @@ def test_an_override_replaces_the_configured_path(tmp_path):
     config = {"paths": {"recipe_dir": "nowhere"}}
 
     assert require_dir(config, "recipe_dir", str(tmp_path)) == tmp_path
+
+
+def test_a_configured_contributor_is_used_without_asking():
+    def refuse(prompt):
+        raise AssertionError("should not ask")
+
+    assert (
+        require_contributor({"contributor": "  User 1 "}, ask=refuse, interactive=True) == "User 1"
+    )
+
+
+def test_a_missing_contributor_is_asked_for():
+    prompts = []
+
+    def ask(prompt):
+        prompts.append(prompt)
+        return "User 2"
+
+    assert require_contributor({}, ask=ask, interactive=True) == "User 2"
+    assert "contributor" in prompts[0]
+
+
+def test_a_blank_answer_is_asked_again():
+    answers = iter(["", "  ", "User 3"])
+
+    assert (
+        require_contributor({"contributor": ""}, ask=lambda _: next(answers), interactive=True)
+        == "User 3"
+    )
+
+
+def test_a_missing_contributor_is_an_error_when_nobody_can_answer():
+    with pytest.raises(ConfigError, match="contributor"):
+        require_contributor({}, interactive=False)
+
+
+def test_closing_input_while_asked_is_an_error():
+    def closed(prompt):
+        raise EOFError
+
+    with pytest.raises(ConfigError, match="contributor"):
+        require_contributor({}, ask=closed, interactive=True)
+
+
+def test_the_config_location_comes_from_the_environment_variable(tmp_path, monkeypatch):
+    named = tmp_path / "elsewhere" / "my_config.yaml"
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(named))
+
+    assert default_config_path() == named.resolve()
+
+
+def test_the_config_location_defaults_to_the_projects_own_config(monkeypatch):
+    monkeypatch.delenv(CONFIG_ENV_VAR, raising=False)
+
+    default = default_config_path()
+
+    assert default.parts[-2:] == ("config", "config.yaml")
+    assert (default.parent.parent / "src" / "astras_recipe_app").is_dir()
+
+
+def test_required_files_that_exist_pass(tmp_path):
+    present = tmp_path / "food_aliases.yaml"
+    present.write_text("{}", encoding="utf-8")
+
+    require_existing_files(present)
+
+
+def test_every_missing_required_file_is_named(tmp_path):
+    present = tmp_path / "food_aliases.yaml"
+    present.write_text("{}", encoding="utf-8")
+
+    with pytest.raises(ConfigError) as caught:
+        require_existing_files(present, tmp_path / "food_addendum.yaml", tmp_path / "other.yaml")
+
+    message = str(caught.value)
+    assert "food_addendum.yaml" in message
+    assert "other.yaml" in message
+    assert "food_aliases.yaml" not in message
+    assert CONFIG_ENV_VAR in message

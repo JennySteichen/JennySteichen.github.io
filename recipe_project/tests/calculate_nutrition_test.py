@@ -7,8 +7,8 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-import calculate_nutrition
-from calculate_nutrition import (
+from astras_recipe_app import calculate_nutrition
+from astras_recipe_app.calculate_nutrition import (
     ADDENDUM_PREFIX,
     INDEX_VERSION,
     _portions,
@@ -26,7 +26,8 @@ from calculate_nutrition import (
     match_name,
     portion_unit,
 )
-from schema_validator import validate_recipe
+from astras_recipe_app.config_utils import ConfigError
+from astras_recipe_app.schema_validator import validate_recipe
 
 ALL_FIELDS = {
     "calories_kcal": 0,
@@ -345,10 +346,16 @@ def test_the_addendum_file_is_well_formed():
         assert food["source"]
 
 
+def test_building_the_index_without_the_usda_folder_is_a_clear_error(tmp_path):
+    with pytest.raises(ValueError, match="nutritional_db_dir"):
+        load_or_build_index(None, tmp_path / "no_cache.json")
+
+
 def test_sea_salt_comes_from_the_addendum():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods)
     match = find_food("sea salt", index)
+    assert match.food is not None
     assert match.food["fdc_id"] == "addendum:sea-salt"
     recipe = recipe_with([ingredient("1 tsp sea salt", "sea salt", 1, "tsp")])
     nutrition = calculate_recipe_nutrition(recipe, index)
@@ -359,9 +366,9 @@ def test_sea_salt_comes_from_the_addendum():
 def test_nutritional_yeast_is_the_bragg_label():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods)
-    assert (
-        find_food("nutritional yeast", index).food["fdc_id"] == "addendum:nutritional-yeast-bragg"
-    )
+    yeast = find_food("nutritional yeast", index).food
+    assert yeast is not None
+    assert yeast["fdc_id"] == "addendum:nutritional-yeast-bragg"
     recipe = recipe_with([ingredient("2 tbsp nutritional yeast", "nutritional yeast", 2, "tbsp")])
     amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
     # The label's 2 Tbsp (10 g) serving.
@@ -385,8 +392,10 @@ def test_plain_hemp_milk_is_tempt_original_unless_unsweetened():
     foods = [{**food, "_tokens": _tokenize(food["description"])} for food in load_addendum()]
     index = index_of(*foods, aliases=load_aliases())
     plain = find_food("hemp milk", index)
+    assert plain.food is not None
     assert (plain.food["fdc_id"], plain.reason) == ("addendum:hemp-milk-original-tempt", "alias")
     unsweetened = find_food("unsweetened hemp milk", index)
+    assert unsweetened.food is not None
     assert unsweetened.food["fdc_id"] == "addendum:hemp-milk-unsweetened"
     recipe = recipe_with([ingredient("1 cup hemp milk", "hemp milk", 1, "cup")])
     amounts = calculate_recipe_nutrition(recipe, index)["amounts"]
@@ -658,3 +667,67 @@ def test_water_adds_nothing_whatever_the_amount():
     )
     assert nutrition["status"] == "calculated"
     assert nutrition["amounts"]["calories_kcal"] == 304
+
+
+def test_missing_reviewed_food_files_are_an_error_not_silence(tmp_path, monkeypatch):
+    aliases = tmp_path / "food_aliases.yaml"
+    aliases.write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(calculate_nutrition, "DEFAULT_ALIAS_PATH", aliases)
+    monkeypatch.setattr(
+        calculate_nutrition, "DEFAULT_ADDENDUM_PATH", tmp_path / "food_addendum.yaml"
+    )
+
+    with pytest.raises(ConfigError, match="food_addendum.yaml"):
+        calculate_nutrition.require_reviewed_food_files()
+
+
+def _nutrition_config(**paths):
+    return {"paths": paths}
+
+
+def test_a_usda_folder_without_a_cache_setting_is_an_error(tmp_path):
+    config = _nutrition_config(nutritional_db_dir=str(tmp_path))
+
+    with pytest.raises(ConfigError, match="nutrition_index_cache"):
+        calculate_nutrition.nutrition_paths(config)
+    with pytest.raises(ConfigError, match="nutrition_index_cache"):
+        calculate_nutrition.load_configured_index(config)
+
+
+def test_neither_setting_means_no_nutrition_and_a_warning(caplog):
+    with caplog.at_level("WARNING"):
+        assert calculate_nutrition.load_configured_index(_nutrition_config()) is None
+
+    assert "nutritional_db_dir is not set" in caplog.text
+
+
+def test_a_cache_with_no_usda_folder_is_used_when_it_exists(tmp_path, monkeypatch):
+    cache = tmp_path / "nutrition_index.json"
+    cache.write_text("{}", encoding="utf-8")
+    seen = {}
+
+    def fake_load(fdc_dir, cache_path):
+        seen["args"] = (fdc_dir, cache_path)
+        return {"foods": [1, 2, 3]}
+
+    monkeypatch.setattr(calculate_nutrition, "require_reviewed_food_files", lambda: None)
+    monkeypatch.setattr(calculate_nutrition, "load_or_build_index", fake_load)
+
+    index = calculate_nutrition.load_configured_index(
+        _nutrition_config(nutrition_index_cache=str(cache))
+    )
+
+    assert index == {"foods": [1, 2, 3]}
+    assert seen["args"] == (None, cache)
+
+
+def test_no_cache_file_and_no_usda_folder_means_no_nutrition_and_a_warning(tmp_path, caplog):
+    config = _nutrition_config(
+        nutritional_db_dir=str(tmp_path / "missing"),
+        nutrition_index_cache=str(tmp_path / "nutrition_index.json"),
+    )
+
+    with caplog.at_level("WARNING"):
+        assert calculate_nutrition.load_configured_index(config) is None
+
+    assert "skipping nutrition calculation" in caplog.text

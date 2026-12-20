@@ -2,7 +2,8 @@
 Nutrition review report: what keeps recipes from having nutrition, across
 the whole collection, so name matches can be reviewed and approved.
 
-    python nutrition_review.py [--config config.yaml] [--json_recipe_dir DIR] [--output FILE]
+    python -m astras_recipe_app.nutrition_review [--config config.yaml] [--json_recipe_dir DIR]
+        [--output FILE]
 
 Writes `data/nutrition_review.md` (gitignored) by default:
 - how many recipes have stated, calculated or unavailable nutrition;
@@ -23,27 +24,32 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from calculate_nutrition import (
+from astras_recipe_app.calculate_nutrition import (
     _tokenize,
     alias_problems,
     calculate_recipe_nutrition,
     check_ingredient,
-    load_or_build_index,
+    load_configured_index,
     match_name,
 )
-from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
-from ingredient_parsing import (
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    load_config,
+    require_dir,
+    require_path,
+)
+from astras_recipe_app.ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
     parse_ingredient_heading,
     parse_ingredient_line,
     split_ingredient_line,
 )
-from logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_OUTPUT = Path(__file__).resolve().parent.parent / "data" / "nutrition_review.md"
 
 # Problems that a reviewed alias can fix, as opposed to amounts.
 MATCH_REASONS = {"no match", "no exact match", "ambiguous"}
@@ -60,7 +66,8 @@ class Problem:
     reasons: Counter = field(default_factory=Counter)
     match: object = None  # the last FoodMatch, for its candidates
 
-    def add(self, raw_text, reason=None, match=None):
+    def add(self, raw_text: str, reason: str | None = None, match: object = None) -> None:
+        """Count one more occurrence, keeping up to EXAMPLES_KEPT distinct example lines."""
         self.count += 1
         if reason is not None:
             self.reasons[reason] += 1
@@ -70,7 +77,7 @@ class Problem:
             self.examples.append(raw_text)
 
 
-def reparse_ingredients(recipe):
+def reparse_ingredients(recipe: dict) -> list[dict]:
     """The recipe's ingredient lines parsed with the current parser."""
     ingredients = []
     for ing in recipe.get("ingredients", []):
@@ -84,8 +91,8 @@ def reparse_ingredients(recipe):
     return ingredients
 
 
-def review(recipes, index):
-    """Counts and examples for the report, from (path label, recipe) pairs."""
+def review(recipes: list[dict], index: dict) -> dict:
+    """Counts and examples for the report, from the recipe dicts and the nutrition index."""
     statuses = Counter()
     names = defaultdict(Problem)
     amounts = defaultdict(Problem)
@@ -133,11 +140,17 @@ def review(recipes, index):
     }
 
 
-def _cell(text):
+def _cell(text: object) -> str:
     return str(text).replace("|", "\\|").replace("\n", " ")
 
 
-def report_markdown(result, limit=150):
+def report_markdown(result: dict, limit: int = 150) -> str:
+    """The nutrition review report as Markdown text.
+
+    Args:
+        result: The review result, with `statuses` and the problem lists.
+        limit: The most problems to list in each table.
+    """
     lines = ["# Nutrition review", ""]
     statuses = result["statuses"]
     lines += [
@@ -215,7 +228,8 @@ def report_markdown(result, limit=150):
     return "\n".join(lines)
 
 
-def load_recipes(json_recipe_dir):
+def load_recipes(json_recipe_dir: str | Path) -> list[dict]:
+    """Every recipe JSON under the folder, skipping files that cannot be read."""
     recipes = []
     for path in sorted(Path(json_recipe_dir).rglob("*.json")):
         try:
@@ -225,7 +239,12 @@ def load_recipes(json_recipe_dir):
     return recipes
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> dict:
+    """Command line: write the nutrition review report.
+
+    Args:
+        argv: Command-line arguments; None reads `sys.argv`.
+    """
     parser = argparse.ArgumentParser(description="Write the nutrition review report.")
     parser.add_argument(
         "--config",
@@ -233,21 +252,23 @@ def main(argv=None):
         help="YAML config (default: config/config.yaml)",
     )
     parser.add_argument("--json_recipe_dir", help="Override paths.json_recipe_dir from config")
-    parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="Report file to write")
+    parser.add_argument(
+        "--output", help="Report file to write (default: paths.nutrition_review_file)"
+    )
     args = parser.parse_args(argv)
 
     config = load_config(args.config)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
-    paths = config["paths"]
-    fdc_dir = paths.get("nutritional_db_dir")
-    index = load_or_build_index(
-        Path(fdc_dir) if fdc_dir else None,
-        Path(paths.get("nutrition_index_cache", "nutrition_index.json")),
-    )
+    configure_logging_from_config(config)
+    index = load_configured_index(config)
+    if index is None:
+        raise ConfigError(
+            "The nutrition review needs a nutrition index: set paths.nutritional_db_dir and "
+            "paths.nutrition_index_cache in config.yaml"
+        )
     recipes = load_recipes(require_dir(config, "json_recipe_dir", args.json_recipe_dir))
     result = review(recipes, index)
 
-    output = Path(args.output)
+    output = require_path(config, "nutrition_review_file", args.output)
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(report_markdown(result), encoding="utf-8")
     logger.info("Nutrition review written: %s", output)

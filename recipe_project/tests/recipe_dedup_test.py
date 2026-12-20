@@ -10,9 +10,9 @@ from pathlib import Path
 
 import pytest
 
-import recipe_dedup
-from formatting_utils import SectionRules
-from recipe_dedup import (
+from astras_recipe_app import recipe_dedup
+from astras_recipe_app.formatting_utils import SectionRules
+from astras_recipe_app.recipe_dedup import (
     ADAPTATION,
     AMBIGUOUS,
     DIFFERENT,
@@ -29,8 +29,8 @@ from recipe_dedup import (
     run,
     write_consolidated,
 )
-from recipe_ingest import parse_recipe_block
-from schema_validator import validate_recipe
+from astras_recipe_app.recipe_ingest import parse_recipe_block
+from astras_recipe_app.schema_validator import validate_recipe
 
 OATS = ["1/2 cup oats", "1 Tbsp honey", "2 cups water", "1/4 tsp salt"]
 OATS_STEPS = [
@@ -44,6 +44,10 @@ def make_recipe(title, ingredients, instructions, path="Recipes/a.txt", servings
     recipe = parse_recipe_block(block, "Breakfast", Path(path), path, None)
     recipe["servings"] = servings
     return recipe
+
+
+def consolidated_with_contributor(analysis, **kwargs):
+    return consolidate(analysis, contributor="User 1", **kwargs)
 
 
 def pair_categories(analysis):
@@ -119,7 +123,7 @@ def test_exact_duplicate_ignores_formatting_differences():
     analysis = analyze([odt, pdf])
 
     assert analysis.exact_groups == [[0, 1]]
-    merged = consolidate(analysis)
+    merged = consolidated_with_contributor(analysis)
     assert len(merged) == 1
     assert [s["file_path"] for s in merged[0]["sources"]] == [
         "Recipes/OatBake.odt",
@@ -179,7 +183,7 @@ def test_too_little_content_is_never_merged():
     analysis = analyze([a, b])
 
     assert analysis.exact_groups == []
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 # -------------------------
@@ -198,7 +202,7 @@ def test_spelling_variant_keeps_correctly_spelled_copy():
 
     assert pair_categories(analysis) == [SPELLING]
     assert analysis.pairs[0][2].spelling_fixes == [("togwther", "together")]
-    merged = consolidate(analysis)
+    merged = consolidated_with_contributor(analysis)
     assert len(merged) == 1
     assert merged[0]["source"]["file_path"] == "b.odt"
     assert {s["file_path"] for s in merged[0]["sources"]} == {"a.txt", "b.odt"}
@@ -207,7 +211,7 @@ def test_spelling_variant_keeps_correctly_spelled_copy():
 def test_misspelled_ingredient_is_corrected_not_treated_as_an_addition():
     typo = make_recipe("Chutney", [*OATS, "1 tsp corriander powder"], OATS_STEPS, "a.txt")
     right = make_recipe("Chutney", [*OATS, "1 tsp coriander powder"], OATS_STEPS, "b.odt")
-    merged = consolidate(analyze([typo, right]))
+    merged = consolidated_with_contributor(analyze([typo, right]))
 
     assert len(merged) == 1
     assert "1 tsp coriander powder" in [i["raw_text"] for i in merged[0]["ingredients"]]
@@ -217,7 +221,7 @@ def test_misspelled_ingredient_is_corrected_not_treated_as_an_addition():
 def test_misspelled_title_keeps_correct_title():
     typo = make_recipe("Zhuccini Lasagne", OATS, OATS_STEPS, "a.txt")
     right = make_recipe("Zucchini Lasagne", OATS, OATS_STEPS, "b.txt")
-    merged = consolidate(analyze([typo, right]))
+    merged = consolidated_with_contributor(analyze([typo, right]))
 
     assert [r["title"] for r in merged] == ["Zucchini Lasagne"]
 
@@ -229,7 +233,7 @@ def test_real_word_difference_stays_in_review():
     analysis = analyze([a, b])
 
     assert pair_categories(analysis) == [AMBIGUOUS]
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 def test_typos_in_both_copies_stay_in_review():
@@ -238,7 +242,7 @@ def test_typos_in_both_copies_stay_in_review():
     analysis = analyze([a, b])
 
     assert pair_categories(analysis) == [AMBIGUOUS]
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 # -------------------------
@@ -252,7 +256,7 @@ def test_richer_copy_with_extra_note_becomes_canonical():
     analysis = analyze([base, rich])
 
     assert pair_categories(analysis) == [RICHER]
-    merged = consolidate(analysis)
+    merged = consolidated_with_contributor(analysis)
     assert len(merged) == 1
     assert merged[0]["source"]["file_path"] == "rich.docx"
     assert merged[0]["instructions"][-1] == "Serve warm."
@@ -263,7 +267,7 @@ def test_richer_copy_with_extra_note_becomes_canonical():
 def test_richer_copy_unclear_ingredient_becomes_labeled_variation():
     base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
     rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], OATS_STEPS, "rich.docx")
-    merged = consolidate(analyze([base, rich]))
+    merged = consolidated_with_contributor(analyze([base, rich]))
 
     assert len(merged) == 1
     names = [ing["raw_text"] for ing in merged[0]["ingredients"]]
@@ -280,7 +284,7 @@ def test_richer_copy_unclear_ingredient_becomes_labeled_variation():
 def test_richer_copy_optional_ingredient_stays_in_ingredients():
     base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
     rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins (optional)"], OATS_STEPS, "rich.docx")
-    merged = consolidate(analyze([base, rich]))
+    merged = consolidated_with_contributor(analyze([base, rich]))
 
     names = [ing["raw_text"] for ing in merged[0]["ingredients"]]
     assert "1/2 cup raisins (optional)" in names
@@ -295,7 +299,7 @@ def test_copy_with_much_more_text_is_not_treated_as_richer():
     analysis = analyze([base, bloated])
 
     assert pair_categories(analysis) == [AMBIGUOUS]
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 def test_conflicting_quantities_are_flagged_not_merged():
@@ -307,7 +311,7 @@ def test_conflicting_quantities_are_flagged_not_merged():
 
     assert pair_categories(analysis) == [AMBIGUOUS]
     assert analysis.pairs[0][2].near_identical is False  # 3 of 5 distinct lines shared
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 def test_richer_copies_that_conflict_with_each_other_go_to_review():
@@ -318,13 +322,13 @@ def test_richer_copies_that_conflict_with_each_other_go_to_review():
 
     assert analysis.clusters == []
     assert analysis.review_clusters == [[0, 1, 2]]
-    assert len(consolidate(analysis)) == 3
+    assert len(consolidated_with_contributor(analysis)) == 3
 
 
 def test_junk_canonical_title_borrows_a_real_title():
     base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
     rich = make_recipe("Main Preparation:", OATS, [*OATS_STEPS, "Serve warm."], "rich.pdf")
-    merged = consolidate(analyze([base, rich]))
+    merged = consolidated_with_contributor(analyze([base, rich]))
 
     assert len(merged) == 1
     assert merged[0]["title"] == "Oat Bake"
@@ -346,7 +350,7 @@ def test_dietary_adaptation_is_kept_separate_and_searchable():
     analysis = analyze([plain, adapted])
 
     assert pair_categories(analysis) == [ADAPTATION]
-    merged = {r["source"]["file_path"]: r for r in consolidate(analysis)}
+    merged = {r["source"]["file_path"]: r for r in consolidated_with_contributor(analysis)}
     assert len(merged) == 2
     assert "egg-free" in merged["adapted.odt"]["tags"]
     assert merged["adapted.odt"]["adaptations"][0]["tag"] == "egg-free"
@@ -380,7 +384,7 @@ def test_same_name_different_recipe_is_kept_separate():
     analysis = analyze([a, b])
 
     assert pair_categories(analysis) == [DIFFERENT]
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 def _numbered(*recipes):
@@ -423,7 +427,7 @@ def test_different_titles_with_same_ingredients_are_flagged():
     analysis = analyze([a, b])
 
     assert pair_categories(analysis) == [AMBIGUOUS]
-    assert len(consolidate(analysis)) == 2
+    assert len(consolidated_with_contributor(analysis)) == 2
 
 
 # -------------------------
@@ -442,7 +446,10 @@ def test_different_recipes_with_one_name_are_numbered():
     elsewhere = make_recipe("Kitchiri", ["1 cup millet", "5 cups water"], ["Stew."], "f.txt")
     elsewhere["meal_type"] = "Recipe Book 3"
     recipes = [full, short, stew, taken, hidden, elsewhere]
-    titles = [r["title"] for r in consolidate(analyze(recipes), hidden=frozenset({"Testing"}))]
+    titles = [
+        r["title"]
+        for r in consolidated_with_contributor(analyze(recipes), hidden=frozenset({"Testing"}))
+    ]
 
     assert sorted(titles) == [
         "Kitchiri",
@@ -460,7 +467,7 @@ def test_record_from_a_hidden_folder_takes_a_listed_section():
     listed = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/Breakfasts/a.txt")
     listed["meal_type"] = "Breakfasts"
 
-    merged = consolidate(analyze([backup, listed]), hidden=frozenset({"Backups"}))
+    merged = consolidated_with_contributor(analyze([backup, listed]), hidden=frozenset({"Backups"}))
 
     assert [r["meal_type"] for r in merged] == ["Breakfasts"]
 
@@ -505,6 +512,28 @@ def write_txt(path: Path, title: str, ingredients: list[str], steps: list[str]) 
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def test_consolidated_recipes_are_credited_to_the_contributor(tmp_path):
+    first = make_recipe("Oat Bake", OATS, OATS_STEPS, "Recipes/a.txt")
+    second = make_recipe("Granola", OATS, [*OATS_STEPS, "Cool."], "Recipes/b.txt")
+    analysis = analyze([first, second])
+
+    credited = consolidate(analysis, contributor="User 2")
+
+    assert {r["contributor"] for r in credited} == {"User 2"}
+
+
+def test_run_writes_the_contributor_on_consolidated_recipes(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+
+    run(src, tmp_path / "report", {".txt"}, tmp_path / "out", contributor="User 1")
+
+    written = [
+        json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
+    ]
+    assert [r["contributor"] for r in written] == ["User 1"]
+
+
 def test_run_reports_consolidates_and_leaves_sources_untouched(tmp_path):
     src = tmp_path / "Recipes"
     write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
@@ -512,7 +541,7 @@ def test_run_reports_consolidates_and_leaves_sources_untouched(tmp_path):
     write_txt(src / "Breakfasts" / "OatBakeNotes.txt", "Oat Bake", OATS, [*OATS_STEPS, "Serve."])
     before = {p: (p.read_bytes(), p.stat().st_mtime_ns) for p in src.rglob("*.txt")}
 
-    report = run(src, tmp_path / "report", {".txt"}, tmp_path / "out")
+    report = run(src, tmp_path / "report", {".txt"}, tmp_path / "out", contributor="User 1")
 
     summary = report["summary"]
     assert summary["files_read"] == 3
@@ -554,7 +583,7 @@ def test_nutrition_is_calculated_on_the_final_record(monkeypatch):
     monkeypatch.setattr(recipe_dedup, "calculate_recipe_nutrition", fake_nutrition)
     base = make_recipe("Oat Bake", OATS, OATS_STEPS, "base.odt")
     rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], OATS_STEPS, "rich.docx")
-    merged = consolidate(analyze([base, rich]), nutrition_index={"foods": {}})
+    merged = consolidated_with_contributor(analyze([base, rich]), nutrition_index={"foods": {}})
 
     assert merged[0]["nutrition"]["method"] == "test"
     assert seen == [OATS]  # raisins moved to a variation before nutrition ran
@@ -571,7 +600,7 @@ def test_stated_nutrition_from_any_copy_is_kept_not_recalculated(monkeypatch):
     rich = make_recipe("Oat Bake", [*OATS, "1/2 cup raisins"], stated_steps, "rich.docx")
     assert rich["nutrition"]["status"] == "stated"
 
-    merged = consolidate(analyze([base, rich]), nutrition_index={"foods": {}})
+    merged = consolidated_with_contributor(analyze([base, rich]), nutrition_index={"foods": {}})
 
     assert merged[0]["nutrition"]["amounts"]["calories_kcal"] == 150
     assert validate_recipe(merged[0]) == []
@@ -600,7 +629,14 @@ def test_recipe_book_recipes_take_their_category_section(tmp_path):
         {"sections": {"collections": ["Collections"], "categories": {"Breakfast": "Breakfasts"}}}
     )
 
-    run(src, tmp_path / "report", {".txt"}, tmp_path / "out", sections=sections)
+    run(
+        src,
+        tmp_path / "report",
+        {".txt"},
+        tmp_path / "out",
+        sections=sections,
+        contributor="User 1",
+    )
 
     written = [
         json.loads(p.read_text(encoding="utf-8")) for p in (tmp_path / "out").rglob("*.json")
@@ -609,3 +645,22 @@ def test_recipe_book_recipes_take_their_category_section(tmp_path):
         ("Oat Bake", "Breakfasts"),
         ("Thanksgiving Menu", "Collections"),  # Menu isn't mapped: not listed
     ]
+
+
+def test_consolidating_without_a_contributor_is_refused(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+
+    with pytest.raises(ValueError, match="contributor"):
+        run(src, tmp_path / "report", {".txt"}, tmp_path / "out")
+
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_report_alone_needs_no_contributor(tmp_path):
+    src = tmp_path / "Recipes"
+    write_txt(src / "Breakfasts" / "OatBake.txt", "Oat Bake", OATS, OATS_STEPS)
+
+    report = run(src, tmp_path / "report", {".txt"})
+
+    assert report["summary"]["files_read"] == 1

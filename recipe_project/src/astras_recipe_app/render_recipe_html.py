@@ -6,14 +6,13 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from logging_utils import configure_logging
+from astras_recipe_app.logging_utils import configure_logging_from_config
 
 logger = logging.getLogger(__name__)
 
-# The template sits next to this file; HTML output goes to recipe_project/html_files
-# (gitignored). Recipe JSON comes from config paths.json_recipe_dir.
+# The template sits next to this file. Recipe JSON comes from config paths.json_recipe_dir and
+# the HTML pages go to paths.html_dir.
 template_dir = Path(__file__).resolve().parent
-all_recipes_html_path = template_dir.parent / "html_files"
 
 
 INSTRUCTION_NUM_PREFIX = re.compile(r"^\s*(step\s*)?\d+\s*[\.\)\:\-]\s*", re.IGNORECASE)
@@ -37,6 +36,7 @@ _NOTE_SECTION_NAMES = {
 
 
 def build_instruction_blocks(instructions: list[str]) -> list[dict[str, str]]:
+    """Sort instruction lines into steps, headings and notes for the template."""
     blocks = []
     in_note_section = False
 
@@ -71,6 +71,7 @@ def build_instruction_blocks(instructions: list[str]) -> list[dict[str, str]]:
 
 
 def strip_leading_step_number(text: str) -> str:
+    """An instruction line without its leading step number."""
     return INSTRUCTION_NUM_PREFIX.sub("", text).strip()
 
 
@@ -79,6 +80,13 @@ def render_recipe_html(
     template_dir: Path,
     output_html_path: Path,
 ):
+    """Write one recipe JSON file as an HTML page.
+
+    Args:
+        recipe_json_path: The recipe JSON to read.
+        template_dir: The folder holding the HTML template.
+        output_html_path: The HTML file to write.
+    """
     # Load recipe JSON
     with open(recipe_json_path, encoding="utf-8") as f:
         recipe = json.load(f)
@@ -136,7 +144,7 @@ def render_all_recipes(
             logger.exception("Failed to render HTML for %s", json_file)
 
 
-def format_quantity(q):
+def format_quantity(q: float | None) -> str:
     """
     Format numeric quantities nicely for cooking:
     - 0.5 -> 1/2
@@ -164,12 +172,17 @@ def format_quantity(q):
 
 
 if __name__ == "__main__":
-    from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
+    from astras_recipe_app.config_utils import (
+        DEFAULT_CONFIG_PATH,
+        load_config,
+        require_dir,
+        require_path,
+    )
 
     config = load_config(DEFAULT_CONFIG_PATH)
-    configure_logging(config.get("logging", {}).get("level", "INFO"))
+    configure_logging_from_config(config)
     render_all_recipes(
         require_dir(config, "json_recipe_dir"),
         template_dir,
-        all_recipes_html_path,
+        require_path(config, "html_dir"),
     )

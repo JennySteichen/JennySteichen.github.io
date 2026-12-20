@@ -7,9 +7,9 @@ Run from recipe_project/:  python -m pytest
 import json
 from pathlib import Path
 
-from render_recipe_html import render_recipe_html
+from astras_recipe_app.render_recipe_html import render_recipe_html
 
-TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "code"
+TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "src" / "astras_recipe_app"
 
 RECIPE = {
     "id": "oat-bake-1",

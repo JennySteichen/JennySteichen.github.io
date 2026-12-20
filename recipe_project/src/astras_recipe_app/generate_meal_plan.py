@@ -7,11 +7,17 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
-from config_utils import DEFAULT_CONFIG_PATH, ConfigError, load_config, require_dir
-from formatting_utils import hidden_sections
-from grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
-from logging_utils import configure_logging
-from meal_plan import (
+from astras_recipe_app.config_utils import (
+    DEFAULT_CONFIG_PATH,
+    ConfigError,
+    load_config,
+    require_dir,
+    require_path,
+)
+from astras_recipe_app.formatting_utils import hidden_sections
+from astras_recipe_app.grocery_sections import OTHER, GrocerySectionsError, load_grocery_sections
+from astras_recipe_app.logging_utils import configure_logging_from_config
+from astras_recipe_app.meal_plan import (
     MealPlanError,
     MenuManifest,
     aggregate_groceries,
@@ -21,14 +27,20 @@ from meal_plan import (
     scale_recipe,
     validate_manifest,
 )
-from render_meal_plan_odt import render_meal_plan_odt
+from astras_recipe_app.render_meal_plan_odt import render_meal_plan_odt
 
 logger = logging.getLogger(__name__)
-CODE_DIR = Path(__file__).resolve().parent
-PROJECT_ROOT = CODE_DIR.parent
 
 
 def main(argv: list[str] | None = None) -> int:
+    """Export a menu manifest or a single recipe to a scaled ODT document.
+
+    Args:
+        argv: Command-line arguments; None reads `sys.argv`.
+
+    Returns:
+        The exit code: 0 on success.
+    """
     parser = argparse.ArgumentParser(
         description=(
             "Export a selected menu manifest, or one recipe, to a scaled ODT document "
@@ -70,7 +82,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output",
         type=Path,
-        help="Output ODT path (default: data/meal_plans/YYYYMMDDMealPlan.odt)",
+        help="Output ODT path (default: YYYYMMDDMealPlan.odt in paths.meal_plan_dir)",
     )
     args = parser.parse_args(argv)
     if args.manifest and (args.servings is not None or args.recipe_yield is not None):
@@ -78,7 +90,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         config = load_config(args.config)
-        configure_logging(config.get("logging", {}).get("level", "INFO"))
+        configure_logging_from_config(config)
         recipe_dir = require_dir(config, "json_recipe_dir", args.recipe_json_dir)
         if args.recipe:
             manifest, selected, warnings, as_written = _single_recipe(
@@ -130,7 +142,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             name = "MealPlan"
         output_path = args.output or (
-            PROJECT_ROOT / "data" / "meal_plans" / f"{printed_date.strftime('%Y%m%d')}{name}.odt"
+            require_path(config, "meal_plan_dir") / f"{printed_date.strftime('%Y%m%d')}{name}.odt"
         )
         if output_path.exists():
             raise MealPlanError(

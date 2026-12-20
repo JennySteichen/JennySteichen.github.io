@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from meal_plan import (
+from astras_recipe_app.meal_plan import (
     MealPlanError,
     aggregate_groceries,
     format_quantity,

@@ -9,14 +9,14 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from grocery_sections import (
+from astras_recipe_app.grocery_sections import (
     GroceryName,
     GrocerySections,
     grocery_name,
     load_grocery_sections,
     sort_key,
 )
-from ingredient_parsing import parse_ingredient_line
+from astras_recipe_app.ingredient_parsing import parse_ingredient_line
 
 # ScaledRecipe.yield_source for a recipe printed unscaled because it gives no servings.
 AS_WRITTEN = "as written"
@@ -28,6 +28,8 @@ class MealPlanError(ValueError):
 
 @dataclass(frozen=True)
 class MenuManifest:
+    """The selected menu read from a manifest file: its meals, recipes and servings."""
+
     duration_days: int | None
     target_servings: int
     menu: dict[str, list[str]]
@@ -40,7 +42,7 @@ class MenuManifest:
     serving_overrides: dict[str, float]
     yield_override_notes: dict[str, str]
     # Menu lines that are neither a recipe nor "(already have)", read as groceries.
-    menu_groceries: list["MenuGrocery"]
+    menu_groceries: list[MenuGrocery]
     # recipes entries linked only from "(already have)" lines: no page, no groceries.
     already_have_recipes: list[str]
     warnings: list[str]
@@ -75,6 +77,8 @@ class MenuGrocery:
 
 @dataclass(frozen=True)
 class ScaledIngredient:
+    """One ingredient with its amount scaled to the menu's servings."""
+
     name: str
     normalized_name: str
     quantity: float | None
@@ -85,6 +89,8 @@ class ScaledIngredient:
 
 @dataclass(frozen=True)
 class ScaledRecipe:
+    """A recipe scaled to the menu's servings, with its ingredients and scaling notes."""
+
     recipe: dict[str, Any]
     original_servings: float
     yield_source: str
@@ -97,6 +103,8 @@ class ScaledRecipe:
 
 @dataclass(frozen=True)
 class GroceryItem:
+    """One line of the grocery list: an ingredient with its total amount and store section."""
+
     category: str
     name: str  # the base, as written: "avocado"
     quantity: float | None

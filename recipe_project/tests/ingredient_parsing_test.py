@@ -7,7 +7,7 @@ Run from recipe_project/:  python -m pytest
 
 import pytest
 
-from ingredient_parsing import (
+from astras_recipe_app.ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
     parse_ingredient_heading,

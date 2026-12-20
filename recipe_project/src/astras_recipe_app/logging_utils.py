@@ -1,23 +1,32 @@
 import logging
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import Any
 
-PROJECT_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_LOG_FILE = PROJECT_ROOT / "data" / "logs" / "recipe_project.log"
 MAX_LOG_BYTES = 5 * 1024 * 1024
 BACKUP_COUNT = 3
 CONSOLE_HANDLER_NAME = "recipe_project_console"
 FILE_HANDLER_NAME = "recipe_project_file"
 
 
-def configure_logging(level: str = "INFO", log_file: Path | None = None) -> Path:
+def configure_logging(level: str = "INFO", log_file: str | Path | None = None) -> Path | None:
+    """Log to the console, and to a rotating file when one is named; safe to call more than once.
+
+    Args:
+        level: A logging level name such as `INFO` or `DEBUG`.
+        log_file: The log file. With None only the console is used.
+
+    Returns:
+        The absolute path of the log file, or None when there is none.
+
+    Raises:
+        ValueError: `level` is not a logging level.
+    """
     level_name = level.upper()
     numeric_level = getattr(logging, level_name, None)
     if not isinstance(numeric_level, int):
         raise ValueError(f"Invalid logging level: {level}")
 
-    log_path = Path(log_file or DEFAULT_LOG_FILE).resolve()
-    log_path.parent.mkdir(parents=True, exist_ok=True)
     root_logger = logging.getLogger()
     root_logger.setLevel(numeric_level)
     formatter = logging.Formatter(
@@ -31,6 +40,10 @@ def configure_logging(level: str = "INFO", log_file: Path | None = None) -> Path
         console_handler.setFormatter(formatter)
         root_logger.addHandler(console_handler)
 
+    if log_file is None:
+        return None
+    log_path = Path(log_file).resolve()
+    log_path.parent.mkdir(parents=True, exist_ok=True)
     if not any(
         isinstance(handler, RotatingFileHandler)
         and handler.get_name() == FILE_HANDLER_NAME
@@ -48,3 +61,9 @@ def configure_logging(level: str = "INFO", log_file: Path | None = None) -> Path
         root_logger.addHandler(file_handler)
 
     return log_path
+
+
+def configure_logging_from_config(config: dict[str, Any]) -> Path | None:
+    """Set up logging from a loaded config: its `logging.level` and, if set, `paths.log_file`."""
+    level = (config.get("logging") or {}).get("level", "INFO")
+    return configure_logging(level, (config.get("paths") or {}).get("log_file"))

@@ -23,9 +23,12 @@ import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
 
-from recipe_ingest import compute_content_hash
+from astras_recipe_app.recipe_ingest import compute_content_hash
 
 logger = logging.getLogger(__name__)
+
+# The connection type callers use, so they need not import sqlite3 themselves.
+Connection = sqlite3.Connection
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS recipes (
@@ -41,7 +44,7 @@ CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
 """
 
 
-def connect(db_path):
+def connect(db_path: str | Path) -> Connection:
     """
     Open a SQLite connection configured per the hosting plan's multi-user
     settings (WAL journal, busy_timeout) even though local dev is
@@ -58,7 +61,7 @@ def connect(db_path):
     return conn
 
 
-def init_db(db_path):
+def init_db(db_path: str | Path) -> Connection:
     """Open a connection and ensure the schema exists. Caller closes it."""
     conn = connect(db_path)
     conn.executescript(SCHEMA)
@@ -66,7 +69,11 @@ def init_db(db_path):
     return conn
 
 
-def import_json_recipes(conn, json_recipe_dir, hidden_sections=frozenset()):
+def import_json_recipes(
+    conn: Connection,
+    json_recipe_dir: str | Path,
+    hidden_sections: frozenset[str] = frozenset(),
+) -> tuple[int, int, int]:
     """
     Merge recipe JSON files from json_recipe_dir into the recipes table:
     insert new recipes, update existing ones (matched by id) in place.
@@ -172,7 +179,7 @@ def import_json_recipes(conn, json_recipe_dir, hidden_sections=frozenset()):
     return inserted, updated, skipped
 
 
-def reset_db(conn):
+def reset_db(conn: Connection) -> None:
     """
     Permanently delete every recipe. Destructive, testing/dev only.
 
@@ -187,14 +194,19 @@ def reset_db(conn):
     conn.commit()
 
 
-def list_recipes(conn):
+def count_recipes(conn: Connection) -> int:
+    """How many recipes are in the database."""
+    return conn.execute("SELECT COUNT(*) AS n FROM recipes").fetchone()["n"]
+
+
+def list_recipes(conn: Connection) -> list[sqlite3.Row]:
     """(id, title, meal_type) for every recipe, ordered for a grouped list view."""
     return conn.execute(
         "SELECT id, title, meal_type FROM recipes ORDER BY meal_type, title"
     ).fetchall()
 
 
-def get_recipe(conn, recipe_id):
+def get_recipe(conn: Connection, recipe_id: str) -> dict | None:
     """The full recipe dict (parsed from its stored JSON blob), or None."""
     row = conn.execute("SELECT json_blob FROM recipes WHERE id = ?", (recipe_id,)).fetchone()
     if row is None:

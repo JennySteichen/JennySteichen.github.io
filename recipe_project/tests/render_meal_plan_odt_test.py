@@ -6,20 +6,20 @@ from odf.opendocument import load
 from odf.table import Table, TableColumn
 from odf.text import H, P
 
-from meal_plan import (
+from astras_recipe_app.meal_plan import (
     GroceryItem,
     ScaledIngredient,
     aggregate_groceries,
     scale_recipe,
     validate_manifest,
 )
-from render_meal_plan_odt import (
+from astras_recipe_app.render_meal_plan_odt import (
     _grocery_columns,
     _grocery_text,
     _ingredient_text,
     render_meal_plan_odt,
 )
-from render_recipe_html import build_instruction_blocks
+from astras_recipe_app.render_recipe_html import build_instruction_blocks
 
 
 def test_render_meal_plan_includes_header_scaled_recipes_and_two_column_groceries(tmp_path):

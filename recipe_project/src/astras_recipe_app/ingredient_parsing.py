@@ -10,6 +10,7 @@ caller drops.
 
 import html
 import re
+from typing import Any
 
 UNICODE_FRACTIONS = {
     "½": 0.5,
@@ -71,7 +72,7 @@ _AMOUNT_RE = re.compile(
 )
 
 
-def parse_quantity(token: str):
+def parse_quantity(token: str) -> float | None:
     """The number an amount stands for ("1 1/2" -> 1.5, "1-1/2" -> 1.5, "½" -> 0.5),
     or None when it isn't one."""
     token = token.strip()
@@ -92,7 +93,7 @@ def parse_quantity(token: str):
     return None
 
 
-def _split_unit(rest):
+def _split_unit(rest: str) -> tuple[str | None, str]:
     """(unit, text after it) from the text after the amount, or (None, rest)."""
     rest = rest.lstrip(" -")  # "1-inch ginger"
     two_words = re.match(r"(\S+\s+\S+?)\.?(?=\s|$)", rest)
@@ -116,7 +117,7 @@ _SIZED_CLOVE_RE = re.compile(r"^\s*cloves?\b\.?", re.IGNORECASE)
 _GARLIC_CLOVE_RE = re.compile(r"^(?P<food>(?:\w+\s+)?garlic)\s+cloves?\b", re.IGNORECASE)
 
 
-def _clove_unit(unit, rest):
+def _clove_unit(unit: str | None, rest: str) -> tuple[str | None, str, str | None]:
     """(unit, rest, size note) with garlic cloves read as the clove unit."""
     if unit in _SIZE_UNITS:
         clove = _SIZED_CLOVE_RE.match(rest)
@@ -197,7 +198,7 @@ _PIECE_SIZE_RE = re.compile(
 )
 
 
-def _starts_new_ingredient(before):
+def _starts_new_ingredient(before: str) -> bool:
     """Whether an amount after `before` (the line so far) begins a new ingredient."""
     head = before.rstrip()
     # After a joining mark, or after a bare count ("OR 1 16oz can": a package size).
@@ -212,7 +213,7 @@ def _starts_new_ingredient(before):
     return bool(re.search(r"[a-z]", name))
 
 
-def split_ingredient_line(line):
+def split_ingredient_line(line: str) -> list[str]:
     """
     The ingredients on one line. A two-column layout copied as text runs two
     ingredients together ("1 ½ cups flax seeds 1/3 cup sunflower seeds
@@ -242,7 +243,7 @@ def split_ingredient_line(line):
     return [text[a:b].strip(" ,;") for a, b in zip(starts, ends, strict=True)]
 
 
-def has_second_amount(rest, leading_amount=True):
+def has_second_amount(rest: str, leading_amount: bool = True) -> bool:
     """True when the text after the first amount holds another amount and unit.
     Without a leading amount ("Optional: 1 tsp vanilla") the first one found
     inside is the line's own, so it takes two."""
@@ -259,19 +260,19 @@ def has_second_amount(rest, leading_amount=True):
     return False
 
 
-def _is_to_taste(text, quantity, unit, name):
+def _is_to_taste(text: str, quantity: float | None, unit: str | None, name: str) -> bool:
     if unit in _TO_TASTE_UNITS or _TO_TASTE_RE.search(text):
         return True
     return quantity is None and name.strip(" .,;") in _BARE_SEASONINGS
 
 
-def _clean(line):
+def _clean(line: str) -> str:
     """Undo HTML escapes ("&amp;") and invisible characters a copied line can start with."""
     line = html.unescape(line).replace("⠀", " ").replace(" ", " ").replace("⁄", "/")
     return " ".join(line.split())
 
 
-def parse_ingredient_line(line: str):
+def parse_ingredient_line(line: str) -> dict[str, Any]:
     """
     Parse an ingredient line into quantity, unit, name, notes. A range
     ("1-2 hot green chillies") takes its lower number -- the same
@@ -376,7 +377,7 @@ def is_ingredient_heading(line: str) -> bool:
     return text.endswith(":") and len(text.split()) <= 6
 
 
-def parse_ingredient_heading(line: str):
+def parse_ingredient_heading(line: str) -> dict[str, Any]:
     """An ingredient-list heading as an ingredient entry of kind "heading"."""
     label = _clean(line).rstrip(":").strip()
     return {
@@ -455,6 +456,7 @@ PREPARATION_WORDS = COSMETIC_PREP_WORDS | IDENTITY_PREP_WORDS
 
 
 def singularize(word: str) -> str:
+    """A word in its singular form, by simple suffix rules (`tomatoes` -> `tomato`)."""
     if word.endswith("ies"):
         return word[:-3] + "y"
     if word.endswith("oes"):  # potatoes, tomatoes
@@ -464,14 +466,14 @@ def singularize(word: str) -> str:
     return word
 
 
-def normalize_ingredient_name(name: str):
+def normalize_ingredient_name(name: str) -> tuple[str, str | None]:
     """
     Normalize ingredient names conservatively.
     Returns (normalized_name, notes)
     """
     tokens = name.lower().split()
 
-    def bare(token):  # "minced," is still "minced"
+    def bare(token: str) -> str:  # "minced," is still "minced"
         return token.rstrip(",;:.")
 
     cosmetic_stripped = [t for t in tokens if bare(t) not in COSMETIC_PREP_WORDS]
