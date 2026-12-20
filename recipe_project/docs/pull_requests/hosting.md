@@ -22,6 +22,7 @@ holds no recipes; the recipe app is not on the server yet.
 | Privacy | A public privacy policy at `/privacy`, which Google sign-in links to | 762ffc4 |
 | Traffic limits | `deploy/family_recipes_traffic.py`, run every minute: pauses the Tunnel past 2 GB in an hour or 1.5 TB in a month, and caps sending at 50 Mbit/s, so the server stays inside its 2 TB allowance | 2c41d67 |
 | Backups | `backup.py`: a nightly checked copy of the database and any new photos to a private S3 bucket, and `list` and `restore` commands. `deploy/backup-bucket.yaml` creates the bucket, a server user that can only add and list, a read-only restore user, and email alarms for a missing backup and for size. New pinned dependency `boto3` | (the last commit) |
+| Recipe app on the server | The `deploy/` files run the recipe app in place of the prototype, with photo upload off (`photo_upload` in config.yaml) until the OCR queue exists. The print button's script moved to `static/print.js` because the content policy blocks inline ones | (the last commits) |
 | Recipe app sign-in | `signin_routes.py` holds the sign-in pages, request limits and forged-post check, moved out of the prototype. `webapp.py` uses them when `auth.mode` is `cognito`; the stand-in routes are added only when it is `dev`. A signed-out visitor gets a welcome page at `/` and a 401 page elsewhere | b4ab967, 737c18d |
 | Docs | The prototype's status and the answered questions in the hosting plan, the Plan_Log entry, and this description | ebcea2d, 6a1ba88 |
 
@@ -64,13 +65,15 @@ Read it commit by commit. Four places deserve the closest look:
 
 ## How it was checked
 
-- **Tests:** 1,092 pass and 1 is skipped (it needs `tesseract` on the path, as before), with
+- **Tests:** 1,098 pass and 1 is skipped (it needs `tesseract` on the path, as before), with
   93% coverage (80% floor).
 - **The recipe app, started in each mode** with a temporary database and made-up Cognito
   settings: the public pages open, the rest ask for a sign-in, `/login` goes to Cognito, and
-  `dev` with a server's address refuses to start. It has not signed in through the real pool yet.
-- **Backups:** tested against a stand-in for S3, and the AWS template passes `cfn-lint`. They
-  have not run against real AWS yet; the restore drill is in `deploy/README.md`.
+  `dev` with a server's address refuses to start. Then signed in through the real pool with
+  Google, on a laptop.
+- **Backups:** tested against a stand-in for S3, and the AWS template passes `cfn-lint`. On
+  the server, the first backup and the nightly one ran, and a restore drill brought back the
+  right users (`deploy/README.md`).
 - **On a computer:** sign-in through the real Cognito pool, waiting for approval, approval with
   `manage_users --prototype`, `/me` and sign-out.
 - **On the server, Dec 18:** the steps in `deploy/README.md` on Ubuntu 24.04, then the joint
@@ -99,10 +102,9 @@ Read it commit by commit. Four places deserve the closest look:
 
 ## Not in this PR
 
-Putting the recipe app on the server; Admin B's access to the server; setting up the S3
-backups in AWS and the restore drill; the OCR queue and shrinking photos in the browser. They are in `Hosting_Decision_Plan.md`.
+Putting the recipe app on the server; Admin B's access to the server; the OCR queue and shrinking photos in the browser. They are in `Hosting_Decision_Plan.md`.
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 1,092 tests pass with 93%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 1,098 tests pass with 93%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.

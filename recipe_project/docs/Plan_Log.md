@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-19. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-20. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,092 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,098 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -47,14 +47,13 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   The PR stacks on the earlier ones, which still wait for review.
 - **Hosting** (branch `feat/hosting`, from `feat/user-features`; description
   in `docs/pull_requests/hosting.md`): the sign-in prototype is live with test
-  users (2026-12-18). The recipe app has the Cognito sign-in (2026-12-19). Left: try it
-  with the real pool; set up the S3 backups (built 2026-12-19, guide in
-  `deploy/README.md`) and do a restore drill; the recipe app's
-  server files (`categories.yaml` must sit beside the server's config, and
-  Nginx's content policy blocks the print button's inline script); open the
-  PR; Admin B's SSH key and console access, put off for now. No real
-  recipe or family member until those are done (the prototype exception in
-  `Hosting_Decision_Plan.md`).
+  users (2026-12-18). The recipe app has the Cognito sign-in, the S3
+  backups run and a restore drill passed (2026-12-20). Left: put the recipe
+  app and recipes on the server (`deploy/README.md`); open the PR; the OCR
+  queue, then turn photo upload on; search; Admin B's SSH key and console
+  access, put off for now. The protection layers and backups the plan asks
+  for before real recipes are in place; photo upload and search come before
+  the family is invited.
 
 ---
 
@@ -415,6 +414,17 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-20 — Restore drill and the recipe app's server files (`feat/hosting`)
+
+- **Restore drill passed:** last night's backup restored on the server with the right users.
+- **The recipe app's Cognito sign-in works with the real pool,** tried on the laptop with Google.
+  The laptop's database had no recipe owners (it predated them); importing the 2026-12-12
+  consolidated folder again gave all 425 recipes an owner.
+- **The server files now run the recipe app** instead of the prototype; steps in
+  `deploy/README.md`. Photo upload is off there (`photo_upload: false`) until the OCR queue is
+  built. Found on the way: one recipe's edit form is 73 KB, over Nginx's old 64 KB limit (now
+  256 KB), and the content policy blocked the print button's inline script (now a file).
 
 ### 2026-12-19 — Traffic limits, privacy policy and the recipe app's sign-in (`feat/hosting`)
 
