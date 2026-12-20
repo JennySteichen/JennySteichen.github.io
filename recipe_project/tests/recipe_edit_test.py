@@ -7,6 +7,7 @@ import pytest
 from astras_recipe_app.recipe_edit import (
     FIELDS,
     apply_edit,
+    new_recipe,
     parse_form,
     recipe_to_form,
     title_problem,
@@ -320,3 +321,18 @@ def test_the_category_changes_to_the_picked_one_and_blank_keeps_it():
 
     blank, _ = parse_form(typed(meal_type=""))
     assert apply_edit(old, blank)["meal_type"] == "Breakfast"
+
+
+def test_a_new_recipe_is_complete_and_credited_to_the_person_who_typed_it():
+    cleaned, errors = parse_form(
+        {"title": "Lentil Soup", "meal_type": "Lunches", "ingredients": "1 cup lentils"}
+    )
+
+    recipe = new_recipe(cleaned, "User 2")
+
+    assert errors == {}
+    assert validate_recipe(recipe) == []
+    assert recipe["id"].startswith("lentil-soup-")
+    assert (recipe["contributor"], recipe["meal_type"]) == ("User 2", "Lunches")
+    assert recipe["nutrition"] is None
+    assert new_recipe(cleaned, "User 2")["id"] != recipe["id"]

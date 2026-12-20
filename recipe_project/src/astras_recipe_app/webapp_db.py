@@ -985,6 +985,16 @@ def create_recipe(
     conn.commit()
 
 
+def owned_recipe_with_hash(conn: Connection, user_id: int, content_hash: str) -> str | None:
+    """The id of this user's newest recipe with this content hash, or None."""
+    row = conn.execute(
+        "SELECT id FROM recipes WHERE owner_id = ? AND content_hash = ?"
+        " ORDER BY imported_at DESC LIMIT 1",
+        (user_id, content_hash),
+    ).fetchone()
+    return row["id"] if row else None
+
+
 def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None:
     """The name of the photo a recipe was read from, only for its owner (a photo of a
     cookbook page is not for the family to browse); None for anyone else or when there is none."""

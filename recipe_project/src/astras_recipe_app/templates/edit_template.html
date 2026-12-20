@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Edit {{ recipe_title }} - Family Recipes</title>
+  <title>{% if recipe_id %}Edit {{ recipe_title }}{% else %}Add a recipe{% endif %} - Family Recipes</title>
   <style>
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: {{ '1200px' if has_photo else '800px' }}; }
     a { color: #1a5f3f; }
@@ -32,7 +32,11 @@
   </style>
 </head>
 <body>
-<h1>Edit recipe</h1>
+<h1>{% if recipe_id %}Edit recipe{% else %}Add a recipe{% endif %}</h1>
+{% if not recipe_id %}
+  <p>Only the title, category and one ingredient are needed. Your recipe starts out private: only
+  you can see it until you share it.</p>
+{% endif %}
 
 {% if from_photo and not errors %}
   <div class="notice">
@@ -59,18 +63,20 @@
 
 <div class="layout">
 <div class="fields">
-<form method="post" action="/recipes/{{ recipe_id }}/edit">
+<form method="post" action="{% if recipe_id %}/recipes/{{ recipe_id }}/edit{% else %}/recipes/new{% endif %}">
   <div class="{{ state('title') }}">
     <label for="title">Title</label>
     <input type="text" id="title" name="title" value="{{ values.title }}">
     {{ message('title') }}
   </div>
 
-  <div>
+  <div class="{{ state('meal_type') }}">
     <label for="meal_type">Category</label>
     <select id="meal_type" name="meal_type">
+      {% if not values.meal_type %}<option value="" selected>Choose one</option>{% endif %}
       {% for section in sections %}<option value="{{ section }}"{% if section == values.meal_type %} selected{% endif %}>{{ section }}</option>{% endfor %}
     </select>
+    {{ message('meal_type') }}
   </div>
 
   <div class="{{ state('credit') }}">
@@ -128,7 +134,7 @@
 
   <div class="actions">
     <button type="submit">Save</button>
-    <a href="/recipes/{{ recipe_id }}">Cancel</a>
+    <a href="/recipes{% if recipe_id %}/{{ recipe_id }}{% endif %}">Cancel</a>
   </div>
 </form>
 </div>

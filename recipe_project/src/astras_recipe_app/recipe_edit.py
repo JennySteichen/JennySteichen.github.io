@@ -1,6 +1,6 @@
 """
-Editing a recipe from the web form: reading the form, checking it, and building the
-edited recipe.
+Adding and editing a recipe with the web form: reading the form, checking it, and building
+the recipe.
 
 Everything here works on plain dicts, so it is tested without the web app. The form
 shows a recipe as text (ingredients and steps one per line); this module turns that text
@@ -26,7 +26,7 @@ from astras_recipe_app.ingredient_parsing import (
     parse_ingredient_heading,
     parse_ingredient_line,
 )
-from astras_recipe_app.recipe_ingest import compute_content_hash
+from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id
 from astras_recipe_app.schema_validator import validate_recipe
 
 FIELDS = (
@@ -153,6 +153,25 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
         "notes": fields.get("notes", "").strip() or None,
     }
     return cleaned, errors
+
+
+def new_recipe(cleaned: dict[str, Any], contributor: str) -> dict[str, Any]:
+    """A new recipe from the form's cleaned values, with a new id.
+
+    Args:
+        cleaned: What `parse_form` returned, with a title and a category.
+        contributor: The name credited, the person who typed it in.
+
+    Raises:
+        ValueError: The result doesn't fit the recipe schema (a bug, not a user mistake).
+    """
+    blank = {
+        "id": generate_id(cleaned["title"]),
+        "author": None,
+        "contributor": contributor,
+        "source": {"file_path": "typed in the app", "file_type": "form"},
+    }
+    return apply_edit(blank, cleaned)
 
 
 def title_problem(title: str) -> str | None:

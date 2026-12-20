@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,107 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,117 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -415,6 +415,14 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-20 — Typing in a new recipe (`feat/add-recipes`)
+
+- **Found by the first family tester:** there was no way to add a recipe without a photo, and
+  photo upload is off on the server. `/recipes/new` is now the edit form, empty. The title, a
+  category and one ingredient are required; the recipe starts private and belongs to whoever
+  typed it. Saving the identical form twice keeps one copy.
+- **Next on this branch:** adding from a photo, with the OCR queue and browser shrinking.
 
 ### 2026-12-20 — Restore drill and the recipe app's server files (`feat/hosting`)
 

@@ -241,6 +241,42 @@ def recipe_list(
     )
 
 
+# These two come before /recipes/{recipe_id}, which would otherwise take "new" for an id.
+@router.get("/recipes/new", response_class=HTMLResponse)
+def new_recipe_form(request: Request, user: CurrentUser) -> HTMLResponse:
+    """The edit form, empty, for typing in a new recipe."""
+    values = dict.fromkeys(recipe_edit.FIELDS, "")
+    return edit_page(request, None, user, request.app.state.categories, values)
+
+
+@router.post("/recipes/new")
+async def save_new_recipe(request: Request, conn: DbConn, user: CurrentUser) -> Response:
+    """Check and save a typed-in recipe: private, and owned by the person who typed it.
+
+    A missing title, category or ingredient shows the form again with what to fix (status
+    422), and nothing is saved. Saving the same recipe twice, as a double click does, opens
+    the one already saved.
+    """
+    sections = request.app.state.categories
+    typed = await typed_fields(request)
+    if typed["meal_type"] not in sections:
+        typed["meal_type"] = ""
+    cleaned, errors = recipe_edit.parse_form(typed)
+    if not typed["meal_type"]:
+        errors["meal_type"] = "Choose a category."
+    if errors:
+        return edit_page(request, None, user, sections, typed, errors=errors, status_code=422)
+    recipe = recipe_edit.new_recipe(cleaned, user["name"])
+    same_id = webapp_db.owned_recipe_with_hash(conn, user["id"], recipe["content_hash"])
+    same = webapp_db.get_recipe(conn, same_id) if same_id else None
+    # The hash leaves out notes, tags and the like, so compare everything that was typed.
+    if same and recipe_edit.recipe_to_form(same) == recipe_edit.recipe_to_form(recipe):
+        recipe = same
+    else:
+        webapp_db.create_recipe(conn, recipe, user["id"])
+    return redirect(f"/recipes/{recipe['id']}?saved=1")
+
+
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(
     request: Request,
@@ -314,9 +350,17 @@ def section_choices(request: Request, current: str) -> list[str]:
     return choices if current in choices else [current, *choices]
 
 
+async def typed_fields(request: Request) -> dict[str, str]:
+    """What the person typed in each field of the edit form; blank for a missing one."""
+    fields = parse_qs(
+        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+    )
+    return {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+
+
 def edit_page(
     request: Request,
-    recipe: dict,
+    recipe: dict | None,
     user: webapp_db.Row,
     sections: list[str],
     values: dict[str, str],
@@ -326,7 +370,8 @@ def edit_page(
     from_photo: bool = False,
     has_photo: bool = False,
 ) -> HTMLResponse:
-    """The edit form with the given text in its fields and any messages.
+    """The edit form with the given text in its fields and any messages; for a new recipe
+    when `recipe` is None.
 
     `has_photo` shows the photo the recipe was read from beside the form; `from_photo` adds
     the note saying the text came from a photo.
@@ -335,8 +380,8 @@ def edit_page(
         request,
         "edit_template.html",
         {
-            "recipe_id": recipe["id"],
-            "recipe_title": recipe["title"],
+            "recipe_id": recipe["id"] if recipe else None,
+            "recipe_title": recipe["title"] if recipe else None,
             "user": user,
             "sections": sections,
             "values": values,
@@ -381,10 +426,7 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     which also lists anything that looks off (no steps, a title like a page header).
     """
     recipe = owned_recipe(conn, recipe_id, user)
-    fields = parse_qs(
-        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
-    )
-    typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    typed = await typed_fields(request)
     if typed["meal_type"] not in section_choices(request, recipe["meal_type"]):
         typed["meal_type"] = recipe["meal_type"]  # not one of the categories: keep the old one
     cleaned, errors = recipe_edit.parse_form(typed)

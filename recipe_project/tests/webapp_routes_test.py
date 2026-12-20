@@ -1263,3 +1263,111 @@ def test_the_copyright_wording_is_written_once_and_every_page_includes_it() -> N
         assert f'{{% include "{partial}" %}}' in text, f"{page.name} has no copyright note"
         for wording in ("protected by copyright", "outside the family"):
             assert wording not in text.lower(), f"{page.name} has its own copyright wording"
+
+
+# -------------------------
+# Typing in a new recipe
+# -------------------------
+
+
+def type_in(client: TestClient, **fields: str):
+    typed = {
+        "title": "Chana Masala",
+        "meal_type": "Main Dishes",
+        "ingredients": "2 cups chickpeas\n1 onion",
+        "instructions": "Simmer.",
+        **fields,
+    }
+    return client.post("/recipes/new", data=typed, follow_redirects=False)
+
+
+def test_the_list_offers_an_empty_form_for_a_new_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        assert 'href="/recipes/new"' in client.get("/recipes").text
+
+        page = client.get("/recipes/new")
+
+        assert page.status_code == 200
+        assert "<h1>Add a recipe</h1>" in page.text
+        assert 'action="/recipes/new"' in page.text
+        assert 'id="title" name="title" value=""' in page.text
+        assert "Choose one" in page.text
+        assert "None" not in page.text
+
+
+def test_a_typed_in_recipe_is_saved_private_and_owned_by_its_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        response = type_in(client)
+
+        assert response.status_code == 303
+        page = client.get(response.headers["location"]).text
+        assert "Saved." in page
+        assert "chickpeas" in page
+        listing = client.get("/recipes").text
+        assert "Chana Masala" in listing
+        assert "Main Dishes" in listing
+        assert "Private" in listing
+        recipe_path = response.headers["location"].partition("?")[0]
+        assert client.get(f"{recipe_path}/edit").status_code == 200
+
+        sign_in(client, db_path, "User 1")
+        assert client.get(recipe_path).status_code == 404
+        share(db_path, recipe_path.rpartition("/")[2], "User 2")
+        assert "Chana Masala" in client.get(recipe_path).text
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ({"title": " "}, "Every recipe needs a title."),
+        ({"meal_type": ""}, "Choose a category."),
+        ({"meal_type": "Made Up"}, "Choose a category."),
+        ({"ingredients": ""}, "Add at least one ingredient"),
+        ({"servings": "a few"}, "Servings should be a number"),
+    ],
+)
+def test_an_incomplete_new_recipe_is_not_saved_and_keeps_what_was_typed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: dict[str, str], message: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        response = type_in(client, notes="Use dried chickpeas", **missing)
+
+        assert response.status_code == 422
+        assert message in response.text
+        assert "Use dried chickpeas" in response.text
+        assert 'action="/recipes/new"' in response.text
+        assert "Chana Masala" not in client.get("/recipes").text
+
+
+def test_saving_the_same_new_recipe_twice_makes_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        first = type_in(client).headers["location"]
+
+        assert type_in(client).headers["location"] == first
+        assert type_in(client, ingredients="3 cups chickpeas").headers["location"] != first
+        with_notes = type_in(client, notes="Better the next day").headers["location"]
+        assert with_notes != first  # never drop something new that was typed
+        assert "Better the next day" in client.get(with_notes).text
+
+        sign_in(client, db_path, "User 1")  # someone else's identical recipe is their own
+        assert type_in(client).headers["location"] != first
+
+
+def test_typing_in_a_recipe_needs_a_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, _):
+        assert type_in(client).headers["location"] == "/login"
+        assert client.get("/recipes/new", follow_redirects=False).status_code == 303
