@@ -416,6 +416,23 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-20 — Reading two-column and curved cookbook pages (`feat/add-recipes`)
+
+- **The page is laid out flat before it is read** (`page_layout.py`): the light is evened out, each
+  column and paragraph is found, put in reading order and straightened, and Tesseract reads them
+  as one column. Pages stored sideways or upside down are turned. Only Pillow is needed.
+- **The text is sorted by what its lines say** (`page_sorting.py`), because cookbook pages rarely
+  have an "Ingredients" heading. Servings, times and nutrition are read too, and whatever can't be
+  sorted goes into the notes, so nothing that was read is thrown away.
+- **Words read correctly on three test pages,** before and after: curved burger page 62% → 92%,
+  flatter burger page 88% → 97%, sideways tofu page 25% → 97%. All three gave a draft with the
+  right title, every ingredient and the steps in order.
+- **Small fractions are still not read:** none of the 8 on those pages. A wrong amount is worse than
+  a gap, so an amount that can't be right ("4 cup") becomes `?`, and the edit form asks for it.
+  A misread that looks possible can still get through, so amounts need checking against the photo.
+- **Photos of food are still refused** as having no writing (five of five).
+- **Cost:** 2 to 3 seconds and at most 133 MB on the laptop. Not yet timed on the server.
+
 ### 2026-12-20 — Photo deletion, nutrition by hand, recipe page layout (`feat/add-recipes`)
 
 - **Photos are only needed until the text is corrected** (decided). After each save of a recipe
@@ -441,7 +458,7 @@ copies or scratch output first; the real folder is only ever read.
   details such as location. The original file is not stored.
 - **Tried with the real Tesseract in a browser:** a 6.2 MB phone photo of a cookbook page
   opened as a draft in 2 seconds with the right title. The page's two columns and curve left no
-  usable ingredient lines and garbled steps, so that one is mostly retyping. Six uploads at once gave four drafts
+  usable ingredient lines and garbled steps (fixed the same day, above). Six uploads at once gave four drafts
   one after another, one "still being read" and one "try again in a minute".
 - **Not done:** a storage limit per person, and recipes on two pages.
 

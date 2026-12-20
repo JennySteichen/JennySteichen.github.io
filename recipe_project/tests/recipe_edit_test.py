@@ -156,6 +156,22 @@ def test_missing_steps_are_warned_about():
     assert set(warnings_for(cleaned)) == {"instructions"}
 
 
+@pytest.mark.parametrize(
+    "line, warned",
+    [
+        ("? cup milk", True),
+        ("1? cups milk", True),
+        ("1 can tomatoes (about ? cup)", True),
+        ("1 cup milk", False),
+        ("salt, or tamari?", False),
+    ],
+)
+def test_amounts_that_could_not_be_read_from_a_photo_are_warned_about(line, warned):
+    cleaned, _ = parse_form(typed(ingredients=line))
+
+    assert ("ingredients" in warnings_for(cleaned)) == warned
+
+
 def test_a_rough_idea_with_no_amounts_or_servings_is_a_complete_recipe():
     idea = typed(
         servings="", ingredients="mushrooms\nliquid aminos or tamari", instructions="Soak."

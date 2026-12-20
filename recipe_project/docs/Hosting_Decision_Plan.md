@@ -219,6 +219,9 @@ Built Dec 20 on `feat/add-recipes` (`photo_reader.py`, `photo_queue.py`, `static
 The app itself idles at about 72 MB. Most of the OCR memory is the app decoding the full
 photo, not Tesseract (about 55–65 MB). Linux numbers are usually similar or a little lower.
 
+**With the page laid out flat first** (`page_layout.py`, Dec 20): 126–133 MB and 2 to 3 seconds
+for the helper and Tesseract together, on Windows with three phone photos.
+
 **Browser shrinking:** the upload page shrinks the photo to 3,000 px on the long side, and
 converts it to grayscale, before sending. The server still enforces the 15 MB limit and
 shrinks the photo itself, because it cannot trust what a browser sends. Compared on

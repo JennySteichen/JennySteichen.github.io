@@ -25,13 +25,15 @@ import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
+from astras_recipe_app.page_sorting import sort_page
 from astras_recipe_app.photo_reader import NOT_A_PHOTO, PhotoError, PhotoTimeoutError
 from astras_recipe_app.recipe_ingest import (
     clean_lines,
+    compute_content_hash,
     generate_id,
     parse_recipe_block,
-    starts_with_quantity,
 )
 from astras_recipe_app.schema_validator import validate_recipe
 
@@ -54,10 +56,12 @@ _LETTER_RE = re.compile(r"[^\W\d_]")
 
 @dataclass(frozen=True)
 class PhotoPage:
-    """A photo that was read: its text, and the cleaned-up JPEG to keep."""
+    """A photo that was read: its text, with a blank line between blocks, the cleaned-up JPEG
+    to keep, and the line in the largest letters if there was one."""
 
     text: str
     jpeg: bytes
+    title: str | None = None
 
 
 def check_upload(size: int, start: bytes) -> None:
@@ -143,20 +147,23 @@ def read_photo(data: bytes, tesseract_cmd: str | None = None) -> PhotoPage:
             "We couldn't find any writing in that photo. Try again closer, straight on and in "
             "good light."
         )
-    return PhotoPage(reply["text"], jpeg)
+    return PhotoPage(reply["text"], jpeg, reply.get("title"))
 
 
-def draft_from_text(text: str, section: str, contributor: str) -> dict:
+def draft_from_text(
+    text: str, section: str, contributor: str, title: str | None = None
+) -> dict[str, Any]:
     """A draft recipe from the text read from a photo.
 
-    The whole photo is one recipe: the first line is the title unless it starts with an
-    amount, in which case the recipe is called "Recipe from a photo" until its owner names it.
-    What the reader couldn't sort into ingredients and steps stays empty for the edit form.
+    The whole photo is one recipe. Its text is sorted into ingredients, steps and notes
+    (page_sorting.py); what can't be sorted stays in the notes for the edit form. With no
+    title on the page it is called "Recipe from a photo" until its owner names it.
 
     Args:
-        text: The text the OCR returned.
+        text: The text the OCR returned, with a blank line between blocks.
         section: The section (meal type) to file the recipe under.
         contributor: The name credited, the person who uploaded it.
+        title: The line in the largest letters, if there was one.
 
     Returns:
         A recipe dict that fits the schema, with a new id; its source is "photo upload".
@@ -164,12 +171,21 @@ def draft_from_text(text: str, section: str, contributor: str) -> dict:
     Raises:
         PhotoError: Nothing readable was left after cleaning the text.
     """
-    lines = clean_lines(text)
-    if not lines:
+    if not clean_lines(text):
         raise PhotoError("We couldn't find any writing in that photo.")
-    if starts_with_quantity(lines[0]):
-        lines = [UNTITLED, *lines]
+    page = sort_page(text, title)
+    lines = [
+        page.title or UNTITLED,
+        *(["Ingredients", *page.ingredients] if page.ingredients else []),
+        *(["Instructions", *page.steps] if page.steps else []),
+        *page.nutrition,
+    ]
     recipe = parse_recipe_block(lines, section, Path("photo.jpg"), "photo upload", None)
+    recipe["servings"] = page.servings or recipe["servings"]
+    recipe["time"] = {"prep_minutes": page.prep_minutes, "cook_minutes": page.cook_minutes}
+    if page.notes:
+        recipe["notes"] = "\n\n".join(page.notes)
+    recipe["content_hash"] = compute_content_hash(recipe)
     recipe["id"] = generate_id(recipe["title"])
     recipe["contributor"] = contributor
     problems = validate_recipe(recipe)

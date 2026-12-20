@@ -232,6 +232,10 @@ def title_problem(title: str) -> str | None:
     return None
 
 
+# The "?" that page_sorting.py puts for an amount it couldn't read: "? cup", "1? cups".
+_UNREAD_AMOUNT_RE = re.compile(r"(?:^|[\s(\d])\?(?=[\s-])")
+
+
 def warnings_for(values: dict[str, Any]) -> dict[str, str]:
     """Things worth a second look in cleaned values, by field name. They never stop a save.
 
@@ -242,6 +246,10 @@ def warnings_for(values: dict[str, Any]) -> dict[str, str]:
     problem = title_problem(values["title"])
     if problem:
         found["title"] = problem
+    if any(_UNREAD_AMOUNT_RE.search(ing["raw_text"]) for ing in values["ingredients"]):
+        found["ingredients"] = (
+            "Amounts that couldn't be read from the photo show as ?. Fill them in."
+        )
     if not values["instructions"]:
         found["instructions"] = "There are no steps yet. Add the directions, one step per line."
     return found

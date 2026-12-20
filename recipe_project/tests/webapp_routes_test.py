@@ -930,6 +930,23 @@ def test_an_uploaded_photo_becomes_a_private_draft_opened_beside_its_photo(
         assert "Shared by" not in detail
 
 
+def test_a_draft_from_a_page_shows_its_title_and_which_amounts_to_fill_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = webapp.recipe_photo.PhotoPage(
+        "A warm drink.\n\nHot Cocoa\n\n2 cups milk\n¥, cup cocoa", KEPT_JPEG, "Hot Cocoa"
+    )
+    monkeypatch.setattr(webapp.recipe_photo, "read_photo", lambda data, command=None: page)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        form = client.get(upload(client).headers["location"]).text
+
+        assert 'value="Hot Cocoa"' in form
+        assert "? cup cocoa" in form
+        assert "be read from the photo show as ?" in form
+
+
 def test_only_the_owner_can_see_the_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
 ) -> None:

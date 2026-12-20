@@ -654,7 +654,7 @@ async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Res
             page = await run_in_threadpool(
                 recipe_photo.read_photo, await photo.read(), request.app.state.tesseract_cmd
             )
-        recipe = recipe_photo.draft_from_text(page.text, section, user["name"])
+        recipe = recipe_photo.draft_from_text(page.text, section, user["name"], page.title)
     except recipe_photo.PhotoError as error:
         return upload_page(request, conn, user, str(error), section, 400)
     except photo_queue.AlreadyInLineError:

@@ -183,6 +183,24 @@ def test_the_text_becomes_a_draft_recipe_that_fits_the_schema():
     assert validate_recipe(recipe) == []
 
 
+def test_the_details_and_notes_on_the_page_are_kept():
+    text = (
+        "A warm drink for cold evenings, and children love it.\n\n"
+        "HOMEMADE COCOA\n\n2 cups milk\n¥, cup cocoa powder\n\n"
+        "Yield: 2 servings\nPrep time: 5 minutes\nCook time: 1 hour 10 minutes\n\n"
+        "Heat the milk in a pot until steaming.\nWhisk in the cocoa powder and serve."
+    )
+
+    recipe = draft_from_text(text, "Uploaded", "User 1", "HOMEMADE COCOA")
+
+    assert recipe["servings"] == 2
+    assert recipe["time"] == {"prep_minutes": 5, "cook_minutes": 70}
+    assert recipe["notes"] == "A warm drink for cold evenings, and children love it."
+    assert [i["raw_text"] for i in recipe["ingredients"]] == ["2 cups milk", "? cup cocoa powder"]
+    assert len(recipe["instructions"]) == 2
+    assert validate_recipe(recipe) == []
+
+
 def test_two_drafts_of_the_same_text_get_different_ids():
     first = draft_from_text(RECIPE_TEXT, "Uploaded", "User 1")
     second = draft_from_text(RECIPE_TEXT, "Uploaded", "User 1")

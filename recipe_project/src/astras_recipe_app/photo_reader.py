@@ -13,7 +13,8 @@ Linux it also asks to be the first process stopped if memory runs out.
 The photo arrives on standard input. The reply on standard output is one line of JSON, then,
 if the photo was read, the cleaned-up photo to keep (a JPEG):
 
-    {"text": "..."}       what it says
+    {"text": "...", "title": "..."}   what it says, a blank line between blocks of text,
+                                      and the line in the largest letters (or null)
     {"problem": "..."}    why it can't be used, in words for the person who uploaded it
     {"timed_out": true}   reading took longer than READ_SECONDS
 
@@ -24,17 +25,32 @@ from the phone. This module imports little, so that it starts fast.
 import contextlib
 import io
 import json
+import re
 import sys
+import time
+from bisect import bisect_right
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
 import pytesseract
 from PIL import Image, ImageOps, UnidentifiedImageError
 
+from astras_recipe_app import page_layout
+
 MAX_SIDE_PIXELS = 3000  # a 12-megapixel phone photo is read as well at this size, and faster
 MAX_PIXELS = 60_000_000  # more than any phone sends; a small file can claim to be enormous
 READ_SECONDS = 25  # for Tesseract; recipe_photo stops this whole process a little later
 KEPT_QUALITY = 85
+MIN_SURE = 35  # of 100: below this a line is more likely a picture or a smudge than words
+SURE_OF_TURN = 4  # Tesseract's own scale: pages of text give 10 or more, pictures under 2
+SURE_OF_TITLE = 60
+TITLE_IS_LARGER = 1.45  # than the usual line; titles measured 1.5 to 1.8
+MIN_LINES_FOR_TITLE = 4
+MAX_TITLE_WORDS = 8
+MIN_PAGE_WORDS = 12  # fewer than this and the photo is read again as it is
+_WORD_RE = re.compile(r"[^\W\d_]{3,}")
 NOT_A_PHOTO = "That file isn't a photo we can read. Use a JPEG or PNG photo."
 
 
@@ -69,30 +85,173 @@ def open_photo(data: bytes) -> Image.Image:
     return grey
 
 
-def read_text(photo: Image.Image, tesseract_cmd: str | None = None) -> str:
-    """The text in a photo from `open_photo`, with line breaks as in the photo.
+@dataclass(frozen=True)
+class PageText:
+    """What a photo says: the text, with a blank line between blocks, and the title if one line
+    is in clearly larger letters than the rest."""
+
+    text: str
+    title: str | None
+
+
+@dataclass
+class _Line:
+    """One line of text as Tesseract found it."""
+
+    top: int
+    bottom: int
+    words: list[str]
+    heights: list[int]
+    confidences: list[float]
+
+    @property
+    def text(self) -> str:
+        return " ".join(self.words)
+
+    @property
+    def sure(self) -> float:
+        """How sure Tesseract is of the line, from 0 to 100."""
+        return sum(self.confidences) / len(self.confidences)
+
+    @property
+    def height(self) -> int:
+        """The height of its middle word: a line that still bends is taller than its letters."""
+        return sorted(self.heights)[len(self.heights) // 2]
+
+
+class _Tesseract:
+    """Tesseract, with one time limit for everything it is asked about a photo."""
+
+    def __init__(self, command: str | None) -> None:
+        self._give_up_at = time.monotonic() + READ_SECONDS
+        if command:
+            settings: Any = pytesseract.pytesseract  # its typed default is "tesseract"
+            settings.tesseract_cmd = command
+
+    def _ask(self, question: Callable[..., Any], photo: Image.Image, config: str) -> Any:
+        """The answer to one question, such as pytesseract.image_to_data.
+
+        Raises:
+            PhotoError: Tesseract isn't set up.
+            PhotoTimeoutError: The time is up.
+            pytesseract.TesseractError: Tesseract failed.
+        """
+        left = self._give_up_at - time.monotonic()
+        if left <= 0:
+            raise PhotoTimeoutError
+        try:
+            return question(photo, config=config, timeout=left, output_type=pytesseract.Output.DICT)
+        except pytesseract.TesseractNotFoundError as error:
+            raise PhotoError(
+                "Reading photos isn't set up here. You can still type the recipe in."
+            ) from error
+        except pytesseract.TesseractError:
+            raise
+        except RuntimeError as error:  # how pytesseract says it ran out of time
+            raise PhotoTimeoutError from error
+
+    def turn(self, photo: Image.Image) -> int:
+        """How far the photo must be turned clockwise to be upright: 0, 90, 180 or 270."""
+        try:
+            found = self._ask(pytesseract.image_to_osd, photo, "--dpi 300")
+        except pytesseract.TesseractError:
+            return 0  # too little text to tell
+        return found["rotate"] if found["orientation_conf"] >= SURE_OF_TURN else 0
+
+    def lines(self, photo: Image.Image, config: str) -> list[list[_Line]]:
+        """The lines of text, in the blocks Tesseract sees; those it can't make out are left out.
+
+        Raises:
+            PhotoError: Tesseract isn't set up, or failed.
+            PhotoTimeoutError: The time is up.
+        """
+        try:
+            found = self._ask(pytesseract.image_to_data, photo, config)
+        except pytesseract.TesseractError as error:
+            raise PhotoError("That photo couldn't be read. Try another one.") from error
+        lines: dict[tuple[int, int, int], _Line] = {}
+        for i, word in enumerate(found["text"]):
+            if not word.strip():
+                continue
+            key = (found["block_num"][i], found["par_num"][i], found["line_num"][i])
+            top, bottom = found["top"][i], found["top"][i] + found["height"][i]
+            line = lines.setdefault(key, _Line(top, bottom, [], [], []))
+            line.top, line.bottom = min(line.top, top), max(line.bottom, bottom)
+            line.words.append(word)
+            line.heights.append(bottom - top)
+            line.confidences.append(float(found["conf"][i]))
+        blocks: dict[int, list[_Line]] = {}
+        for (block, _, _), line in lines.items():
+            if line.sure >= MIN_SURE and any(c.isalnum() for c in line.text):
+                blocks.setdefault(block, []).append(line)
+        return list(blocks.values())
+
+
+def _could_be_title(line: _Line) -> bool:
+    return (
+        line.sure >= SURE_OF_TITLE
+        and len(line.words) <= MAX_TITLE_WORDS
+        and bool(_WORD_RE.search(line.text))
+        and not line.text.endswith((".", ","))
+    )
+
+
+def _find_title(blocks: list[list[_Line]]) -> str | None:
+    """The line in clearly the largest letters, with the next one if it is as large."""
+    heights = sorted(line.height for block in blocks for line in block)
+    if len(heights) < MIN_LINES_FOR_TITLE:
+        return None
+    usual = heights[len(heights) // 2]
+    best: list[_Line] = []
+    for block in blocks:
+        for i, line in enumerate(block):
+            tallest = best[0].height if best else usual * TITLE_IS_LARGER
+            if line.height < tallest or not _could_be_title(line):
+                continue
+            after = block[i + 1 : i + 2]
+            same = [x for x in after if _could_be_title(x) and x.height > line.height * 0.8]
+            best = [line, *same]
+    return " ".join(line.text for line in best) or None
+
+
+def _count_words(blocks: list[list[_Line]]) -> int:
+    return sum(len(_WORD_RE.findall(line.text)) for block in blocks for line in block)
+
+
+def read_page(photo: Image.Image, tesseract_cmd: str | None = None) -> tuple[Image.Image, PageText]:
+    """The photo the right way up, and what it says.
+
+    The page is laid out flat first (page_layout.py). A photo that doesn't look like a page is
+    read as it is.
 
     Args:
-        photo: The photo.
+        photo: The photo from `open_photo`.
         tesseract_cmd: Where Tesseract is installed, or None to find it on the PATH.
 
     Raises:
         PhotoError: Tesseract isn't set up, or failed.
         PhotoTimeoutError: It took longer than READ_SECONDS.
     """
-    if tesseract_cmd:
-        settings: Any = pytesseract.pytesseract  # its typed default is the literal "tesseract"
-        settings.tesseract_cmd = tesseract_cmd
-    try:
-        return pytesseract.image_to_string(ImageOps.autocontrast(photo), timeout=READ_SECONDS)
-    except pytesseract.TesseractNotFoundError as error:
-        raise PhotoError(
-            "Reading photos isn't set up here. You can still type the recipe in."
-        ) from error
-    except pytesseract.TesseractError as error:
-        raise PhotoError("That photo couldn't be read. Try another one.") from error
-    except RuntimeError as error:  # how pytesseract says it ran out of time
-        raise PhotoTimeoutError from error
+    tesseract = _Tesseract(tesseract_cmd)
+    ink = page_layout.even_ink(photo)  # shadows hide which way up it is
+    turn = tesseract.turn(ImageOps.invert(ImageOps.autocontrast(ink)))
+    if turn:
+        photo = photo.rotate(-turn, expand=True)
+
+    blocks: list[list[_Line]] = []
+    sheet = page_layout.lay_out(photo)
+    if sheet:
+        found = tesseract.lines(sheet.image, "--psm 4")  # one column of text
+        by_block: dict[int, list[_Line]] = {}
+        for line in sorted((line for block in found for line in block), key=lambda x: x.top):
+            middle = (line.top + line.bottom) / 2
+            by_block.setdefault(bisect_right(sheet.block_tops, middle), []).append(line)
+        blocks = list(by_block.values())
+    if _count_words(blocks) < MIN_PAGE_WORDS:
+        plain = tesseract.lines(ImageOps.autocontrast(photo), "")
+        blocks = max(blocks, plain, key=_count_words)
+    text = "\n\n".join("\n".join(line.text for line in block) for block in blocks)
+    return photo, PageText(text, _find_title(blocks))
 
 
 def kept_copy(photo: Image.Image) -> bytes:
@@ -108,7 +267,8 @@ def reply_to(data: bytes, tesseract_cmd: str | None = None) -> bytes:
     kept = b""
     try:
         photo = open_photo(data)
-        reply: dict[str, Any] = {"text": read_text(photo, tesseract_cmd)}
+        photo, page = read_page(photo, tesseract_cmd)
+        reply: dict[str, Any] = asdict(page)
         kept = kept_copy(photo)
     except PhotoError as error:
         reply = {"problem": str(error)}
