@@ -98,6 +98,9 @@ improvement, a dietary adaptation, or a materially different recipe, keep both
 and flag them for human review. The review report should show the source files,
 the relevant content differences, and why the pair was flagged.
 
+The review has no override: to change what is merged, edit the source files
+and run again.
+
 ## Safe workflow
 
 1. Parse supported local files into individual recipe records.

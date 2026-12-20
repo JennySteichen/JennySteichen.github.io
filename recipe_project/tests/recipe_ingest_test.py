@@ -110,6 +110,33 @@ def test_two_recipes_in_one_file_are_split():
     assert split_into_recipes(first + second) == [first, second]
 
 
+def test_recipe_title_with_lowercase_particle_starts_a_new_recipe(tmp_path):
+    instructions = [
+        "Tortilla Soup",
+        "Ingredients",
+        "1 onion",
+        "Instructions",
+        "Simmer the soup.",
+        "Low Carb Option: Replace corn with chopped vegetables.",
+    ]
+    next_recipe = [
+        "Cream of Vegetable Soup",
+        "1 1/2 cups vegetable broth",
+        "1/2 cup chopped onions",
+    ]
+    source = tmp_path / "Low Carb Recipes.txt"
+    source.write_text("\n".join(instructions + next_recipe), encoding="utf-8")
+
+    recipes = parse_source_file(source)
+
+    soup = next(recipe for recipe in recipes if recipe["title"] == "Tortilla Soup")
+    assert soup["instructions"] == [
+        "Simmer the soup.",
+        "Low Carb Option: Replace corn with chopped vegetables.",
+    ]
+    assert all("Cream of Vegetable Soup" not in line for line in soup["instructions"])
+
+
 def test_labeled_title_always_starts_a_recipe():
     # Regression: recipe-program exports ("Title: X / Category: Y / ---") lost
     # titles that weren't fully Title Case -- the "Title:" line was swallowed
@@ -150,7 +177,18 @@ def test_preamble_before_labeled_title_joins_that_recipe():
 
 
 @pytest.mark.parametrize(
-    "line", ["---", "Category: Entree", "Cuisine: Raw, Gluten-Free", "Page 6", "Before Dinner:"]
+    "line",
+    [
+        "---",
+        "Category: Entree",
+        "Cuisine: Raw, Gluten-Free",
+        "Page 6",
+        "Before Dinner:",
+        # A PDF page header, title case once lowercase "of" is allowed.
+        "The Art of Flavor July 10, 2007 Page 38 of 47",
+        # Two sentences run together.
+        "Ginger Elizabeth Chocolates in San Francisco and Sacramento. She",
+    ],
 )
 def test_separator_and_metadata_lines_are_not_titles(line):
     # Regression: "---".title() == "---", so separators started fake recipes.

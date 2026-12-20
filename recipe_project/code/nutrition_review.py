@@ -31,7 +31,7 @@ from calculate_nutrition import (
     load_or_build_index,
     match_name,
 )
-from config_utils import load_config
+from config_utils import DEFAULT_CONFIG_PATH, load_config, require_dir
 from ingredient_parsing import (
     is_ingredient_debris,
     is_ingredient_heading,
@@ -144,7 +144,7 @@ def report_markdown(result, limit=150):
         f"Recipes: {sum(statuses.values())}. "
         + ", ".join(f"{name}: {count}" for name, count in statuses.most_common()),
         "",
-        "Approve a match by adding it to `code/food_aliases.yaml` (the name, the USDA fdc_id "
+        "Approve a match by adding it to `config/food_aliases.yaml` (the name, the USDA fdc_id "
         "and its description). Re-run this report to see the effect.",
         "",
     ]
@@ -228,7 +228,9 @@ def load_recipes(json_recipe_dir):
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Write the nutrition review report.")
     parser.add_argument(
-        "--config", default="config.yaml", help="YAML config (default: config.yaml)"
+        "--config",
+        default=str(DEFAULT_CONFIG_PATH),
+        help="YAML config (default: config/config.yaml)",
     )
     parser.add_argument("--json_recipe_dir", help="Override paths.json_recipe_dir from config")
     parser.add_argument("--output", default=str(DEFAULT_OUTPUT), help="Report file to write")
@@ -242,7 +244,7 @@ def main(argv=None):
         Path(fdc_dir) if fdc_dir else None,
         Path(paths.get("nutrition_index_cache", "nutrition_index.json")),
     )
-    recipes = load_recipes(args.json_recipe_dir or paths["json_recipe_dir"])
+    recipes = load_recipes(require_dir(config, "json_recipe_dir", args.json_recipe_dir))
     result = review(recipes, index)
 
     output = Path(args.output)

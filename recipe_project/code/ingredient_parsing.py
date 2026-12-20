@@ -42,6 +42,7 @@ UNIT_MAP = {
     **dict.fromkeys(["pt", "pint", "pints"], "pint"),
     **dict.fromkeys(["pinch", "pinches"], "pinch"),
     **dict.fromkeys(["dash", "dashes"], "dash"),
+    **dict.fromkeys(["bunch", "bunches"], "bunch"),
     **dict.fromkeys(["can", "cans"], "can"),
     **dict.fromkeys(["jar", "jars"], "jar"),
     **dict.fromkeys(["package", "packages", "pkg", "pkgs"], "package"),

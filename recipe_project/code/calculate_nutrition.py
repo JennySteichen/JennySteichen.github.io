@@ -31,6 +31,8 @@ from pathlib import Path
 
 import yaml
 
+from config_utils import CONFIG_DIR
+
 # -------------------------
 # FDC nutrient IDs we care about, mapped to this project's schema field
 # names. See nutrient.csv in the FDC dump for the full list.
@@ -73,11 +75,11 @@ def _per_100g(food_entry, field):
 
 
 # Reviewed ingredient name -> USDA food matches (see find_food).
-DEFAULT_ALIAS_PATH = Path(__file__).parent / "food_aliases.yaml"
+DEFAULT_ALIAS_PATH = CONFIG_DIR / "food_aliases.yaml"
 
 # Foods the recipes use that SR Legacy and Foundation don't have, each with
 # its source (see food_addendum.yaml). Their ids start with ADDENDUM_PREFIX.
-DEFAULT_ADDENDUM_PATH = Path(__file__).parent / "food_addendum.yaml"
+DEFAULT_ADDENDUM_PATH = CONFIG_DIR / "food_addendum.yaml"
 ADDENDUM_PREFIX = "addendum:"
 
 # Bump when build_nutrition_index() output changes, so an old cache is rebuilt.
