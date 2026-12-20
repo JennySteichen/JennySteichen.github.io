@@ -28,7 +28,6 @@ def running_app(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     recipes: list[dict],
-    auth_mode: str | None = "dev",
     tesseract: str | None = None,
 ) -> Generator[tuple[TestClient, Path]]:
     """The app on a database holding `recipes`, as a test client, and the database path."""
@@ -45,12 +44,10 @@ def running_app(
         conn.close()
 
     monkeypatch.setattr(webapp, "configure_logging_from_config", lambda _config: None)
-    config: dict = {"logging": {"level": "ERROR"}}
-    if auth_mode:
-        config["auth"] = {"mode": auth_mode}
+    config: dict = {"logging": {"level": "ERROR"}, "auth": {"mode": "dev"}}
     if tesseract:
         config["paths"] = {"tesseract": tesseract}
-    app = webapp.create_app(config=config, db_path=db_path)
+    app = webapp.create_app(config=config, db_path=db_path, env={})
     with TestClient(app) as client:
         yield client, db_path
 
@@ -173,21 +170,6 @@ def test_signing_in_as_nobody_or_an_unknown_user_fails(
         response = client.post("/login", content=body, follow_redirects=False)
 
         assert response.status_code == 400
-        assert client.get("/recipes", follow_redirects=False).status_code == 303
-
-
-@pytest.mark.parametrize("auth_mode", [None, "cognito"])
-def test_without_dev_mode_nobody_can_sign_in(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, auth_mode: str | None
-) -> None:
-    recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
-    with running_app(tmp_path, monkeypatch, recipes, auth_mode) as (client, db_path):
-        page = client.get("/login")
-        assert "not set up" in page.text
-        assert "User 1" not in page.text
-
-        response = sign_in(client, db_path, "User 1")
-        assert response.status_code == 403
         assert client.get("/recipes", follow_redirects=False).status_code == 303
 
 

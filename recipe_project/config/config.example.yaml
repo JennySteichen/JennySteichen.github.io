@@ -5,8 +5,9 @@
 # answer here.
 contributor: "User 1"
 
-# Sign-in for the local app. "dev" lets you pick a user with no password: only for
-# running on your own computer. Leave it out and nobody can sign in.
+# How people sign in to the web app. "dev" lets you pick a user with no password: only for
+# running on your own computer. "cognito" is the real sign-in, and needs the Cognito settings
+# in .env. The app doesn't start without one of them.
 auth:
   mode: "dev"
 
@@ -84,7 +85,7 @@ output:
   pretty_json: true
   overwrite_existing: false
 
-# Request limits for the sign-in prototype, per minute (rate_limits.py). Leave out to use the
+# Request limits with the Cognito sign-in, per minute (rate_limits.py). Leave out to use the
 # defaults below; change a number here without editing code.
 # rate_limits:
 #   login: {per_client: 30, overall: 1000}            # starting a sign-in and Cognito's redirect back

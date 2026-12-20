@@ -122,7 +122,8 @@ class Identity:
     name: str
 
 
-def _is_local(url: str) -> bool:
+def is_local(url: str) -> bool:
+    """True for this computer's own address, http://localhost with or without a port."""
     return url == "http://localhost" or url.startswith("http://localhost:")
 
 
@@ -142,7 +143,7 @@ def settings_from_env(env: Mapping[str, str]) -> CognitoSettings:
     base_url = value["APP_BASE_URL"].rstrip("/")
     if not domain.startswith("https://"):
         raise SettingsError("COGNITO_DOMAIN must start with https://")
-    if not (base_url.startswith("https://") or _is_local(base_url)):
+    if not (base_url.startswith("https://") or is_local(base_url)):
         raise SettingsError("APP_BASE_URL must start with https:// (or be http://localhost)")
     if not value["COGNITO_USER_POOL_ID"].startswith(value["AWS_REGION"] + "_"):
         raise SettingsError("COGNITO_USER_POOL_ID is not in AWS_REGION")
