@@ -1,4 +1,4 @@
-# systemd service for the sign-in prototype. Installed as
+# systemd service for the recipe app. Installed as
 # /etc/systemd/system/family-recipes.service (see deploy/README.md).
 #
 # It listens only on this machine (127.0.0.1:8000); Nginx is the only thing that talks to it.
@@ -7,7 +7,7 @@
 # One worker: the request limits are counted in memory, in one process.
 
 [Unit]
-Description=Family Recipes sign-in prototype
+Description=Family Recipes web app
 After=network-online.target
 Wants=network-online.target
 
@@ -23,13 +23,13 @@ Environment=ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml
 StateDirectory=family-recipes
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/family-recipes
-ExecStart=/opt/family-recipes/venv/bin/python -m uvicorn astras_recipe_app.signin_prototype:app \
+ExecStart=/opt/family-recipes/venv/bin/python -m uvicorn astras_recipe_app.webapp:app \
     --host 127.0.0.1 --port 8000 --workers 1 \
     --no-proxy-headers --no-server-header --no-access-log \
     --limit-concurrency 32 --timeout-keep-alive 5
 Restart=on-failure
 RestartSec=5
-# The OCR work and recipes are not here yet; this caps what a runaway can take.
+# Photo reading is not on yet and will need more; this caps what a runaway can take.
 MemoryMax=400M
 TasksMax=64
 

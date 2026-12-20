@@ -11,6 +11,9 @@ contributor: "User 1"
 auth:
   mode: "dev"
 
+# Adding recipes from photos. Set to false to turn it off.
+photo_upload: true
+
 paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${JSON_RECIPE_DIR}"

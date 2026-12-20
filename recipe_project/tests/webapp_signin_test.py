@@ -249,6 +249,28 @@ def test_the_request_limits_apply_to_the_recipe_app(db_path, cognito):
 
 
 # -------------------------
+# Turning photo upload off
+# -------------------------
+
+
+def test_photo_upload_can_be_turned_off(db_path, cognito):
+    app = make_app(db_path, cognito, photo_upload=False)
+    with TestClient(app, base_url=BASE, follow_redirects=False) as client:
+        signed_in_as_user_1(client, cognito, db_path)
+
+        assert 'href="/upload"' not in client.get("/recipes").text
+        assert client.get("/upload").status_code == 404
+        photo = {"photo": ("a.jpg", b"not read", "image/jpeg")}
+        assert client.post("/upload", headers=SAME_SITE, files=photo).status_code == 404
+
+
+def test_photo_upload_is_on_by_default(client, cognito, db_path):
+    signed_in_as_user_1(client, cognito, db_path)
+
+    assert 'href="/upload"' in client.get("/recipes").text
+
+
+# -------------------------
 # Failing closed
 # -------------------------
 

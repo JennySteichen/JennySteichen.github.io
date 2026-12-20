@@ -547,7 +547,9 @@ def test_the_recipe_page_has_one_print_button_and_hides_the_app_when_printed(
 
         page = client.get("/recipes/soup-1").text
 
-        assert "window.print()" in page
+        assert "data-print" in page
+        assert 'src="/static/print.js"' in page
+        assert "window.print()" in client.get("/static/print.js").text
         assert "download" not in page.lower()  # one button: the print dialog saves a PDF
         assert "@media print" in page
         for part in ("top-links", "sharing", "marks"):

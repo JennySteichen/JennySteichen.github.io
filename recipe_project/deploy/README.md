@@ -1,6 +1,6 @@
-# Running the sign-in prototype on the server
+# Running the recipe app on the server
 
-How either admin installs, updates and rolls back the sign-in prototype on the Lightsail server.
+How either admin installs, updates and rolls back the recipe app on the Lightsail server.
 The plan and the reasons are in [docs/Hosting_Decision_Plan.md](../docs/Hosting_Decision_Plan.md).
 Whoever starts an install, update or rollback tells the other admin first.
 
@@ -19,7 +19,8 @@ this machine, so the only way in from the web is through the Tunnel.
 | --- | --- | --- |
 | `family-recipes.service` | `/etc/systemd/system/family-recipes.service` | Runs the app as the `family-recipes` user, locked down |
 | `nginx-family-recipes.conf` | `/etc/nginx/sites-available/family-recipes` | Request limits and security headers in front of the app |
-| `config.server.yaml` | `/etc/family-recipes/config.yaml` | Where the database is, log level |
+| `config.server.yaml` | `/etc/family-recipes/config.yaml` | Where the database is, the sign-in mode, photo upload on or off |
+| `config/categories.yaml` (not in deploy/) | `/etc/family-recipes/categories.yaml` | The recipe categories; the app needs it beside its config |
 | `app.env.example` | `/etc/family-recipes/app.env` (root only, 0600) | Cognito settings and secrets |
 | `family-recipes-users` | `/usr/local/bin/family-recipes-users` | Approve users and grant admin |
 | `family-recipes-backup.service`, `.timer` | `/etc/systemd/system/` | Back up to S3 every night |
@@ -34,7 +35,7 @@ this machine, so the only way in from the web is through the Tunnel.
 | `/opt/family-recipes/src` | This repository, checked out | root |
 | `/opt/family-recipes/python` | Python 3.14 | root |
 | `/opt/family-recipes/venv` | The app and its packages | root |
-| `/var/lib/family-recipes` | The prototype's database: the only place the app can write | family-recipes |
+| `/var/lib/family-recipes` | The recipe database, and photos in `uploads/`: the only place the app can write | family-recipes |
 
 The app can't change its own code or settings: they belong to root.
 
@@ -81,6 +82,7 @@ sudo ss -lntu      # what's listening now
    cd /opt/family-recipes/src/recipe_project/deploy
    sudo install -d -m 0755 /etc/family-recipes
    sudo install -m 0644 config.server.yaml /etc/family-recipes/config.yaml
+   sudo install -m 0644 ../config/categories.yaml /etc/family-recipes/categories.yaml
    sudo install -m 0600 app.env.example /etc/family-recipes/app.env
    /opt/family-recipes/venv/bin/python -c "import secrets; print(secrets.token_urlsafe(48))"
    sudo nano /etc/family-recipes/app.env
@@ -264,7 +266,7 @@ it in. The old database and photos are kept beside it:
 ```sh
 sudo systemctl stop family-recipes
 sudo sh -c 'cd /var/lib/family-recipes && mkdir before-restore &&
-    for f in signin_prototype.db signin_prototype.db-wal signin_prototype.db-shm uploads; do
+    for f in webapp.db webapp.db-wal webapp.db-shm uploads; do
         if [ -e "$f" ]; then mv "$f" before-restore/; fi
     done && mv restored/* . && rmdir restored'
 sudo systemctl start family-recipes
@@ -288,13 +290,66 @@ sudo family-recipes-users revoke 3    # no longer approved, and signed out every
 sudo family-recipes-users --help      # every command
 ```
 
+## Putting the recipes on the server
+
+Once, after the first install, or to replace the prototype (the app before the recipes). Only one
+copy of the recipes is the real one: after this it is the server's, so don't edit recipes on the
+laptop any more.
+
+1. On the laptop, from `recipe_project/`, make a complete copy of the database and send it. The
+   server's address is on the instance's page in Lightsail:
+
+   ```powershell
+   .venv\Scripts\python -c "from astras_recipe_app.webapp_db import copy_database; copy_database('data/webapp.db', 'data/webapp-for-server.db')"
+   scp data/webapp-for-server.db ubuntu@<server address>:
+   ```
+
+2. On the server, update the code as in "Updating", but stop before the restart. Then install the
+   recipe app's files:
+
+   ```sh
+   cd /opt/family-recipes/src/recipe_project/deploy
+   sudo systemctl stop family-recipes
+   sudo install -m 0644 config.server.yaml /etc/family-recipes/config.yaml
+   sudo install -m 0644 ../config/categories.yaml /etc/family-recipes/categories.yaml
+   sudo install -m 0644 family-recipes.service family-recipes-backup.service /etc/systemd/system/
+   sudo install -m 0755 family-recipes-users family-recipes-backups /usr/local/bin/
+   sudo install -m 0644 nginx-family-recipes.conf /etc/nginx/sites-available/family-recipes
+   sudo nginx -t
+   ```
+
+3. Put the database in place and start the app:
+
+   ```sh
+   sudo install -o family-recipes -g family-recipes -m 0600 \
+       ~/webapp-for-server.db /var/lib/family-recipes/webapp.db
+   rm ~/webapp-for-server.db
+   sudo systemctl daemon-reload
+   sudo systemctl start family-recipes
+   sudo systemctl reload nginx
+   curl -s http://127.0.0.1:8080/health
+   sudo family-recipes-users list
+   ```
+
+4. Sign in on the site and open a recipe. Then back up at once:
+
+   ```sh
+   sudo systemctl start family-recipes-backup
+   sudo journalctl -u family-recipes-backup -n 5 --no-pager
+   ```
+
+   It should say how many recipes it backed up. Delete `data/webapp-for-server.db` on the laptop.
+
+The prototype's database (`signin_prototype.db`) stays in `/var/lib/family-recipes`, unused. To go
+back to the prototype, follow "Rolling back" and install that commit's files from `deploy/` again.
+
 ## Updating
 
 ```sh
 cd /opt/family-recipes/src
-git rev-parse --short HEAD            # write this down: it's what you roll back to
+sudo git rev-parse --short HEAD       # write this down: it's what you roll back to
 sudo git pull
-sudo sqlite3 /var/lib/family-recipes/signin_prototype.db \
+sudo sqlite3 /var/lib/family-recipes/webapp.db \
     ".backup /var/lib/family-recipes/before-update.db"
 sudo uv pip install --reinstall-package astras-recipe-app \
     --python /opt/family-recipes/venv/bin/python /opt/family-recipes/src/recipe_project
@@ -303,7 +358,7 @@ curl -s http://127.0.0.1:8080/health
 ```
 
 If a file in `deploy/` changed, install it again as in the first install (step 4 for the
-config, 5 for the service, 6 for Nginx), then `sudo systemctl daemon-reload` and restart.
+config and categories, 5 for the service, 6 for Nginx, 7 for the approval command), then `sudo systemctl daemon-reload` and restart.
 The settings file is never replaced: add any new setting to it by hand.
 
 ## Rolling back
@@ -322,7 +377,7 @@ Only if the update broke the database too, put the copy back while the app is st
 ```sh
 sudo systemctl stop family-recipes
 sudo install -o family-recipes -g family-recipes -m 0600 \
-    /var/lib/family-recipes/before-update.db /var/lib/family-recipes/signin_prototype.db
+    /var/lib/family-recipes/before-update.db /var/lib/family-recipes/webapp.db
 sudo systemctl start family-recipes
 ```
 

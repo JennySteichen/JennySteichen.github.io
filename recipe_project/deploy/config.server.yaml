@@ -1,11 +1,17 @@
-# The sign-in prototype's settings on the server. Installed as
+# The recipe app's settings on the server. Installed as
 # /etc/family-recipes/config.yaml (see deploy/README.md); the service finds it through
 # ASTRAS_RECIPE_CONFIG. No secrets here: those are in /etc/family-recipes/app.env.
 
+# The real sign-in. The app refuses to start here with the stand-in ("dev").
+auth:
+  mode: "cognito"
+
+# Off until photos are read one at a time, with a queue (Hosting_Decision_Plan.md, section 6).
+photo_upload: false
+
 paths:
-  # The prototype's own database: test users only, never recipes. The service may write
-  # only inside /var/lib/family-recipes.
-  signin_db: "/var/lib/family-recipes/signin_prototype.db"
+  # The service may write only inside /var/lib/family-recipes. Photos go in uploads/ beside it.
+  webapp_db: "/var/lib/family-recipes/webapp.db"
   # No log_file: the app logs to the console, which systemd keeps (journalctl -u family-recipes).
 
 logging:

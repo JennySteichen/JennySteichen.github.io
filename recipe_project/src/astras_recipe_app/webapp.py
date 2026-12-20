@@ -51,6 +51,7 @@ from fastapi.responses import (
     RedirectResponse,
     Response,
 )
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.datastructures import UploadFile
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -76,6 +77,7 @@ from astras_recipe_app.render_recipe_html import (
 from astras_recipe_app.signin_routes import DbConn
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
+STATIC_DIR = TEMPLATE_DIR.with_name("static")
 
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 templates.env.filters["qty"] = format_quantity
@@ -234,6 +236,7 @@ def recipe_list(
             "user": user,
             "filters": LIST_FILTERS,
             "show": show,
+            "photo_upload": request.app.state.photo_upload,
         },
     )
 
@@ -524,6 +527,16 @@ async def merge_recipe(
 DEFAULT_UPLOAD_SECTION = "Other"
 
 
+def photo_upload_on(request: Request) -> None:
+    """Stop here when `photo_upload: false` in config.yaml turns adding photos off.
+
+    Raises:
+        HTTPException: 404 when it is off.
+    """
+    if not request.app.state.photo_upload:
+        raise HTTPException(status_code=404, detail="Adding photos is turned off")
+
+
 def upload_page(
     request: Request,
     conn: webapp_db.Connection,
@@ -542,13 +555,13 @@ def upload_page(
     )
 
 
-@router.get("/upload", response_class=HTMLResponse)
+@router.get("/upload", response_class=HTMLResponse, dependencies=[Depends(photo_upload_on)])
 def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLResponse:
     """The page for adding a recipe from a photo."""
     return upload_page(request, conn, user)
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[Depends(photo_upload_on)])
 async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
     """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
 
@@ -755,6 +768,7 @@ def create_app(
         application.state.categories = load_categories()
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"
+        application.state.photo_upload = app_config.get("photo_upload", True) is not False
         application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
@@ -767,6 +781,7 @@ def create_app(
     signin_routes.add_guard(application)
     application.include_router(signin_routes.public_router)
     application.include_router(router)
+    application.mount("/static", StaticFiles(directory=STATIC_DIR))  # public: holds no data
     application.add_exception_handler(auth.NotSignedIn, ask_to_sign_in)
     application.add_exception_handler(StarletteHTTPException, show_error)
     return application

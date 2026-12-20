@@ -1,4 +1,4 @@
-"""Checks of the server files in deploy/ that keep the prototype safe to run.
+"""Checks of the server files in deploy/ that keep the recipe app safe to run.
 
 The app and Nginx must listen only on the server itself, and uvicorn must not trust forwarded
 headers: the app decides which client address to count (rate_limits.client_address).
@@ -10,7 +10,9 @@ from pathlib import Path
 import yaml
 
 from astras_recipe_app import backup
+from astras_recipe_app.auth import COGNITO_MODE
 from astras_recipe_app.cognito_auth import ENV_NAMES
+from astras_recipe_app.webapp import TEMPLATE_DIR
 
 DEPLOY_DIR = Path(__file__).resolve().parents[1] / "deploy"
 
@@ -66,7 +68,7 @@ def test_nginx_limits_requests_and_body_size():
 
     assert "limit_req zone=" in conf
     assert "limit_conn " in conf
-    assert "client_max_body_size 64k;" in conf
+    assert "client_max_body_size 256k;" in conf
 
 
 def test_the_settings_template_names_every_setting_and_holds_no_secrets():
@@ -85,7 +87,35 @@ def test_the_settings_template_names_every_setting_and_holds_no_secrets():
 def test_the_database_is_in_the_service_state_folder():
     config = yaml.safe_load(read("config.server.yaml"))
 
-    assert config["paths"]["signin_db"].startswith("/var/lib/family-recipes/")
+    assert config["paths"]["webapp_db"].startswith("/var/lib/family-recipes/")
+
+
+def test_the_server_runs_the_recipe_app_with_the_real_sign_in():
+    config = yaml.safe_load(read("config.server.yaml"))
+
+    assert "uvicorn astras_recipe_app.webapp:app " in exec_start()
+    assert config["auth"]["mode"] == COGNITO_MODE
+
+
+def test_photo_upload_stays_off_while_nginx_has_no_room_for_photos():
+    config = yaml.safe_load(read("config.server.yaml"))
+
+    assert config["photo_upload"] is False
+
+
+def test_no_page_has_a_script_the_content_policy_would_block():
+    conf = read("nginx-family-recipes.conf")
+    assert "script-src" not in conf  # so default-src 'self' decides: files only, none inline
+
+    for path in TEMPLATE_DIR.glob("*.html"):
+        page = path.read_text(encoding="utf-8")
+        assert not re.search(r"<[^>]*\son[a-z]+\s*=", page), path.name
+        assert not re.search(r"<script(?![^>]*\ssrc=\"/static/)", page), path.name
+
+
+def test_every_server_command_works_on_the_recipe_apps_database():
+    for name in ("family-recipes-users", "family-recipes-backups", "family-recipes-backup.service"):
+        assert "--prototype" not in read(name), name
 
 
 def test_the_app_does_not_get_the_backup_key():
@@ -143,9 +173,9 @@ def test_the_missing_backup_alarm_watches_what_the_backup_reports():
     assert alarm["Properties"]["TreatMissingData"] == "breaching"
 
 
-def test_the_approval_command_runs_as_the_service_user_on_the_prototype():
+def test_the_approval_command_runs_as_the_service_user():
     wrapper = read("family-recipes-users")
 
     assert wrapper.startswith("#!/bin/sh\n")
     assert "sudo -u family-recipes" in wrapper
-    assert "manage_users --prototype" in wrapper
+    assert "astras_recipe_app.manage_users" in wrapper

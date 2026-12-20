@@ -9,4 +9,4 @@
 set -eu
 exec sudo -u family-recipes \
     ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml \
-    /opt/family-recipes/venv/bin/python -m astras_recipe_app.backup --prototype "$@"
+    /opt/family-recipes/venv/bin/python -m astras_recipe_app.backup "$@"

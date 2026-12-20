@@ -52,7 +52,7 @@ package-dir = {"" = "src"}
 where = ["src"]
 
 [tool.setuptools.package-data]
-astras_recipe_app = ["templates/*.html", "*.json"]
+astras_recipe_app = ["templates/*.html", "static/*.js", "*.json"]
 
 # -------------------------
 # Tests + coverage

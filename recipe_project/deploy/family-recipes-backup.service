@@ -18,8 +18,7 @@ Environment=ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml
 StateDirectory=family-recipes
 StateDirectoryMode=0700
 WorkingDirectory=/var/lib/family-recipes
-# --prototype goes when the recipe app replaces the prototype.
-ExecStart=/opt/family-recipes/venv/bin/python -m astras_recipe_app.backup --prototype run
+ExecStart=/opt/family-recipes/venv/bin/python -m astras_recipe_app.backup run
 TimeoutStartSec=30min
 # Stay out of the app's way.
 Nice=10
