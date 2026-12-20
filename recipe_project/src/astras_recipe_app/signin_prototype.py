@@ -9,6 +9,7 @@ Pages:
 
     GET  /               public: a sign-in link, or who you are and a sign-out button
     GET  /health         public: {"status": "ok"}, nothing else
+    GET  /privacy        public: the privacy policy (Google sign-in links to it)
     GET  /login          start signing in at Cognito
     GET  /auth/callback  Cognito sends the browser back here
     GET  /me             your identity as JSON (signed in and approved only)
@@ -66,6 +67,7 @@ logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 TEMPLATE = "signin_prototype_template.html"
+PRIVACY_TEMPLATE = "privacy_template.html"
 templates = Jinja2Templates(directory=str(TEMPLATE_DIR))
 
 LOGIN_PATHS = frozenset({"/login", cognito_auth.CALLBACK_PATH})
@@ -224,6 +226,11 @@ def create_app(
     def health() -> dict[str, str]:
         """Public: the app is running. Says nothing else."""
         return {"status": "ok"}
+
+    @application.get("/privacy", response_class=HTMLResponse)
+    def privacy(request: Request) -> HTMLResponse:
+        """Public: the privacy policy."""
+        return templates.TemplateResponse(request, PRIVACY_TEMPLATE)
 
     @application.get("/login")
     def login(request: Request, user: MaybeUser) -> Response:

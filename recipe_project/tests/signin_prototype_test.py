@@ -121,6 +121,16 @@ def signed_in_approved(client, cognito, db_path):
 # -------------------------
 
 
+def test_anyone_can_read_the_privacy_policy_from_the_home_page(client):
+    response = client.get("/privacy")
+
+    assert response.status_code == 200
+    assert "Privacy Policy" in response.text
+    assert "protected by copyright" in response.text
+    assert "set-cookie" not in response.headers
+    assert 'href="/privacy"' in client.get("/").text
+
+
 def test_health_says_only_that_the_app_is_running(client):
     response = client.get("/health")
 
