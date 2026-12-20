@@ -259,7 +259,7 @@
   {% endif %}
   {% if has_photo %}
     <form class="photo-question" method="post" action="/recipes/{{ recipe.id }}/photo/delete">
-      <span>Done with the photo? If the recipe is right, you don't need it anymore. This can't be undone.</span>
+      <span>Done with the photo? If the recipe is right, you don't need it anymore. This can't be undone. Otherwise it is deleted {{ photo_days }} day{% if photo_days != 1 %}s{% endif %} after you uploaded it.</span>
       <button type="submit">Delete the photo</button>
     </form>
   {% endif %}

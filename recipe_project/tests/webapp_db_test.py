@@ -644,7 +644,9 @@ def test_merging_moves_ratings_sources_and_photo_and_removes_the_other(tmp_path)
     webapp_db.set_mark(conn, other, "g-1", stars=2)  # already rated the kept one
     webapp_db.set_mark(conn, other, "g-2", stars=5)  # its rating of the duplicate is dropped
     webapp_db.set_mark(conn, owner, "g-2", experience="made_often")  # moves over
-    conn.execute("UPDATE recipes SET photo_file = 'g-2.jpg' WHERE id = 'g-2'")
+    conn.execute(
+        "UPDATE recipes SET photo_file = 'g-2.jpg', photo_added_at = '2026-12-01' WHERE id = 'g-2'"
+    )
 
     merged_recipe = {
         **(webapp_db.get_recipe(conn, "g-1") or {}),
@@ -668,6 +670,8 @@ def test_merging_moves_ratings_sources_and_photo_and_removes_the_other(tmp_path)
     assert (webapp_db.get_mark(conn, other, "g-1") or {})["stars"] == 2
     assert (webapp_db.get_mark(conn, owner, "g-1") or {})["experience"] == "made_often"
     assert webapp_db.get_photo_file(conn, "g-1", owner) == "g-2.jpg"
+    moved = webapp_db.list_old_photos(conn, "2026-12-02")  # with the date it was uploaded
+    assert [row["id"] for row in moved] == ["g-1"]
     assert webapp_db.import_json_recipes(conn, tmp_path / "json") == (0, 0, 2)  # stays merged
     conn.close()
 

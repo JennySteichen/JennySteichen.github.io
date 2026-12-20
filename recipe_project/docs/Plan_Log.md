@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,161 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,174 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -419,8 +419,10 @@ copies or scratch output first; the real folder is only ever read.
 ### 2026-12-20 — Photo deletion, nutrition by hand, recipe page layout (`feat/add-recipes`)
 
 - **Photos are only needed until the text is corrected** (decided). After each save of a recipe
-  that still has its photo, the page offers to delete it. Nothing is deleted without a click.
-  A deleted photo stays in the backups for up to 45 days.
+  that still has its photo, the page offers to delete it.
+- **Photos are deleted after 15 days** even if nobody clicks, to save space (`photo_days` in the
+  config, `photo_cleanup.py`). The upload page says so, with the number from that setting. The
+  backups keep a deleted photo for up to another 45 days.
 - **Nutrition can be typed in** in the edit form, for a serving or the whole recipe. Typed
   numbers replace calculated or stated ones and stay when the ingredients change. The app
   still can't calculate them: the USDA data isn't on the server.

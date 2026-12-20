@@ -264,6 +264,14 @@ def test_photo_upload_can_be_turned_off(db_path, cognito):
         assert client.post("/upload", headers=SAME_SITE, files=photo).status_code == 404
 
 
+def test_the_upload_page_says_how_long_photos_are_kept_from_the_setting(db_path, cognito):
+    app = make_app(db_path, cognito, photo_days=12)
+    with TestClient(app, base_url=BASE, follow_redirects=False) as client:
+        signed_in_as_user_1(client, cognito, db_path)
+
+        assert "We keep your photo for at most 12 days." in client.get("/upload").text
+
+
 def test_photo_upload_is_on_by_default(client, cognito, db_path):
     signed_in_as_user_1(client, cognito, db_path)
 

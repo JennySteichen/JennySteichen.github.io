@@ -10,6 +10,10 @@ auth:
 # set this to false and restart the app.
 photo_upload: true
 
+# Uploaded photos are deleted this many days after they were added; the recipe stays. The pages
+# tell people this number.
+photo_days: 15
+
 paths:
   # The service may write only inside /var/lib/family-recipes. Photos go in uploads/ beside it.
   webapp_db: "/var/lib/family-recipes/webapp.db"

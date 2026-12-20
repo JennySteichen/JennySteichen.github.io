@@ -61,6 +61,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from astras_recipe_app import (
     auth,
     cognito_auth,
+    photo_cleanup,
     photo_queue,
     recipe_edit,
     recipe_merge,
@@ -331,6 +332,7 @@ def recipe_detail(
             "just_merged": bool(merged) and recipe["is_owner"],
             "photo_deleted": bool(photo_deleted) and recipe["is_owner"],
             "has_photo": webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+            "photo_days": request.app.state.photo_days,
             "to_check": to_check,
         },
     )
@@ -402,6 +404,7 @@ def edit_page(
             "warnings": warnings or {},
             "from_photo": from_photo,
             "has_photo": has_photo,
+            "photo_days": request.app.state.photo_days,
         },
         status_code=status_code,
     )
@@ -610,7 +613,13 @@ def upload_page(
     return templates.TemplateResponse(
         request,
         "upload_template.html",
-        {"user": user, "sections": sections, "section": section, "problem": problem},
+        {
+            "user": user,
+            "sections": sections,
+            "section": section,
+            "problem": problem,
+            "photo_days": request.app.state.photo_days,
+        },
         status_code=status_code,
     )
 
@@ -864,12 +873,16 @@ def create_app(
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"
         application.state.photo_upload = app_config.get("photo_upload", True) is not False
+        application.state.photo_days = photo_cleanup.photo_days(app_config)
         application.state.photo_queue = photo_queue.PhotoQueue()
         application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
         conn.close()
-        yield
+        async with photo_cleanup.running(
+            app_db_path, application.state.upload_dir, application.state.photo_days
+        ):
+            yield
 
     application = FastAPI(
         title="Family Recipes", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None

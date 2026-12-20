@@ -13,6 +13,7 @@
     .problem { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
     .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
     button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+    .keep { background: #fdf3e3; border-radius: 0.5rem; margin: 0.75rem 0; padding: 0.6rem 0.9rem; }
   </style>
 </head>
 <body>
@@ -28,6 +29,7 @@ then share it when you're ready.</p>
   <label for="photo">Photo of the recipe</label>
   <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time; for a recipe on two pages, photograph the first page and type in the rest for now.</p>
   <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required>
+  <p class="keep"><strong>We keep your photo for at most {{ photo_days }} day{% if photo_days != 1 %}s{% endif %}.</strong> To save space, it is then deleted, even if you don't delete it yourself. Your recipe stays, so check it against the photo before then.</p>
 
   <label for="section">Where should it go?</label>
   <select id="section" name="section">

@@ -184,7 +184,7 @@ private S3 bucket with any new photos.
 | What | Kept |
 | --- | --- |
 | Database backups | 30 days |
-| Photos still in use | Always; sent again every 15 days |
+| Photos still in the app (`photo_days` in the config, 15 days) | As long as they are there; sent again every 15 days |
 | Photos deleted from the app | Up to 45 days, so every database backup kept still has its photos |
 | A file that was overwritten | 7 more days, in case someone with the server's key did it |
 
@@ -375,6 +375,21 @@ curl -s http://127.0.0.1:8080/health
 If a file in `deploy/` changed, install it again as in the first install (step 4 for the
 config and categories, 5 for the service, 6 for Nginx, 7 for the approval command), then `sudo systemctl daemon-reload` and restart.
 The settings file is never replaced: add any new setting to it by hand.
+
+## Changing how long photos are kept
+
+Uploaded photos are deleted `photo_days` days after they were added. Either admin can change the
+number on the server:
+
+```sh
+sudo nano /etc/family-recipes/config.yaml      # change the number after photo_days:
+sudo systemctl restart family-recipes
+curl -s http://127.0.0.1:8080/health
+```
+
+The messages on the site change with it. A lower number deletes older photos right after the
+restart, for good. Make the same change in `deploy/config.server.yaml` in the repository, or the
+next time that file is installed the old number comes back.
 
 ## Rolling back
 

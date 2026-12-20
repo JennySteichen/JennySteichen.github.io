@@ -164,7 +164,7 @@
 {% if has_photo %}
   <div class="photo">
     <img src="/recipes/{{ recipe_id }}/photo" alt="Your photo of the recipe">
-    <p class="help">Your photo. Only you can see it. After you save, you can delete it.</p>
+    <p class="help">Your photo. Only you can see it. After you save, you can delete it. It is deleted by itself {{ photo_days }} day{% if photo_days != 1 %}s{% endif %} after you uploaded it.</p>
   </div>
 {% endif %}
 </div>

@@ -14,6 +14,10 @@ auth:
 # Adding recipes from photos. Set to false to turn it off.
 photo_upload: true
 
+# Uploaded photos are deleted this many days after they were added; the recipe stays. The pages
+# tell people this number.
+photo_days: 15
+
 paths:
   recipe_dir: "${RECIPE_DIR}"
   json_recipe_dir: "${JSON_RECIPE_DIR}"
