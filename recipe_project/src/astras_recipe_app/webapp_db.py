@@ -61,7 +61,8 @@ CREATE TABLE IF NOT EXISTS users (
     cognito_sub TEXT,
     email TEXT,
     is_approved INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT
+    created_at TEXT,
+    admin_told_at TEXT
 );
 CREATE TABLE IF NOT EXISTS recipes (
     id TEXT PRIMARY KEY,
@@ -121,6 +122,9 @@ _ADDED_USER_COLUMNS = {
     "email": "TEXT",
     "is_approved": "INTEGER NOT NULL DEFAULT 0",
     "created_at": "TEXT",
+    # When the admins were emailed that this person is waiting (notify_admins.py); empty text
+    # when an admin dealt with them first, so they never need announcing.
+    "admin_told_at": "TEXT",
 }
 _USER_FIELDS = "id, name, is_admin, is_approved, email, cognito_issuer, cognito_sub, created_at"
 
@@ -491,6 +495,31 @@ def list_pending_users(conn: Connection) -> list[Row]:
     ).fetchall()
 
 
+def list_unannounced_users(conn: Connection) -> list[int]:
+    """The ids of people waiting for approval whom the admins haven't been told about."""
+    rows = conn.execute(
+        "SELECT id FROM users WHERE is_approved = 0 AND cognito_sub IS NOT NULL"
+        " AND admin_told_at IS NULL ORDER BY id"
+    ).fetchall()
+    return [row["id"] for row in rows]
+
+
+def last_announcement(conn: Connection) -> str | None:
+    """When the admins were last told that someone is waiting, or None."""
+    return conn.execute(
+        "SELECT MAX(admin_told_at) AS last FROM users WHERE admin_told_at != ''"
+    ).fetchone()["last"]
+
+
+def mark_announced(conn: Connection, user_ids: list[int], told_at: str) -> None:
+    """Remember that the admins have been told about these people."""
+    with conn:
+        conn.executemany(
+            "UPDATE users SET admin_told_at = ? WHERE id = ?",
+            [(told_at, user_id) for user_id in user_ids],
+        )
+
+
 def get_user(conn: Connection, user_id: int) -> Row | None:
     """The user with this id (id, name, is_admin, is_approved, email, identity), or None."""
     return conn.execute(f"SELECT {_USER_FIELDS} FROM users WHERE id = ?", (user_id,)).fetchone()
@@ -504,7 +533,9 @@ def set_approved(conn: Connection, user_id: int, approved: bool) -> bool:
     """
     with conn:
         cursor = conn.execute(
-            "UPDATE users SET is_approved = ? WHERE id = ?", (int(approved), user_id)
+            "UPDATE users SET is_approved = ?, admin_told_at = COALESCE(admin_told_at, '')"
+            " WHERE id = ?",
+            (int(approved), user_id),
         )
         if not approved:
             conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))

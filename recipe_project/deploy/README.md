@@ -25,6 +25,7 @@ this machine, so the only way in from the web is through the Tunnel.
 | `family-recipes-users` | `/usr/local/bin/family-recipes-users` | Approve users and grant admin |
 | `family-recipes-backup.service`, `.timer` | `/etc/systemd/system/` | Back up to S3 every night |
 | `backup.env.example` | `/etc/family-recipes/backup.env` (root only, 0600) | The bucket's name and the limited backup key |
+| `family-recipes-notify.service`, `.timer` | `/etc/systemd/system/` | Email the admins when someone is waiting for approval |
 | `family-recipes-backups` | `/usr/local/bin/family-recipes-backups` | List and restore backups |
 | `backup-bucket.yaml` | A CloudFormation stack in AWS | The backup bucket, its users and its alerts |
 | `family_recipes_traffic.py` | `/usr/local/sbin/family-recipes-traffic` | Keeps the server inside its transfer allowance |
@@ -199,7 +200,7 @@ down), when backups work again, and when the bucket passes 5 GB.
    and create it. It takes a minute or two.
 4. Each admin opens the email from AWS Notifications and clicks **Confirm subscription**. Without
    that, no alert arrives. An alert about a missing backup is expected until the first one runs.
-5. On the stack's **Outputs** tab, note `BucketName` and `ServerUserName`.
+5. On the stack's **Outputs** tab, note `BucketName`, `AlertTopicArn` and `ServerUserName`.
 6. **IAM → Users →** that server user **→ Security credentials → Create access key**, for an
    application running outside AWS. Keep the page open for the next part. Make no key for the
    restore user.
@@ -210,9 +211,9 @@ What the stack creates (the names on its **Resources** tab):
 | --- | --- |
 | `BackupBucket` | The private storage for backups. Deleting the stack keeps it. |
 | `BackupBucketPolicy` | Allows only encrypted connections to the bucket |
-| `ServerUser` | The server's user: can add and list backups, not read or delete them |
+| `ServerUser` | The server's user: can add and list backups (not read or delete them) and send alerts |
 | `RestoreUser` | Can only read backups. Has no key except during a restore. |
-| `AlertTopic` | Sends the alert emails |
+| `AlertTopic` | Sends the alert emails, and the ones about people waiting |
 | `AdminSubscription`, `SecondAdminSubscription` | Who gets them (the second only if filled in) |
 | `BackupMissingAlarm` | Emails when no backup has succeeded for over a day |
 | `BackupSizeAlarm` | Emails when the backups pass the size limit (5 GB) |
@@ -226,7 +227,7 @@ Update the app first ("Updating" below), then:
 ```sh
 cd /opt/family-recipes/src/recipe_project/deploy
 sudo install -m 0600 backup.env.example /etc/family-recipes/backup.env
-sudo nano /etc/family-recipes/backup.env      # the bucket's name and the server user's key
+sudo nano /etc/family-recipes/backup.env      # bucket, topic and the server user's key
 sudo install -m 0755 family-recipes-backups /usr/local/bin/family-recipes-backups
 sudo install -m 0644 family-recipes-backup.service family-recipes-backup.timer \
     /etc/systemd/system/
@@ -281,13 +282,27 @@ If the server itself is gone, do the first install on a new one, then restore.
 
 ## Approving people
 
-Only an admin, signed in over SSH, can approve someone or make them an admin:
+Only an admin, signed in over SSH, can approve someone or make them an admin. The steps for adding
+someone, from inviting them to their first recipe, are in
+[docs/Adding_People.md](../docs/Adding_People.md).
 
 ```sh
 sudo family-recipes-users pending     # who signed in and is waiting
 sudo family-recipes-users approve 3
 sudo family-recipes-users revoke 3    # no longer approved, and signed out everywhere
 sudo family-recipes-users --help      # every command
+```
+
+The server emails the admins when someone new is waiting: within about 5 minutes, and at most
+once an hour. It uses the backup alerts' topic and key, so set up "Backups" first, then:
+
+```sh
+cd /opt/family-recipes/src/recipe_project/deploy
+sudo install -m 0644 family-recipes-notify.service family-recipes-notify.timer \
+    /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl start family-recipes-notify     # no output means it worked
+sudo systemctl enable --now family-recipes-notify.timer
 ```
 
 ## Putting the recipes on the server

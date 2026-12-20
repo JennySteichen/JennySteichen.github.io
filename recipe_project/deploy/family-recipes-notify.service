@@ -1,0 +1,47 @@
+# Email the admins about people waiting for approval (notify_admins.py). Installed as
+# /etc/systemd/system/family-recipes-notify.service (see deploy/README.md).
+# The timer runs it every 5 minutes.
+
+[Unit]
+Description=Tell the Family Recipes admins who is waiting for approval
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=family-recipes
+Group=family-recipes
+# The alert topic and the server's limited AWS key: root-owned, mode 0600. The web app's
+# service doesn't load this file.
+EnvironmentFile=/etc/family-recipes/backup.env
+Environment=ASTRAS_RECIPE_CONFIG=/etc/family-recipes/config.yaml
+StateDirectory=family-recipes
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/family-recipes
+ExecStart=/opt/family-recipes/venv/bin/python -m astras_recipe_app.notify_admins
+TimeoutStartSec=2min
+# Stay out of the app's way.
+Nice=10
+MemoryMax=250M
+TasksMax=32
+
+# Locked down like the app's own service.
+UMask=0077
+NoNewPrivileges=true
+CapabilityBoundingSet=
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+SystemCallArchitectures=native

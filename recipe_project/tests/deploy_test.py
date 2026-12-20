@@ -133,6 +133,7 @@ def test_the_backup_settings_template_holds_no_secrets():
     assert settings == {
         "AWS_REGION": "us-east-1",
         "BACKUP_BUCKET": "",
+        "ALERT_TOPIC_ARN": "",
         "AWS_ACCESS_KEY_ID": "",
         "AWS_SECRET_ACCESS_KEY": "",
     }
@@ -145,7 +146,7 @@ def test_the_backup_bucket_is_private_and_survives_the_stack():
     assert bucket["DeletionPolicy"] == "Retain"
 
 
-def test_the_servers_backup_key_can_only_add_and_list():
+def test_the_servers_key_can_only_add_and_list_backups_and_send_alerts():
     user = yaml.safe_load(read("backup-bucket.yaml"))["Resources"]["ServerUser"]
     statements = user["Properties"]["Policies"][0]["PolicyDocument"]["Statement"]
 
@@ -153,6 +154,7 @@ def test_the_servers_backup_key_can_only_add_and_list():
         "s3:PutObject",
         "s3:ListBucket",
         "cloudwatch:PutMetricData",
+        "sns:Publish",
     ]
 
 

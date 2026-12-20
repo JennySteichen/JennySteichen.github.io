@@ -1,4 +1,4 @@
-# The backup bucket, its two users and its alerts, as one CloudFormation stack.
+# The backup bucket, its two users and the admins' email alerts, as one CloudFormation stack.
 # An admin uploads this file once in the AWS console (see README.md, "Backups"). Nothing here is
 # secret: the access keys are made by hand afterwards.
 AWSTemplateFormatVersion: "2010-09-09"
@@ -89,7 +89,8 @@ Resources:
               Bool:
                 aws:SecureTransport: "false"
 
-  # The server's user: it can add backups and list them, but not read or delete one.
+  # The server's user: it can add backups and list them, but not read or delete one. It can
+  # also send the admins an alert (notify_admins.py).
   ServerUser:
     Type: AWS::IAM::User
     Properties:
@@ -113,6 +114,10 @@ Resources:
                 Condition:
                   StringEquals:
                     cloudwatch:namespace: FamilyRecipes
+              - Effect: Allow
+                Action: sns:Publish
+                Resource:
+                  Ref: AlertTopic
 
   # For restoring: it can only read. It has no key until an admin makes one for a restore.
   RestoreUser:
@@ -139,7 +144,7 @@ Resources:
   AlertTopic:
     Type: AWS::SNS::Topic
     Properties:
-      DisplayName: Family Recipes backups
+      DisplayName: Family Recipes
 
   AdminSubscription:
     Type: AWS::SNS::Subscription
@@ -215,6 +220,10 @@ Outputs:
     Description: BACKUP_BUCKET in /etc/family-recipes/backup.env
     Value:
       Ref: BackupBucket
+  AlertTopicArn:
+    Description: ALERT_TOPIC_ARN in /etc/family-recipes/backup.env
+    Value:
+      Ref: AlertTopic
   ServerUserName:
     Description: Make an access key for this user and put it in backup.env
     Value:
