@@ -6,6 +6,7 @@ import pytest
 
 from astras_recipe_app.recipe_edit import (
     FIELDS,
+    NUTRITION_FORM_FIELDS,
     apply_edit,
     new_recipe,
     parse_form,
@@ -53,7 +54,7 @@ def typed(**changes):
 def test_the_form_shows_the_recipe_as_text():
     form = recipe_to_form(stored_recipe())
 
-    assert set(form) == set(FIELDS)
+    assert set(form) == {*FIELDS, *NUTRITION_FORM_FIELDS}
     assert form["title"] == "Oat Bake"
     assert form["servings"] == "4"
     assert form["ingredients"].splitlines() == OATS
@@ -243,24 +244,92 @@ def test_a_recipe_without_notes_stays_without_the_field_until_some_are_written()
 
 
 def test_calculated_nutrition_is_kept_only_while_what_it_came_from_is_unchanged():
-    recipe = stored_recipe(nutrition=CALCULATED)
-
-    same = apply_edit(recipe, parse_form(typed(title="Better Name", tags="x"))[0])
-    new_ingredients = apply_edit(recipe, parse_form(typed(ingredients="9 cups oats"))[0])
-    new_servings = apply_edit(recipe, parse_form(typed(servings="8"))[0])
-
-    assert same["nutrition"] == CALCULATED
-    assert new_ingredients["nutrition"] is None
-    assert new_servings["nutrition"] is None
+    assert nutrition_after(CALCULATED, title="Better Name", tags="x") == CALCULATED
+    assert nutrition_after(CALCULATED, ingredients="9 cups oats") is None
+    assert nutrition_after(CALCULATED, servings="8") is None
 
 
 def test_nutrition_the_recipe_states_is_always_kept():
     stated = {**CALCULATED, "status": "stated"}
-    recipe = stored_recipe(nutrition=stated)
 
-    edited = apply_edit(recipe, parse_form(typed(ingredients="9 cups oats", servings="8"))[0])
+    assert nutrition_after(stated, ingredients="9 cups oats", servings="8") == stated
 
-    assert edited["nutrition"] == stated
+
+def test_a_form_without_nutrition_fields_leaves_the_nutrition_alone():
+    recipe = stored_recipe(nutrition=CALCULATED)
+    form = {name: recipe_to_form(recipe)[name] for name in FIELDS}  # as a merge sends
+
+    assert apply_edit(recipe, parse_form(form)[0])["nutrition"] == CALCULATED
+
+
+def nutrition_after(old, **changes):
+    """The nutrition after an edit that typed these form fields over the old recipe's."""
+    recipe = stored_recipe(nutrition=old)
+    cleaned, errors = parse_form({**recipe_to_form(recipe), **changes})
+    assert errors == {}
+    return apply_edit(recipe, cleaned)["nutrition"]
+
+
+def test_typed_nutrition_is_saved_with_net_carbs_worked_out():
+    nutrition = nutrition_after(
+        None, nutrition_calories_kcal="210", nutrition_carbohydrates_g="30", nutrition_fiber_g="4.5"
+    )
+
+    assert nutrition["status"] == "entered"
+    assert nutrition["basis"] == "serving"
+    assert nutrition["servings"] == 4
+    assert nutrition["amounts"] == {
+        "calories_kcal": 210,
+        "carbohydrates_g": 30,
+        "fiber_g": 4.5,
+        "net_carbs_g": 25.5,
+    }
+    again = nutrition_after(nutrition, nutrition_fiber_g="10")
+    assert again["amounts"]["net_carbs_g"] == 20  # follows the numbers it came from
+
+
+def test_typed_net_carbs_are_kept_as_typed():
+    nutrition = nutrition_after(
+        None, nutrition_carbohydrates_g="30", nutrition_fiber_g="5", nutrition_net_carbs_g="12"
+    )
+
+    assert nutrition["amounts"]["net_carbs_g"] == 12
+    assert nutrition["derived_fields"] == []
+
+
+def test_typed_nutrition_replaces_calculated_and_survives_new_ingredients():
+    entered = nutrition_after(CALCULATED, nutrition_calories_kcal="250", ingredients="2 cups oats")
+    later = nutrition_after(entered, ingredients="3 cups oats")
+
+    assert entered["amounts"] == {"calories_kcal": 250}
+    assert later == entered
+
+
+def test_unchanged_numbers_keep_the_record_exactly_though_the_form_rounds_them():
+    exact = {**CALCULATED, "amounts": {"calories_kcal": 200.37, "sodium_mg": None}}
+
+    assert recipe_to_form(stored_recipe(nutrition=exact))["nutrition_calories_kcal"] == "200.4"
+    assert nutrition_after(exact, title="New name") == exact
+
+
+def test_correcting_stated_nutrition_keeps_the_recipes_own_wording():
+    stated = {**CALCULATED, "status": "stated", "stated_text": ["Calories: 200"]}
+
+    corrected = nutrition_after(stated, nutrition_calories_kcal="220")
+
+    assert corrected["status"] == "entered"
+    assert corrected["stated_text"] == ["Calories: 200"]
+
+
+def test_clearing_every_amount_removes_the_nutrition():
+    assert nutrition_after(CALCULATED, nutrition_calories_kcal="") is None
+
+
+@pytest.mark.parametrize("text", ["lots", "-1", "inf", "nan", "1e999"])
+def test_a_nutrition_amount_that_is_not_a_number_is_an_error(text):
+    _, errors = parse_form(typed(nutrition_protein_g=text))
+
+    assert "should be a number" in errors["nutrition"]
 
 
 def test_a_recipe_with_no_nutrition_stays_that_way():

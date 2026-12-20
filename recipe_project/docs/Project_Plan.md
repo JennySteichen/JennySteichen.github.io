@@ -116,7 +116,7 @@ per recipe, with two parts:
 
 - `experience`, how well they know the recipe, set from a dropdown with the
   stored values `made_often`, `made_once`, `recommended` and `to_try`. They show
-  as "Made many times", "Made once", "Someone else made it and recommended it"
+  as "Made many times", "Made once", "Someone else made it"
   and "Want to try". Which of the first two to pick is the person's call; the
   help text says that a recipe made more than once without changes may be "made
   many times", and one that was changed each time may be either.

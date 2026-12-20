@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,144 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,161 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -416,6 +416,18 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-20 — Photo deletion, nutrition by hand, recipe page layout (`feat/add-recipes`)
+
+- **Photos are only needed until the text is corrected** (decided). After each save of a recipe
+  that still has its photo, the page offers to delete it. Nothing is deleted without a click.
+  A deleted photo stays in the backups for up to 45 days.
+- **Nutrition can be typed in** in the edit form, for a serving or the whole recipe. Typed
+  numbers replace calculated or stated ones and stay when the ingredients change. The app
+  still can't calculate them: the USDA data isn't on the server.
+- **Recipe page:** sharing and rating moved to a box on the right (below the recipe on a phone),
+  "Someone else made it" is shorter, and the contributor's "Shown to the family" tick is gone.
+- **Download JSON** is for the recipe's owner only, because the file names the original document.
+
 ### 2026-12-20 — Adding recipes from photos on the server (`feat/add-recipes`)
 
 - **One photo is read at a time,** three wait, one per person (`photo_queue.py`). Reading
@@ -426,8 +438,8 @@ copies or scratch output first; the real folder is only ever read.
 - **The photo kept is now a grey copy,** at most 3,000 px and without the phone's hidden
   details such as location. The original file is not stored.
 - **Tried with the real Tesseract in a browser:** a 6.2 MB phone photo of a cookbook page
-  opened as a draft in 2 seconds with the right title. The page's curve still garbled some
-  ingredient lines, which is what the edit form is for. Six uploads at once gave four drafts
+  opened as a draft in 2 seconds with the right title. The page's two columns and curve left no
+  usable ingredient lines and garbled steps, so that one is mostly retyping. Six uploads at once gave four drafts
   one after another, one "still being read" and one "try again in a minute".
 - **Not done:** a storage limit per person, and recipes on two pages.
 

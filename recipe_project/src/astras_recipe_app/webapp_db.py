@@ -1004,6 +1004,20 @@ def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None
     return row["photo_file"] if row else None
 
 
+def forget_photo(conn: Connection, recipe_id: str, user_id: int) -> str | None:
+    """Detach the photo a recipe was read from; the recipe stays. Only its owner may.
+
+    Returns:
+        The photo's file name, for the caller to delete, or None when there was none to detach.
+    """
+    photo_file = get_photo_file(conn, recipe_id, user_id)
+    conn.execute(
+        "UPDATE recipes SET photo_file = NULL WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
+    )
+    conn.commit()
+    return photo_file
+
+
 def list_sections(conn: Connection, user_id: int) -> list[str]:
     """The sections (meal types) of the recipes this user may see, alphabetically."""
     rows = conn.execute(

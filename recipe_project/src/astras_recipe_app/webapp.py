@@ -32,6 +32,7 @@ current Python interpreter to run the module it just installed)
 Then open http://localhost:8000/ (Cognito allows plain http only for "localhost").
 """
 
+import json
 import logging
 import os
 from collections import defaultdict
@@ -40,7 +41,7 @@ from contextlib import asynccontextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -95,7 +96,7 @@ dev_router = APIRouter()  # the stand-in sign-in; added to the app in dev mode o
 EXPERIENCE_LABELS = {
     "made_often": "Made many times",
     "made_once": "Made once",
-    "recommended": "Someone else made it and recommended it",
+    "recommended": "Someone else made it",
     "to_try": "Want to try",
 }
 LIST_FILTERS = {
@@ -249,7 +250,7 @@ def recipe_list(
 @router.get("/recipes/new", response_class=HTMLResponse)
 def new_recipe_form(request: Request, user: CurrentUser) -> HTMLResponse:
     """The edit form, empty, for typing in a new recipe."""
-    values = dict.fromkeys(recipe_edit.FIELDS, "")
+    values = dict.fromkeys(recipe_edit.FIELDS, "") | recipe_edit.nutrition_to_form(None)
     return edit_page(request, None, user, request.app.state.categories, values)
 
 
@@ -289,12 +290,15 @@ def recipe_detail(
     user: CurrentUser,
     saved: str | None = None,
     merged: str | None = None,
+    photo_deleted: str | None = None,
 ) -> HTMLResponse:
     """One recipe's page.
 
     `?merged=1` (where a merge sends the owner) says the other copy was folded in.
     `?saved=1` (where a save sends the owner) adds a "Saved." note, with anything worth
-    checking in the recipe and a link to edit it again.
+    checking in the recipe and a link to edit it again. If the recipe still has the photo it
+    was read from, the note offers to delete it.
+    `?photo_deleted=1` (where that sends the owner) says the photo is gone.
 
     Raises:
         HTTPException: 404 when there is no recipe with this id, or this user may not see it
@@ -325,6 +329,8 @@ def recipe_detail(
             "family_marks": [m for m in marks if not m["is_owner"]],
             "just_saved": bool(saved) and recipe["is_owner"],
             "just_merged": bool(merged) and recipe["is_owner"],
+            "photo_deleted": bool(photo_deleted) and recipe["is_owner"],
+            "has_photo": webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
             "to_check": to_check,
         },
     )
@@ -355,11 +361,13 @@ def section_choices(request: Request, current: str) -> list[str]:
 
 
 async def typed_fields(request: Request) -> dict[str, str]:
-    """What the person typed in each field of the edit form; blank for a missing one."""
+    """What the person typed in each field of the edit form; blank for a missing one, except
+    that nutrition fields that weren't sent are left out."""
     fields = parse_qs(
         (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
     )
-    return {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    sent = [name for name in recipe_edit.NUTRITION_FORM_FIELDS if name in fields]
+    return {name: (fields.get(name) or [""])[0] for name in (*recipe_edit.FIELDS, *sent)}
 
 
 def edit_page(
@@ -386,6 +394,7 @@ def edit_page(
         {
             "recipe_id": recipe["id"] if recipe else None,
             "recipe_title": recipe["title"] if recipe else None,
+            "nutrition_status": ((recipe or {}).get("nutrition") or {}).get("status"),
             "user": user,
             "sections": sections,
             "values": values,
@@ -673,6 +682,26 @@ def recipe_photo_file(
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="Photo not found")
     return FileResponse(path, media_type=recipe_photo.MEDIA_TYPES.get(path.suffix, "image/jpeg"))
+
+
+@router.post("/recipes/{recipe_id}/photo/delete")
+def delete_photo(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Delete the photo a recipe was read from and keep the recipe; only its owner may."""
+    owned_recipe(conn, recipe_id, user)
+    remove_photo(request, webapp_db.forget_photo(conn, recipe_id, user["id"]))
+    return redirect(f"/recipes/{recipe_id}?photo_deleted=1")
+
+
+@router.get("/recipes/{recipe_id}/json")
+def download_json(recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """The recipe as a JSON file, as it is stored; only its owner may download it, because it
+    names the file the recipe came from."""
+    recipe = owned_recipe(conn, recipe_id, user)
+    return Response(
+        json.dumps(recipe, indent=2, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(recipe_id)}.json"},
+    )
 
 
 @router.post("/recipes/{recipe_id}/visibility")

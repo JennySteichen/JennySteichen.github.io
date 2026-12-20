@@ -27,11 +27,16 @@
     .photo { flex: 1 1 18rem; position: sticky; top: 1rem; }
     .photo img { border: 1px solid #ccc; border-radius: 0.4rem; max-width: 100%; }
     .photo .help { margin-top: 0.3rem; }
+    fieldset { border: 1px solid #ccc; border-radius: 0.4rem; margin: 1.5rem 0 0; padding: 0.25rem 1rem 1rem; }
+    legend { font-weight: 600; padding: 0 0.3rem; }
+    .amounts { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+    .amounts label { font-weight: normal; margin-top: 0.6rem; }
     .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
     button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
   </style>
 </head>
 <body>
+{% from "nutrients_partial.html" import nutrients %}
 <h1>{% if recipe_id %}Edit recipe{% else %}Add a recipe{% endif %}</h1>
 {% if not recipe_id %}
   <p>Only the title, category and one ingredient are needed. Your recipe starts out private: only
@@ -132,6 +137,24 @@
     {{ message('notes') }}
   </div>
 
+  <fieldset id="nutrition" class="{{ state('nutrition') }}">
+    <legend>Nutrition <span class="help">(optional)</span></legend>
+    <p class="help">Fill in what you know and leave the rest blank. Net carbs left blank are worked out from the carbohydrates and fiber when possible.{% if nutrition_status == "calculated" %} These numbers were calculated from the ingredients. If you change the ingredients or servings, they are removed unless you change them too.{% endif %}</p>
+    <label for="nutrition_basis">These amounts are for</label>
+    <select id="nutrition_basis" name="nutrition_basis">
+      {% for value, label in [("serving", "One serving"), ("recipe", "The whole recipe"), ("", "Not sure")] %}<option value="{{ value }}"{% if value == values.nutrition_basis %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <div class="amounts">
+      {% for field, label, unit in nutrients %}
+        <div>
+          <label for="nutrition_{{ field }}">{{ label }}{% if unit %} ({{ unit }}){% endif %}</label>
+          <input type="text" id="nutrition_{{ field }}" name="nutrition_{{ field }}" value="{{ values['nutrition_' ~ field] }}" inputmode="decimal">
+        </div>
+      {% endfor %}
+    </div>
+    {{ message('nutrition') }}
+  </fieldset>
+
   <div class="actions">
     <button type="submit">Save</button>
     <a href="/recipes{% if recipe_id %}/{{ recipe_id }}{% endif %}">Cancel</a>
@@ -141,7 +164,7 @@
 {% if has_photo %}
   <div class="photo">
     <img src="/recipes/{{ recipe_id }}/photo" alt="Your photo of the recipe">
-    <p class="help">Your photo. Only you can see it.</p>
+    <p class="help">Your photo. Only you can see it. After you save, you can delete it.</p>
   </div>
 {% endif %}
 </div>

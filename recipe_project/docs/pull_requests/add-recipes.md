@@ -14,7 +14,9 @@ several at once could run the server out of memory. They now wait in a short lin
 | Reading photos | `photo_reader.py` runs as a separate process for each photo, with a 30-second limit. It is the only code that opens an uploaded file, and it doesn't get the app's secrets |
 | The line | `photo_queue.py`: one photo read at a time, three waiting, one per person, and nobody waits over 60 seconds. Anyone turned away keeps their chosen section and is told why (429 or 503) |
 | Upload page | `static/upload.js` shrinks the photo to 3,000 px in grey before sending and shows "Reading your photo…". If that fails, the original is sent |
-| What is kept | A grey JPEG made from the picture, without the phone's hidden details such as location, instead of the original file |
+| What is kept | A grey JPEG made from the picture, without the phone's hidden details such as location, instead of the original file. Each time the owner saves the recipe they are offered to delete it |
+| Nutrition by hand | The edit form has the nutrition amounts. Typed numbers (status `entered` in the schema) replace calculated or stated ones and stay when the ingredients change |
+| Recipe page | Sharing and rating sit in a box to the right of the recipe, below it on a phone. The links read Edit, Merge, Delete, Download JSON (owner only) and Print/Save PDF |
 | Server files | Nginx allows 16 MB and 100 seconds for `/upload` only; the service gets 550 MB and survives its photo helper being stopped; `photo_upload` is on; Tesseract joins the install steps |
 
 ## Reviewing
@@ -26,7 +28,7 @@ several at once could run the server out of memory. They now wait in a short lin
 
 ## Testing
 
-- 1,144 tests pass, including one with the real Tesseract, with 93% coverage (80% floor). ruff
+- 1,161 tests pass, including one with the real Tesseract, with 93% coverage (80% floor). ruff
   and ty are clean.
 - In headless Edge with the server's content policy: a real 6.2 MB phone photo became a draft
   beside its photo, a file that isn't a photo was refused, and the Back button left the page usable.

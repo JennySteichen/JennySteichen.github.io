@@ -11,13 +11,15 @@ Two kinds of problem, so a person is never stuck:
 - warnings are said plainly but the recipe still saves: no steps, a title that looks like a
   heading or page header. Servings may always be left blank.
 
-Nutrition is not recalculated here (the app doesn't load the USDA data). A calculated
-nutrition record stops being true when the ingredients or servings change, so it is
-dropped and the page says "not available" until nutrition is calculated again; nutrition
-the recipe itself stated is kept.
+Nutrition is not recalculated here (the app doesn't load the USDA data), but the person can
+type it in. Typed numbers replace whatever was there and are kept from then on. A calculated
+nutrition record stops being true when the ingredients or servings change, so unless its
+numbers were changed too it is dropped, and the page says "not available"; nutrition the
+recipe itself stated is kept.
 """
 
 import copy
+import math
 import re
 from typing import Any
 
@@ -28,6 +30,7 @@ from astras_recipe_app.ingredient_parsing import (
 )
 from astras_recipe_app.recipe_ingest import compute_content_hash, generate_id
 from astras_recipe_app.schema_validator import validate_recipe
+from astras_recipe_app.stated_nutrition import NUTRIENT_FIELDS, derive_net_carbs
 
 FIELDS = (
     "title",
@@ -41,6 +44,11 @@ FIELDS = (
     "instructions",
     "notes",
 )
+# The nutrition part of the form. A form without these fields leaves the nutrition alone.
+NUTRITION_BASIS = "nutrition_basis"
+NUTRITION_FORM_FIELDS = (NUTRITION_BASIS, *(f"nutrition_{name}" for name in NUTRIENT_FIELDS))
+BASES = ("serving", "recipe")
+ENTERED_METHOD = "typed in by the recipe's owner"
 MAX_CREDIT_CHARACTERS = 300
 MAX_TITLE_WORDS_FOR_PAGE_HEADER = 3
 LONG_TITLE_CHARACTERS = 80
@@ -74,7 +82,24 @@ def recipe_to_form(recipe: dict[str, Any]) -> dict[str, str]:
         "ingredients": "\n".join(ingredient_lines),
         "instructions": "\n".join(recipe.get("instructions") or []),
         "notes": recipe.get("notes") or "",
+        **nutrition_to_form(recipe.get("nutrition")),
     }
+
+
+def nutrition_to_form(nutrition: dict[str, Any] | None) -> dict[str, str]:
+    """The nutrition as the form shows it, to one decimal; "serving" when there is none yet.
+
+    Net carbs worked out from the other numbers are left blank, so that they are worked out
+    again when those change.
+    """
+    nutrition = nutrition or {}
+    amounts = nutrition.get("amounts") or {}
+    derived = nutrition.get("derived_fields") or []
+    form = {NUTRITION_BASIS: (nutrition.get("basis") or "") if amounts else BASES[0]}
+    for name in NUTRIENT_FIELDS:
+        value = None if name in derived else amounts.get(name)
+        form[f"nutrition_{name}"] = _number_text(None if value is None else round(value, 1))
+    return form
 
 
 def _lines(text: str) -> list[str]:
@@ -93,10 +118,22 @@ def _parse_number(text: str, label: str, errors: dict[str, str], key: str) -> fl
         number = float(text)
     except ValueError:
         number = -1.0
-    if number < 0 or number != number:  # not a number, or negative
+    if number < 0 or not math.isfinite(number):  # not a usable number, or negative
         errors[key] = f"{label} should be a number, like 4. Leave it blank if you don't know."
         return None
     return int(number) if number.is_integer() else number
+
+
+def _parse_nutrition(fields: dict[str, str], errors: dict[str, str]) -> dict[str, Any]:
+    """The typed nutrition: its `basis` and the `amounts` filled in (none when all are blank)."""
+    amounts = {}
+    for name in NUTRIENT_FIELDS:
+        text = fields.get(f"nutrition_{name}", "")
+        number = _parse_number(text, "Each nutrition amount", errors, "nutrition")
+        if number is not None:
+            amounts[name] = number
+    basis = fields.get(NUTRITION_BASIS)
+    return {"basis": basis if amounts and basis in BASES else None, "amounts": amounts}
 
 
 def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
@@ -104,7 +141,8 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
 
     Returns:
         The cleaned values (title, servings, time, tags, ingredients as parsed entries,
-        instructions, notes) and the errors by field name; empty errors mean it can be saved.
+        instructions, notes, and nutrition if the form had it) and the errors by field name;
+        empty errors mean it can be saved.
     """
     errors: dict[str, str] = {}
     title = " ".join(fields.get("title", "").split())
@@ -152,6 +190,8 @@ def parse_form(fields: dict[str, str]) -> tuple[dict[str, Any], dict[str, str]]:
         "instructions": _lines(fields.get("instructions", "")),
         "notes": fields.get("notes", "").strip() or None,
     }
+    if any(name in fields for name in NUTRITION_FORM_FIELDS):
+        cleaned["nutrition"] = _parse_nutrition(fields, errors)
     return cleaned, errors
 
 
@@ -207,10 +247,49 @@ def warnings_for(values: dict[str, Any]) -> dict[str, str]:
     return found
 
 
-def _nutrition_after_edit(old: dict[str, Any], new: dict[str, Any]) -> dict[str, Any] | None:
-    """Nutrition stated in the recipe stays; a calculated record only stays if what it was
-    worked out from (the ingredients and servings) is unchanged."""
+def _entered_nutrition(
+    old: dict[str, Any] | None, new: dict[str, Any], typed: dict[str, Any]
+) -> dict[str, Any] | None:
+    """The nutrition record for what the person typed, or None when they cleared it.
+
+    Args:
+        old: The record it replaces; its own wording is kept.
+        new: The edited recipe, for its servings and ingredients.
+        typed: The basis and amounts from `_parse_nutrition`.
+    """
+    amounts = dict(typed["amounts"])
+    if not amounts:
+        return None
+    lines = [*(ing["raw_text"] for ing in new["ingredients"]), *new["instructions"]]
+    net_carbs = derive_net_carbs(amounts, "\n".join(lines))
+    if net_carbs is not None:
+        amounts["net_carbs_g"] = net_carbs
+    old = old or {}
+    record = {
+        "status": "entered",
+        "basis": typed["basis"],
+        "basis_label": old.get("basis_label") if old.get("basis") == typed["basis"] else None,
+        "servings": new["servings"],
+        "amounts": {name: amounts[name] for name in NUTRIENT_FIELDS if name in amounts},
+        "derived_fields": [] if net_carbs is None else ["net_carbs_g"],
+        "method": ENTERED_METHOD,
+        "excluded_ingredients": [],
+        "unmatched_ingredients": [],
+    }
+    if old.get("stated_text"):
+        record["stated_text"] = old["stated_text"]
+    return record
+
+
+def _nutrition_after_edit(
+    old: dict[str, Any], new: dict[str, Any], typed: dict[str, Any] | None
+) -> dict[str, Any] | None:
+    """Nutrition the person changed in the form replaces what was there. Otherwise, nutrition
+    stated in the recipe or typed in earlier stays; a calculated record only stays if what it
+    was worked out from (the ingredients and servings) is unchanged."""
     nutrition = old.get("nutrition")
+    if typed is not None and typed != _parse_nutrition(nutrition_to_form(nutrition), {}):
+        return _entered_nutrition(nutrition, new, typed)
     if nutrition is None or nutrition.get("status") != "calculated":
         return nutrition
     same_ingredients = [i["raw_text"] for i in old["ingredients"]] == [
@@ -238,7 +317,7 @@ def apply_edit(old: dict[str, Any], cleaned: dict[str, Any]) -> dict[str, Any]:
     for optional in ("credit", "notes"):  # only recipes that have one carry the field
         if cleaned[optional] is not None or optional in recipe:
             recipe[optional] = cleaned[optional]
-    recipe["nutrition"] = _nutrition_after_edit(old, recipe)
+    recipe["nutrition"] = _nutrition_after_edit(old, recipe, cleaned.get("nutrition"))
     recipe["content_hash"] = compute_content_hash(recipe)
     problems = validate_recipe(recipe)
     if problems:

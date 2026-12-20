@@ -10,7 +10,11 @@
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
       line-height: 1.5;
       margin: 2rem;
-      max-width: 800px;
+      max-width: {{ '1060px' if user else '800px' }};
+    }
+
+    a {
+      color: #1a5f3f;
     }
 
     h1 {
@@ -118,81 +122,98 @@
     }
 
     .danger { color: #b3261e; }
-    .sharing {
-      align-items: center;
-      background: #f3f6f4;
-      border-radius: 0.5rem;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.75rem;
-      justify-content: space-between;
-      margin-bottom: 1.5rem;
-      padding: 0.75rem 1rem;
-    }
 
-    .sharing.private {
-      background: #fdf3e3;
-    }
-
-    .sharing form {
-      margin: 0;
-    }
-
-    .sharing button {
-      background: #1a5f3f;
-      border: 0;
-      border-radius: 0.4rem;
-      color: #fff;
-      cursor: pointer;
-      font: inherit;
-      padding: 0.6rem 1.1rem;
-    }
-
-    .marks {
+    /* The recipe, with the family settings in a box on its right; under it on a phone. */
+    .side {
+      align-self: start;
       background: #f7f7f2;
       border-radius: 0.5rem;
-      margin-bottom: 1.5rem;
-      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      padding: 0.9rem 1rem;
     }
 
-    .marks h2 {
+    .side h2 {
       border: 0;
-      font-size: 1.1rem;
+      font-size: 1rem;
+      margin: 0 0 0.4rem;
+      padding: 0;
+    }
+
+    .side p {
       margin: 0 0 0.5rem;
     }
 
+    .side .sharing {
+      border-bottom: 1px solid #ddd;
+      margin-bottom: 0.9rem;
+      padding-bottom: 0.9rem;
+    }
+
     .mark-row {
-      align-items: center;
-      display: flex;
-      flex-wrap: wrap;
-      gap: 0.4rem 0.75rem;
-      margin-bottom: 0.4rem;
+      margin-bottom: 0.6rem;
     }
 
-    .marks label {
-      margin: 0;
+    .side label {
+      display: block;
     }
 
-    .marks select {
+    .side select {
+      box-sizing: border-box;
       font: inherit;
-      max-width: 100%;
+      margin: 0.2rem 0;
       padding: 0.35rem;
+      width: 100%;
     }
 
-    .marks .check {
-      color: #444;
-      font-size: 0.9rem;
-    }
-
-    .marks button {
+    .side button,
+    .saved button {
       background: #1a5f3f;
-      border: 0;
+      border: 1px solid #1a5f3f;
       border-radius: 0.4rem;
       color: #fff;
       cursor: pointer;
       font: inherit;
-      margin-top: 0.75rem;
-      padding: 0.6rem 1.1rem;
+      padding: 0.4rem 0.9rem;
+    }
+
+    .sharing.shared button,
+    .saved button {
+      background: #fff;
+      color: #1a5f3f;
+    }
+
+    .photo-question {
+      align-items: center;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.5rem 1rem;
+      margin-top: 0.5rem;
+    }
+
+    h1 {
+      margin-top: 0;
+    }
+
+    @media screen and (min-width: 701px) {
+      .layout.with-side {
+        column-gap: 2.5rem;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 15rem;
+      }
+
+      .to-side {
+        display: none;
+      }
+    }
+
+    @media (max-width: 700px) {
+      body {
+        margin: 1.25rem;
+      }
+
+      .side {
+        margin-top: 2rem;
+      }
     }
 
     .family-marks li {
@@ -207,11 +228,6 @@
       white-space: pre-line;
     }
 
-    .sharing.shared button {
-      background: #fff;
-      border: 1px solid #1a5f3f;
-      color: #1a5f3f;
-    }
   </style>
 </head>
 <body>
@@ -220,8 +236,8 @@
 <div class="top-links no-print">
   <a class="back" href="/recipes">&larr; All recipes</a>
   <span>
-    {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a> &middot; <a href="/recipes/{{ recipe.id }}/merge">Merge</a> &middot; <a class="danger" href="/recipes/{{ recipe.id }}/delete">Delete</a> &middot; {% endif %}
-    <button type="button" class="link-button" data-print>Print or save as PDF</button>
+    {% if recipe.is_owner %}<a href="/recipes/{{ recipe.id }}/edit">Edit</a> &middot; <a href="/recipes/{{ recipe.id }}/merge">Merge</a> &middot; <a class="danger" href="/recipes/{{ recipe.id }}/delete">Delete</a> &middot; <a href="/recipes/{{ recipe.id }}/json">Download JSON</a> &middot; {% endif %}
+    <button type="button" class="link-button" data-print>Print/Save PDF</button>
     <script src="/static/print.js" defer></script>
   </span>
 </div>
@@ -239,11 +255,23 @@
   {% if to_check %}
     A few things to check:
     <ul>{% for message in to_check.values() %}<li>{{ message }}</li>{% endfor %}</ul>
-    <a href="/recipes/{{ recipe.id }}/edit">Edit recipe</a>
+    <a href="/recipes/{{ recipe.id }}/edit">Edit</a>
+  {% endif %}
+  {% if has_photo %}
+    <form class="photo-question" method="post" action="/recipes/{{ recipe.id }}/photo/delete">
+      <span>Done with the photo? If the recipe is right, you don't need it anymore. This can't be undone.</span>
+      <button type="submit">Delete the photo</button>
+    </form>
   {% endif %}
 </div>
 {% endif %}
 
+{% if photo_deleted %}
+<div class="saved no-print"><strong>Photo deleted.</strong> The recipe is still here.</div>
+{% endif %}
+
+<div class="layout{% if user %} with-side{% endif %}">
+<main>
 <h1>{{ recipe.title }}</h1>
 
 <div class="meta">
@@ -251,64 +279,13 @@
   {% if recipe.servings %} · Servings: {{ recipe.servings }}{% endif %}
   {% if recipe.tags %} · {{ recipe.tags | join(", ") }}{% endif %}
   {% if recipe.credit %}<br>Source: {{ recipe.credit }}{% endif %}
-</div>
-
-{% if user %}
-  {% if recipe.is_owner %}
-    <div class="no-print sharing {{ 'shared' if recipe.visibility == 'family' else 'private' }}">
-      {% if recipe.visibility == "family" %}
-        <span><strong>Shared:</strong> everyone in the family can see this recipe.</span>
-        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
-          <input type="hidden" name="visibility" value="private">
-          <button type="submit">Make private</button>
-        </form>
-      {% else %}
-        <span><strong>Private:</strong> only you can see this recipe.</span>
-        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
-          <input type="hidden" name="visibility" value="family">
-          <button type="submit">Share with the family</button>
-        </form>
-      {% endif %}
-    </div>
-  {% elif recipe.owner %}
-    <p class="meta no-print">Shared by {{ recipe.owner }}{% if contributor_mark %} ({{ experience_labels[contributor_mark.experience] }}){% endif %}.</p>
+  {% if user %}
+    <span class="no-print">
+      {% if not recipe.is_owner and recipe.owner %}<br>Shared by {{ recipe.owner }}{% if contributor_mark %} ({{ experience_labels[contributor_mark.experience] }}){% endif %}{% endif %}
+      <span class="to-side"><br><a href="#side">{% if recipe.is_owner %}{{ "Shared" if recipe.visibility == "family" else "Private" }} &middot; change sharing or rating{% else %}Your rating{% endif %}</a></span>
+    </span>
   {% endif %}
-{% endif %}
-
-{% if user %}
-<section class="marks no-print">
-  <h2>Your rating</h2>
-  <form method="post" action="/recipes/{{ recipe.id }}/mark">
-    <div class="mark-row">
-      <label for="experience" title="Made it more than once without changing anything? Choose Made many times. If you changed it each time, either fits; it's your call.">How well do you know this recipe?</label>
-      <select id="experience" name="experience">
-        <option value="">Not set</option>
-        {% for value, label in experience_choices %}
-          <option value="{{ value }}"{% if my_mark and my_mark.experience == value %} selected{% endif %}>{{ label }}</option>
-        {% endfor %}
-      </select>
-      {% if recipe.is_owner %}
-        <label class="check"><input type="checkbox" checked disabled> Shown to the family</label>
-      {% else %}
-        <label class="check"><input type="checkbox" name="experience_public"{% if my_mark and my_mark.experience_public %} checked{% endif %}> Show this to the family</label>
-      {% endif %}
-    </div>
-    {% if not recipe.is_owner %}
-      <div class="mark-row">
-        <label for="stars">Stars</label>
-        <select id="stars" name="stars">
-          <option value="">Not rated</option>
-          {% for n in [5, 4, 3, 2, 1] %}
-            <option value="{{ n }}"{% if my_mark and my_mark.stars == n %} selected{% endif %}>{{ n|stars }} ({{ n }})</option>
-          {% endfor %}
-        </select>
-        <label class="check"><input type="checkbox" name="stars_public"{% if my_mark and my_mark.stars_public %} checked{% endif %}> Show my stars to the family</label>
-      </div>
-    {% endif %}
-    <button type="submit">Save</button>
-  </form>
-</section>
-{% endif %}
+</div>
 
 <section>
   <h2>Ingredients</h2>
@@ -398,10 +375,11 @@
 </section>
 {% endif %}
 
+{% from "nutrients_partial.html" import nutrients %}
 {% set n = recipe.nutrition %}
 <section class="nutrition">
   <h2>Nutrition</h2>
-  {% if n and n.status in ("stated", "calculated") and n.amounts %}
+  {% if n and n.status in ("stated", "entered", "calculated") and n.amounts %}
     <p class="nutrition-basis">
       {% if n.basis == "recipe" %}
         Per recipe (the whole recipe{% if n.status == "calculated" %}; the number of servings isn't given{% endif %})
@@ -412,17 +390,7 @@
       {% endif %}
     </p>
     <table class="nutrition-amounts">
-      {% for field, label, unit in [
-          ("calories_kcal", "Calories", ""),
-          ("fat_g", "Fat", "g"),
-          ("saturated_fat_g", "Saturated fat", "g"),
-          ("sodium_mg", "Sodium", "mg"),
-          ("carbohydrates_g", "Carbohydrates", "g"),
-          ("fiber_g", "Fiber", "g"),
-          ("sugar_alcohols_g", "Sugar alcohols", "g"),
-          ("net_carbs_g", "Net carbs", "g"),
-          ("protein_g", "Protein", "g"),
-        ] %}
+      {% for field, label, unit in nutrients %}
         {% if field in n.amounts %}
           <tr>
             <th scope="row">{{ label }}</th>
@@ -433,22 +401,81 @@
     </table>
     {% if n.status == "stated" %}
       <p class="meta">As given in the recipe.</p>
-      {% if n.stated_text %}
-        <details class="meta">
-          <summary>As written</summary>
-          {% for line in n.stated_text %}<div>{{ line }}</div>{% endfor %}
-        </details>
-      {% endif %}
+    {% elif n.status == "entered" %}
+      <p class="meta">Entered by hand.</p>
     {% else %}
       <p class="meta">Calculated from USDA FoodData Central.</p>
+    {% endif %}
+    {% if n.stated_text %}
+      <details class="meta">
+        <summary>As written</summary>
+        {% for line in n.stated_text %}<div>{{ line }}</div>{% endfor %}
+      </details>
     {% endif %}
     {% if n.excluded_ingredients %}
       <p class="meta">Not included: {{ n.excluded_ingredients | join("; ") }}</p>
     {% endif %}
   {% else %}
-    <p>Nutrition information not available.</p>
+    <p>Nutrition information not available.{% if user and recipe.is_owner %} <a class="no-print" href="/recipes/{{ recipe.id }}/edit#nutrition">Add it</a>{% endif %}</p>
   {% endif %}
 </section>
+
+</main>
+
+{% if user %}
+<aside class="side no-print" id="side">
+  {% if recipe.is_owner %}
+    <div class="sharing {{ 'shared' if recipe.visibility == 'family' else 'private' }}">
+      {% if recipe.visibility == "family" %}
+        <h2>Shared</h2>
+        <p>Everyone in the family can see this recipe.</p>
+        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
+          <input type="hidden" name="visibility" value="private">
+          <button type="submit">Make private</button>
+        </form>
+      {% else %}
+        <h2>Private</h2>
+        <p>Only you can see this recipe.</p>
+        <form method="post" action="/recipes/{{ recipe.id }}/visibility">
+          <input type="hidden" name="visibility" value="family">
+          <button type="submit">Share with the family</button>
+        </form>
+      {% endif %}
+    </div>
+  {% endif %}
+  <section class="marks">
+    <h2>Your rating</h2>
+    <form method="post" action="/recipes/{{ recipe.id }}/mark">
+      <div class="mark-row">
+        <label for="experience" title="Made it more than once without changing anything? Choose Made many times. If you changed it each time, either fits; it's your call.">How well do you know this recipe?</label>
+        <select id="experience" name="experience">
+          <option value="">Not set</option>
+          {% for value, label in experience_choices %}
+            <option value="{{ value }}"{% if my_mark and my_mark.experience == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        {% if not recipe.is_owner %}
+          <label><input type="checkbox" name="experience_public"{% if my_mark and my_mark.experience_public %} checked{% endif %}> Show this to the family</label>
+        {% endif %}
+      </div>
+      {% if not recipe.is_owner %}
+        <div class="mark-row">
+          <label for="stars">Stars</label>
+          <select id="stars" name="stars">
+            <option value="">Not rated</option>
+            {% for n in [5, 4, 3, 2, 1] %}
+              <option value="{{ n }}"{% if my_mark and my_mark.stars == n %} selected{% endif %}>{{ n|stars }} ({{ n }})</option>
+            {% endfor %}
+          </select>
+          <label><input type="checkbox" name="stars_public"{% if my_mark and my_mark.stars_public %} checked{% endif %}> Show my stars to the family</label>
+        </div>
+      {% endif %}
+      <button type="submit">Save</button>
+    </form>
+  </section>
+</aside>
+{% endif %}
+</div>
 
 {% include "disclaimer_partial.html" %}
 </body>
