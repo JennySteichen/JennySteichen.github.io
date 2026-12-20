@@ -9,7 +9,7 @@ done, what's partial, what's not started, and every bug caught along the way
 
 ## Progress Snapshot
 
-_Last updated: 2026-12-18. Steps as in the [roadmap](Project_Plan.md#roadmap); the
+_Last updated: 2026-12-19. Steps as in the [roadmap](Project_Plan.md#roadmap); the
 plan's earlier seven phases were replaced by it on 2026-12-13._
 
 | Step | Status | Notes |
@@ -17,13 +17,13 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 1. Recipe import and browsing | 🟢 Done, PR not merged | Branch `feat/recipe_project` (foundation PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
 | 2. Ingredients and nutrition | 🟢 Done, PR waiting on review | Branch `feat/nutrition-info`. Nutrition stated, calculated (every counted ingredient known) or unavailable; most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
 | 3. Menu documents | 🟢 Done, PR waiting on review | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
-| 4. Family app online | 🟡 In progress | The parts that need no AWS are built on branch `feat/user-features` (description in `docs/pull_requests/user-features.md`): owners and sharing, a stand-in sign-in, experience and stars, print, edit, photo upload, categories, delete and merge. Still to do without AWS: help page, diet tags and profile, fridge search, Quick filter, unknown-ingredient list. Hosting on branch `feat/hosting` (description in `docs/pull_requests/hosting.md`): the sign-in prototype is live over HTTPS with Cognito sign-in, test users only (2026-12-18). Still to do: the real app on Cognito sign-in, Google sign-in, Admin B's access, backups. |
+| 4. Family app online | 🟡 In progress | The parts that need no AWS are built on branch `feat/user-features` (description in `docs/pull_requests/user-features.md`): owners and sharing, a stand-in sign-in, experience and stars, print, edit, photo upload, categories, delete and merge. Still to do without AWS: help page, diet tags and profile, fridge search, Quick filter, unknown-ingredient list. Hosting on branch `feat/hosting` (description in `docs/pull_requests/hosting.md`): the sign-in prototype is live over HTTPS with Cognito sign-in, test users only (2026-12-18). Google sign-in works, and the recipe app has the Cognito sign-in but is not on the server yet (2026-12-19). Still to do: backups to S3, the recipe app's server files, Admin B's access (put off). |
 | 5. Menus in the app | 🔴 Not started | Includes menus by day and meal, deferred 2026-12-13. |
 | 6. Recipe data cleanup | 🟡 Ongoing | See the follow-up lists below. |
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,019 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,068 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -47,9 +47,11 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   The PR stacks on the earlier ones, which still wait for review.
 - **Hosting** (branch `feat/hosting`, from `feat/user-features`; description
   in `docs/pull_requests/hosting.md`): the sign-in prototype is live with test
-  users (2026-12-18). Left: open the PR; Admin B's SSH key and console access;
-  Google sign-in; move the real app to Cognito sign-in and the new sessions;
-  backups and a restore drill; install the traffic limits. No real
+  users (2026-12-18). The recipe app has the Cognito sign-in (2026-12-19). Left: try it
+  with the real pool; backups to S3 and a restore drill; the recipe app's
+  server files (`categories.yaml` must sit beside the server's config, and
+  Nginx's content policy blocks the print button's inline script); open the
+  PR; Admin B's SSH key and console access, put off for now. No real
   recipe or family member until those are done (the prototype exception in
   `Hosting_Decision_Plan.md`).
 
@@ -413,7 +415,7 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
-### 2026-12-19 — Traffic limits and privacy policy (`feat/hosting`)
+### 2026-12-19 — Traffic limits, privacy policy and the recipe app's sign-in (`feat/hosting`)
 
 - **Traffic limits, hourly instead of a constant slow speed.** The server counts everything it
   sends and receives once a minute. Past 2 GB in an hour the Tunnel pauses until the next hour;
@@ -421,6 +423,13 @@ copies or scratch output first; the real folder is only ever read.
   replaces the planned 4 Mbit/s cap, which would have made every photo slow, and the cutoff
   planned for after launch. If the check fails, the site goes offline rather than run uncounted.
 - **Privacy policy** at `/privacy`, public, for Google sign-in.
+- **Google sign-in works** on the prototype.
+- **The recipe app has the Cognito sign-in.** The prototype's sign-in pages, request limits and
+  forged-post check moved to `signin_routes.py`, which both apps use. `auth.mode` is `cognito` or
+  `dev`; the app doesn't start without one, or with `dev` and a server's settings, and the
+  stand-in's pages don't exist in `cognito` mode.
+- **Decided:** this goes in the hosting PR, whose review waits for it; backups go to S3; Admin B's
+  access is put off.
 
 ### 2026-12-17 to 18 — Hosting and the sign-in prototype (`feat/hosting`)
 

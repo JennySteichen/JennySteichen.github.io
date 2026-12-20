@@ -39,7 +39,7 @@ Dec 21. The real choice is where each *piece* lives.
 | Sign-in | Cognito (Google, Microsoft, email and password) | Cloudflare Access (Google, Microsoft, emailed one-time code) | The one-time code helps relatives with no Google or Microsoft account. Access is free for small groups, but confirm the current limit. |
 | App server | Lightsail | A small server anywhere: Lightsail, another VPS, or a home machine behind a Cloudflare Tunnel | Cloudflare has no plain server for Python plus SQLite. |
 | HTTPS | Let's Encrypt on Nginx | Cloudflare provides it, with a Tunnel needing no open ports | Less to maintain. |
-| Backups | S3 | Cloudflare R2 (or S3) | Either works. R2 has no download fees. |
+| Backups | S3 | Cloudflare R2 (or S3) | Either works. R2 has no download fees. **S3 chosen Dec 19.** |
 | Second admin | IAM or Identity Center user with MFA | Cloudflare account member with MFA, plus SSH to the server | Both work. |
 
 **Chosen (after the Dec 17 review): a mix.**
@@ -50,7 +50,7 @@ Dec 21. The real choice is where each *piece* lives.
 | Front door | Cloudflare HTTPS, DDoS protection and rate limiting, through a Cloudflare Tunnel. The server has no open web ports. |
 | Sign-in | **Amazon Cognito**: Google plus email sign-in for relatives with no Google account. Self-registration off, SMS off, an admin approves each person. |
 | App server | Lightsail, in Virginia (`us-east-1`). Upgrade from 512 MB to **1 GB** for headroom (memory test in section 6). |
-| Backups | Cloudflare R2 or Amazon S3, in a private bucket of their own. Nightly, kept 30 days. An alert if backups grow to several GB. |
+| Backups | Amazon S3 (chosen Dec 19), in a private bucket of their own. Nightly, kept 30 days. An alert if backups grow to several GB. |
 
 **Why Cognito and not Cloudflare Access:** Access is built for companies guarding internal
 tools, not for a family app with its own users, and its free plan ends at 50 users. The app
@@ -148,8 +148,8 @@ replace it at the same address), following [deploy/README.md](../deploy/README.m
   admin sets a temporary password instead. Nginx needs a restart, not a reload, to close the
   default site's port 80.
 
-Still to do for the prototype: Admin B's SSH key and console access, and Google sign-in in
-Cognito. Steps 5 to 10 below still apply before any real recipe or family member.
+**Dec 19:** Google sign-in works. The recipe app can use the same Cognito sign-in (step 4), but
+is not on the server yet. Admin B's SSH key and console access are put off for now. Steps 5 to 10 below still apply before any real recipe or family member.
 
 1. **Done Dec 17:** domain registered with Cloudflare, DNSSEC active.
 2. **Server:** create the Lightsail server. Add Admin B with MFA. Set the budget alerts.
@@ -164,7 +164,7 @@ Cognito. Steps 5 to 10 below still apply before any real recipe or family member
    Add the check that refuses to start in production with the stand-in on.
 5. **Protection:** layers 3 to 7: Nginx limits, app limits, the hourly and monthly traffic
    limits with their usage counters, and alerts to both admins.
-6. **Backups:** nightly backup to R2, then a **restore drill**: restore last night's backup
+6. **Backups:** nightly backup to S3, then a **restore drill**: restore last night's backup
    to a scratch copy and open a recipe from it. A backup that has not been restored is not
    a backup.
 7. **Go public:** connect the Cloudflare Tunnel and turn on the Cloudflare edge rules
@@ -181,8 +181,7 @@ Cognito. Steps 5 to 10 below still apply before any real recipe or family member
   That leaves room for the OCR numbers in section 6. PDF generation has not been measured yet.
 - **Answered Dec 18: transfer allowance.** 2,048 GB (2 TB) a month, so the traffic
   limits are 2 GB an hour and 1.5 TB a month (section 5, layers 5 to 7).
-- **Backup size alert.** Decide how to get an alert when backups grow to several GB, in
-  whichever of R2 or S3 we use.
+- **Backup size alert.** Decide how to get an alert when backups grow to several GB, in S3.
 - Which relatives have no Google or Microsoft account? They will use email sign-in, but it
   is still worth knowing before the invite.
 - Do we want a "request access" page, or do relatives ask an admin directly?

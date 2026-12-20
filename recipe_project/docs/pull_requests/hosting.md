@@ -1,12 +1,12 @@
-# Draft pull request: Hosting and the sign-in prototype
+# Draft pull request: Hosting and Cognito sign-in
 
 Base branch: `feat/user-features` (this PR is stacked on the user-features PR; merge that first).
 
-This PR decides where the family app is hosted and puts the first piece of it on the internet: a
-sign-in-only prototype. Two test users sign in through AWS Cognito, wait until an admin approves
-them on the server, and then see a greeting. The sign-in, session and approval code is written
-once in the app package, so the real app later uses the same parts in place of the stand-in
-sign-in. The prototype has its own database and holds no recipes.
+This PR decides where the family app is hosted, puts a sign-in-only prototype on the internet,
+and moves the recipe app to the same sign-in. People sign in through AWS Cognito, with an email
+or a Google account, and wait until an admin approves them on the server. The sign-in, session
+and approval code is written once and both apps use it. The prototype has its own database and
+holds no recipes; the recipe app is not on the server yet.
 
 ## What changed
 
@@ -20,18 +20,22 @@ sign-in. The prototype has its own database and holds no recipes.
 | Request limits | `rate_limits.py`: per-address and overall limits per minute for sign-in attempts and refused requests, answered with 429 and Retry-After. The visitor's address comes from `CF-Connecting-IP` only when that is configured and the request came from the server itself | 1ee69c2 |
 | Server files | `deploy/`: a locked-down systemd service and an Nginx site, both listening only on the server, the server config and settings templates, the `family-recipes-users` approval command, and an install, update and rollback guide. `tests/deploy_test.py` guards the safety settings | 86665ef, 61777c9 |
 | Privacy | A public privacy policy at `/privacy`, which Google sign-in links to | 762ffc4 |
-| Traffic limits | `deploy/family_recipes_traffic.py`, run every minute: pauses the Tunnel past 2 GB in an hour or 1.5 TB in a month, and caps sending at 50 Mbit/s, so the server stays inside its 2 TB allowance | (the last commit) |
+| Traffic limits | `deploy/family_recipes_traffic.py`, run every minute: pauses the Tunnel past 2 GB in an hour or 1.5 TB in a month, and caps sending at 50 Mbit/s, so the server stays inside its 2 TB allowance | 2c41d67 |
+| Recipe app sign-in | `signin_routes.py` holds the sign-in pages, request limits and forged-post check, moved out of the prototype. `webapp.py` uses them when `auth.mode` is `cognito`; the stand-in routes are added only when it is `dev`. A signed-out visitor gets a welcome page at `/` and a 401 page elsewhere | (the last commits) |
 | Docs | The prototype's status and the answered questions in the hosting plan, the Plan_Log entry, and this description | ebcea2d, 6a1ba88 |
 
 ## Reviewing
 
-Read it commit by commit. Three places deserve the closest look:
+Read it commit by commit. Four places deserve the closest look:
 
 - **Who gets in.** `webapp_db.user_for_identity` (a new identity is always unapproved and never
   an admin), `webapp_db.session_user` (no session for an unapproved user) and `manage_users`
   (the only way to approve someone or make them an admin: on the server, over SSH).
 - **The token checks** in `cognito_auth.verify_id_token` and `finish_login`. The tests sign
   tokens with a test key and try each way one can be wrong.
+- **Which sign-in runs.** `auth.sign_in_mode`: no mode, an unknown one, or `dev` with a server's
+  settings stops the app from starting. `tests/webapp_signin_test.py` requests every page of the
+  recipe app without a sign-in and expects a 401.
 - **Which address is counted.** `rate_limits.client_address` believes `CF-Connecting-IP` only
   when the setting names it and the request came from the server itself. The service runs
   uvicorn with `--no-proxy-headers` so uvicorn does not rewrite the address first, and Nginx
@@ -49,15 +53,21 @@ Read it commit by commit. Three places deserve the closest look:
 
 ## Behavior that changes
 
-- **The real app is unchanged:** it still uses the stand-in sign-in. Moving it to Cognito
-  sign-in and the new sessions is the next step.
+- **The recipe app needs `auth.mode`.** Without it the app used to start and let nobody sign in;
+  now it doesn't start. Setups with `auth.mode: dev` work as before.
+- **With `cognito`,** a first sign-in never takes over an existing user, even with the same name
+  or email. An admin runs `manage_users link` to give someone the recipes already here.
+- **The API docs pages (`/docs`) are off** in the recipe app too.
 - **A new user is not approved.** Signing in for the first time creates a user who sees
   "Waiting for approval" until an admin approves them on the server.
 
 ## How it was checked
 
-- **Tests:** 1,019 pass and 1 is skipped (it needs `tesseract` on the path, as before), with
-  92.7% coverage (80% floor).
+- **Tests:** 1,068 pass and 1 is skipped (it needs `tesseract` on the path, as before), with
+  93% coverage (80% floor).
+- **The recipe app, started in each mode** with a temporary database and made-up Cognito
+  settings: the public pages open, the rest ask for a sign-in, `/login` goes to Cognito, and
+  `dev` with a server's address refuses to start. It has not signed in through the real pool yet.
 - **On a computer:** sign-in through the real Cognito pool, waiting for approval, approval with
   `manage_users --prototype`, `/me` and sign-out.
 - **On the server, Dec 18:** the steps in `deploy/README.md` on Ubuntu 24.04, then the joint
@@ -86,11 +96,10 @@ Read it commit by commit. Three places deserve the closest look:
 
 ## Not in this PR
 
-The real app's move to Cognito sign-in; Google sign-in; Admin B's access to the server;
-backups and the restore drill;
-the OCR queue and shrinking photos in the browser. They are in `Hosting_Decision_Plan.md`.
+Putting the recipe app on the server; Admin B's access to the server; backups to S3 and the
+restore drill; the OCR queue and shrinking photos in the browser. They are in `Hosting_Decision_Plan.md`.
 
 ## Code standards
 
-All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 1,019 tests pass with 92.7%
+All checks in [`docs/CODE_STANDARDS.md`](../CODE_STANDARDS.md) hold: 1,068 tests pass with 93%
 coverage (80% floor), and ruff, `ty` and `git diff --check` are clean.
