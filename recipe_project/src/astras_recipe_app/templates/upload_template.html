@@ -27,8 +27,11 @@ then share it when you're ready.</p>
 
 <form method="post" action="/upload" enctype="multipart/form-data" data-upload>
   <label for="photo">Photo of the recipe</label>
-  <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time; for a recipe on two pages, photograph the first page and type in the rest for now.</p>
+  <p class="help">Fill the picture with the recipe, straight on, in good light. One recipe at a time.</p>
   <input type="file" id="photo" name="photo" accept="image/jpeg,image/png" required>
+  <label for="photo2">Second page (optional)</label>
+  <p class="help">If the recipe goes on to another page, add a photo of that page here. We read them in this order, as one recipe.</p>
+  <input type="file" id="photo2" name="photo2" accept="image/jpeg,image/png">
   <p class="keep"><strong>We keep your photo for at most {{ photo_days }} day{% if photo_days != 1 %}s{% endif %}.</strong> To save space, it is then deleted, even if you don't delete it yourself. Your recipe stays, so check it against the photo before then.</p>
 
   <label for="section">Where should it go?</label>
@@ -40,7 +43,7 @@ then share it when you're ready.</p>
     <button type="submit">Read the photo</button>
     <a href="/recipes">Cancel</a>
   </div>
-  <p class="help" data-status role="status" hidden>This usually takes under half a minute, or longer if other photos are ahead of yours. Keep this page open.</p>
+  <p class="help" data-status role="status" hidden>This usually takes under half a minute, or longer for two pages or if other photos are ahead of yours. Keep this page open.</p>
 </form>
 <script src="/static/upload.js" defer></script>
 {% include "disclaimer_partial.html" %}

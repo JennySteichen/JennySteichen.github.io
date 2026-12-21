@@ -103,7 +103,7 @@
 {% endif %}
 
 {% if user %}
-  <p><a href="/recipes/new">+ Add a recipe</a>{% if photo_upload %} &middot; <a href="/upload">+ Add one from a photo</a>{% endif %}</p>
+  <p><a href="/recipes/new">+ Add a recipe</a>{% if photo_upload %} &middot; <a href="/upload">+ Add one from a photo</a>{% endif %} &middot; <a href="/recipes/from-text">+ Add one from text</a></p>
   <nav class="filters">
     <a href="/recipes"{% if not show %} class="active"{% endif %}>All</a>
     {% for key, label in filters.items() %}

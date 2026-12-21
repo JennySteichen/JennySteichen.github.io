@@ -1,7 +1,7 @@
 """
-The helper process that opens one uploaded photo and reads its text.
+The helper process that opens the uploaded photos of one recipe and reads their text.
 
-recipe_photo.read_photo starts it for each photo, and it ends when the photo is done:
+recipe_photo.read_photos starts it for each upload, and it ends when the photos are done:
 
     python -m astras_recipe_app.photo_reader [path to tesseract]
 
@@ -10,13 +10,15 @@ back when the process ends, and a crash, a hang or a photo made to do harm stops
 and not the site. It is started without the web app's environment, so it holds no secrets. On
 Linux it also asks to be the first process stopped if memory runs out.
 
-The photo arrives on standard input. The reply on standard output is one line of JSON, then,
-if the photo was read, the cleaned-up photo to keep (a JPEG):
+The photos, one for each page, arrive on standard input as `pack` puts them together. They are
+read one after the other. The reply on standard output is one line of JSON, then, if they were
+all read, one cleaned-up picture to keep (a JPEG, with the pages one above the other):
 
-    {"text": "...", "title": "..."}   what it says, a blank line between blocks of text,
-                                      and the line in the largest letters (or null)
-    {"problem": "..."}    why it can't be used, in words for the person who uploaded it
-    {"timed_out": true}   reading took longer than READ_SECONDS
+    {"pages": [{"text": "...", "title": "..."}]}   what each says, a blank line between blocks
+                                      of text, and the line in the largest letters (or null)
+    {"problem": "...", "page": 1}     why that page can't be used, in words for the person who
+                                      uploaded it
+    {"timed_out": true}               reading one took longer than READ_SECONDS
 
 The photo kept is made from the picture alone, so it has no location or other hidden details
 from the phone. This module imports little, so that it starts fast.
@@ -29,7 +31,7 @@ import re
 import sys
 import time
 from bisect import bisect_right
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -41,7 +43,9 @@ from astras_recipe_app import page_layout
 
 MAX_SIDE_PIXELS = 3000  # a 12-megapixel phone photo is read as well at this size, and faster
 MAX_PIXELS = 60_000_000  # more than any phone sends; a small file can claim to be enormous
-READ_SECONDS = 25  # for Tesseract; recipe_photo stops this whole process a little later
+READ_SECONDS = (
+    25  # for Tesseract, for each photo; recipe_photo stops this whole process a little later
+)
 KEPT_QUALITY = 85
 MIN_SURE = 35  # of 100: below this a line is more likely a picture or a smudge than words
 SURE_OF_TURN = 4  # Tesseract's own scale: pages of text give 10 or more, pictures under 2
@@ -254,24 +258,48 @@ def read_page(photo: Image.Image, tesseract_cmd: str | None = None) -> tuple[Ima
     return photo, PageText(text, _find_title(blocks))
 
 
-def kept_copy(photo: Image.Image) -> bytes:
-    """The photo as the JPEG to keep beside the recipe."""
+def kept_copy(photos: list[Image.Image]) -> bytes:
+    """The photos as the one JPEG to keep beside the recipe, the first page at the top."""
+    width, height = max(photo.width for photo in photos), sum(photo.height for photo in photos)
+    picture = Image.new("L", (width, height), 255)
+    top = 0
+    for photo in photos:
+        picture.paste(photo, (0, top))
+        top += photo.height
     buffer = io.BytesIO()
-    photo.info.clear()
-    photo.save(buffer, "JPEG", quality=KEPT_QUALITY)
+    picture.save(buffer, "JPEG", quality=KEPT_QUALITY)
     return buffer.getvalue()
 
 
-def reply_to(data: bytes, tesseract_cmd: str | None = None) -> bytes:
-    """The helper's whole reply for one photo (see the module docstring)."""
+def pack(photos: Sequence[bytes]) -> bytes:
+    """The photos as one piece for standard input: each with its length in front."""
+    return b"".join(len(data).to_bytes(4) + data for data in photos)
+
+
+def unpack(packed: bytes) -> list[bytes]:
+    """The photos that `pack` put together."""
+    photos = []
+    while packed:
+        end = 4 + int.from_bytes(packed[:4])
+        photos.append(packed[4:end])
+        packed = packed[end:]
+    return photos
+
+
+def reply_to(photos: Sequence[bytes], tesseract_cmd: str | None = None) -> bytes:
+    """The helper's whole reply for the photos of one recipe (see the module docstring)."""
     kept = b""
+    pages: list[PageText] = []
+    upright: list[Image.Image] = []
     try:
-        photo = open_photo(data)
-        photo, page = read_page(photo, tesseract_cmd)
-        reply: dict[str, Any] = asdict(page)
-        kept = kept_copy(photo)
+        for data in photos:
+            photo, page = read_page(open_photo(data), tesseract_cmd)
+            upright.append(photo)
+            pages.append(page)
+        reply: dict[str, Any] = {"pages": [asdict(page) for page in pages]}
+        kept = kept_copy(upright)
     except PhotoError as error:
-        reply = {"problem": str(error)}
+        reply = {"problem": str(error), "page": len(pages) + 1}
     except PhotoTimeoutError:
         reply = {"timed_out": True}
     return json.dumps(reply).encode() + b"\n" + kept
@@ -286,10 +314,10 @@ def _be_stopped_first() -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """Read one photo from standard input and write the reply. Returns the exit code."""
+    """Read the photos from standard input and write the reply. Returns the exit code."""
     arguments = sys.argv[1:] if argv is None else argv
     _be_stopped_first()
-    reply = reply_to(sys.stdin.buffer.read(), arguments[0] if arguments else None)
+    reply = reply_to(unpack(sys.stdin.buffer.read()), arguments[0] if arguments else None)
     sys.stdout.buffer.write(reply)
     sys.stdout.buffer.flush()
     return 0

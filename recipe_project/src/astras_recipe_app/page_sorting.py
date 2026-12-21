@@ -1,5 +1,5 @@
 """
-Sorting the text of a photographed page into the parts of a recipe.
+Sorting the text of a recipe, from a photographed page or typed, into its parts.
 
 Cookbook pages rarely have headings like "Ingredients" and "Directions": the layout says which
 is which. photo_reader.py returns the text block by block, with a blank line between blocks, and
@@ -10,6 +10,10 @@ store it) into the notes, so that nothing read is lost.
 
 Fractions such as ¼ are often misread ("¥, cup"). A guess would be worse than a gap, so an
 amount that can't be read becomes "?", for the person to fill in from the photo.
+
+Text that was typed (recipe_text.py) is sorted the same way, with three differences: its
+amounts are taken as written, its headings are trusted, and a new line is a new ingredient or
+step unless it plainly carries on the one before.
 """
 
 import re
@@ -61,6 +65,7 @@ _ONE_READ_AS_LETTER_RE = re.compile(r"^[il|1]\s?(?=(?:table|tea)spoons?\b)")
 _GLUED_PACKAGE_RE = re.compile(r"^(\d+)\((?=\d)")  # "1(15-ounce) can"
 
 _BULLET_RE = re.compile(r"^(?:[-–—•·«»*+~¢©®°§.]{1,2}\s+|[eo]\s+(?=[A-Z]))(?=\S)")
+_CHECKBOX_RE = re.compile(r"^[▢□☐◻❏❑☑✓✔]\s*")  # copied from a website's list
 _STEP_LABEL_RE = re.compile(r"^step\s*\d+\s*[.:)]?\s*", re.IGNORECASE)
 _STEP_NUMBER_RE = re.compile(r"^(\d{1,2})[.)]?\s+(?=[A-Z])")
 _ASIDE_RE = re.compile(
@@ -84,6 +89,8 @@ _NOT_A_TITLE_RE = re.compile(rf"[\d?{_FRACTIONS}]|by\s|{_ASIDE_RE.pattern}", re.
 
 MAX_TITLE_WORDS = 10
 MAX_INGREDIENT_CHARACTERS = 45  # a line in a list of ingredients that gives no amount
+MAX_JOINED_CHARACTERS = 600  # no line is joined onto one longer than this, so pasting a
+# thousand lines that end in commas stays quick
 
 
 @dataclass
@@ -109,6 +116,10 @@ def _tidy(line: str) -> str:
         line = pattern.sub(f"{UNREAD_AMOUNT} ", line)
     line = _UNREAD_START_RE.sub(rf"\g<1>{UNREAD_AMOUNT} ", line)
     return _UNREAD_INSIDE_RE.sub(f"{UNREAD_AMOUNT} ", line)
+
+
+def _as_typed(line: str) -> str:
+    return _CHECKBOX_RE.sub("", " ".join(line.split())) or line.strip()
 
 
 def _is_step(line: str) -> bool:
@@ -140,7 +151,14 @@ def _is_amount(line: str) -> bool:
 
 def _join(first: str, rest: str) -> str:
     """Two halves of a line the page broke: "low-" and "sodium tamari" make one word."""
-    return f"{first}{rest}" if re.search(r"[a-z]-$", first) else f"{first} {rest}"
+    return f"{first}{rest}" if re.search(r"[a-z]-$", first[-2:]) else f"{first} {rest}"
+
+
+def _unfinished(item: str) -> bool:
+    """True when the line stops part way, such as at "and" or with a bracket still open."""
+    if len(item) > MAX_JOINED_CHARACTERS:
+        return False
+    return bool(_UNFINISHED_RE.search(item[-12:])) or item.count("(") > item.count(")")
 
 
 def _split_block(lines: list[str]) -> list[list[str]]:
@@ -190,28 +208,48 @@ def _kind(lines: list[str], before: str, promised: str | None) -> str:
 
 def _goes_on(item: str, text: str) -> bool:
     """True when `text` is the rest of the ingredient `item`, which the page broke."""
+    if len(item) > MAX_JOINED_CHARACTERS:
+        return False
     bracket_open = item.count("(") > item.count(")")
     if _is_amount(text):  # the next ingredient, unless it ends "(about / 1 cup)"
         return bracket_open and text.count(")") > text.count("(")
-    return bracket_open or text[0].islower() or bool(_UNFINISHED_RE.search(item))
+    return text[0].islower() or _unfinished(item)
 
 
-def _ingredient_items(lines: list[str]) -> list[str]:
+def _carries_on(item: str, text: str) -> bool:
+    """True when the typed line `text` can only be the rest of the one before it."""
+    return _unfinished(item)
+
+
+def _typed_kind(lines: list[str], section: str) -> str:
+    """What a typed block under a heading is: what the heading says, unless the method starts
+    in the list of ingredients with no heading of its own."""
+    first = _BULLET_RE.sub("", lines[0])
+    method = _STEP_NUMBER_RE.match(first) or (
+        starts_with_cooking_verb(first) and len(first.split()) >= 4
+    )
+    if section == INGREDIENTS and method and not any(map(_is_amount, lines)):
+        return STEPS
+    return section
+
+
+def _ingredient_items(lines: list[str], typed: bool) -> list[str]:
     """One entry for each ingredient or label, with broken lines joined."""
+    goes_on = _carries_on if typed else _goes_on
     items: list[str] = []
     for line in lines:
         text = _BULLET_RE.sub("", line)
         if _is_list_heading(text):
             items.append(f"{text.rstrip(':')}:")
             continue
-        if items and not items[-1].endswith(":") and _goes_on(items[-1], text):
+        if items and not items[-1].endswith(":") and goes_on(items[-1], text):
             items[-1] = _join(items[-1], text)
         else:
             items.append(text)
     return items
 
 
-def _step_items(lines: list[str]) -> list[str]:
+def _step_items(lines: list[str], typed: bool) -> list[str]:
     """One entry for each step, with broken lines joined."""
     marked = any(
         _BULLET_RE.match(line) or _STEP_LABEL_RE.match(line) or _STEP_NUMBER_RE.match(line)
@@ -231,10 +269,12 @@ def _step_items(lines: list[str]) -> list[str]:
             line = line[bullet.end() :]
         elif number:
             line = f"{number[1]}) {line[number.end() :]}"
-        next_sentence = (
-            not marked and items and items[-1][-1] in ".!" and starts_with_cooking_verb(line)
+        next_sentence = bool(items) and (
+            not line[0].islower() and (not marked or items[-1][-1] in ".!?:")
+            if typed
+            else not marked and items[-1][-1] in ".!" and starts_with_cooking_verb(line)
         )
-        if fresh or bullet or number or next_sentence:
+        if fresh or bullet or number or next_sentence or len(items[-1]) > MAX_JOINED_CHARACTERS:
             items.append(line)
         else:
             items[-1] = _join(items[-1], line)
@@ -281,48 +321,111 @@ def _without_title(blocks: list[list[str]], title: str) -> list[list[str]]:
     return blocks
 
 
-def sort_page(text: str, title: str | None = None) -> PageParts:
-    """Sort the text of a page into the parts of a recipe.
+def _sections(
+    block: list[str], promised: str | None, typed: bool
+) -> list[tuple[str | None, list[str]]]:
+    """A block cut at its headings, each piece with the section its heading names (the first
+    with `promised`, the section so far)."""
+    sections: list[tuple[str | None, list[str]]] = [(promised, [])]
+    for line in block:
+        words = len(line.split())
+        heading = detect_section_headers(line) if words <= 4 else None
+        if heading in (INGREDIENTS, STEPS):
+            sections.append((heading, []))
+        elif typed and (heading or (words <= 3 and _ASIDE_RE.match(line))):
+            sections.append((OTHER, [line]))  # "Notes", "Nutrition": the end of the steps
+        else:
+            sections[-1][1].append(line)
+    return sections
+
+
+def _continues(piece: list[str], before: str, parts: PageParts) -> bool:
+    """True when a block is the rest of a step that a column or a page broke off."""
+    return (
+        before == STEPS
+        and bool(parts.steps)
+        and parts.steps[-1][-1] not in ".!?:"
+        and piece[0][0].islower()
+    )
+
+
+def _next_step(piece: list[str], parts: PageParts) -> bool:
+    """True when a block starts with the next step's number ("4 open the lid" after step 3),
+    even if the photo lost the capital letter or the steps went on to another page."""
+    number = re.match(r"(\d{1,2})\b", piece[0])
+    last = re.match(r"(\d{1,2})\)", parts.steps[-1]) if parts.steps else None
+    return bool(number and last) and int(number[1]) == int(last[1]) + 1
+
+
+def _typed_title(blocks: list[list[str]]) -> str | None:
+    """In typed text, the first line that is a block by itself and could be the title, before
+    any ingredient or heading: "Grandma's Cornbread" after a greeting."""
+    for block in blocks:
+        first = block[0]
+        if _is_amount(first) or detect_section_headers(first):
+            return None
+        rest = block[1:2]
+        if _could_open(first) and all(_is_amount(x) or _ABOUT_RE.match(x) for x in rest):
+            return first  # by itself, or over the servings or the first ingredient
+    return None
+
+
+def _could_open(line: str) -> bool:
+    """True for a first line that can be a recipe's name: not a sentence such as a greeting."""
+    return _can_be_title(line) and not line.endswith(("!", "?")) and not _is_step(line)
+
+
+def sort_page(text: str, title: str | None = None, typed: bool = False) -> PageParts:
+    """Sort the text of a page, or of two pages in order, into the parts of a recipe.
 
     Args:
         text: The lines read, with a blank line between blocks.
         title: The line in the largest letters, when there was one; otherwise the page's
             first line is used if it looks like a title.
+        typed: The text was typed, not read from a photo (see the module docstring).
     """
     if title and not _can_be_title(title):
         title = None  # "Variations", on the second page of a recipe
     parts = PageParts(title=title)
     blocks = [
-        [_tidy(line) for line in block.splitlines() if line.strip()]
+        [_as_typed(line) if typed else _tidy(line) for line in block.splitlines() if line.strip()]
         for block in re.split(r"\n\s*\n", text)
     ]
     if title:
         blocks = _without_title(blocks, _tidy(title))
-    elif blocks and blocks[0] and _PLAIN_WORDS_RE.match(blocks[0][0]):
+    elif blocks and blocks[0] and (typed or _PLAIN_WORDS_RE.match(blocks[0][0])):
         first = blocks[0][0]
-        if _can_be_title(first) and not _is_step(first):
+        if _could_open(first):
             parts.title = first
             blocks[0] = blocks[0][1:]
+        elif typed and (found := _typed_title(blocks)):
+            parts.title = found
+            blocks = _without_title(blocks, found)
 
     before, promised = OTHER, None
     for block in blocks:
-        sections: list[tuple[str | None, list[str]]] = [(promised, [])]
-        for line in block:  # a heading starts a new block, and says what it is
-            heading = detect_section_headers(line) if len(line.split()) <= 4 else None
-            if heading in (INGREDIENTS, STEPS):
-                promised = heading
-                sections.append((heading, []))
-            else:
-                sections[-1][1].append(line)
+        sections = _sections(block, promised, typed)
+        promised = sections[-1][0]
         for section, lines in sections:
             rest = _take_details(lines, parts)
             for piece in _split_block(rest) if rest else []:
-                kind = _kind(piece, before, section)
+                if _continues(piece, before, parts) or _next_step(piece, parts):
+                    kind = STEPS
+                elif typed and section:
+                    kind = _typed_kind(piece, section)
+                    promised = kind if promised == section else promised
+                else:
+                    kind = _kind(piece, before, section)
                 if kind == INGREDIENTS:
-                    parts.ingredients += _ingredient_items(piece)
+                    parts.ingredients += _ingredient_items(piece, typed)
                 elif kind == STEPS:
-                    parts.steps += _step_items(piece)
-                elif len(_WORD_RE.findall(" ".join(piece))) >= 3:
+                    steps = _step_items(piece, typed)
+                    if _continues(piece, before, parts):
+                        parts.steps[-1] = _join(parts.steps[-1], steps.pop(0))
+                    parts.steps += steps
+                elif len(piece) == 1 and detect_section_headers(piece[0]):
+                    pass  # a heading such as "Nutrition", whose lines were taken
+                elif typed or len(_WORD_RE.findall(" ".join(piece))) >= 3:
                     parts.notes.append(_paragraph(piece))
                 before = kind
     return parts

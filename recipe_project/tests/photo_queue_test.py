@@ -82,3 +82,24 @@ def test_a_failed_reading_lets_the_next_one_start():
         assert done == [1]
 
     asyncio.run(scenario())
+
+
+def test_a_second_page_takes_its_reading_time_out_of_the_wait():
+    async def scenario():
+        queue, done, finish = PhotoQueue(max_wait=0.05), [], asyncio.Event()
+        first = asyncio.create_task(read(queue, 1, done, finish))
+        await let_others_run()
+
+        async def two_pages():
+            async with queue.turn(2, longer_reading=0.05):
+                done.append(2)
+
+        with pytest.raises(LineFullError):
+            await two_pages()  # no time left to wait at all
+
+        finish.set()
+        await first
+        await two_pages()  # nobody ahead: no waiting needed
+        assert done == [1, 2]
+
+    asyncio.run(scenario())

@@ -35,7 +35,7 @@ async function shrink(file) {
 }
 
 const form = document.querySelector("[data-upload]");
-const input = form.querySelector("input[type=file]");
+const inputs = [...form.querySelectorAll("input[type=file]")]; // page 1, and page 2 if any
 const button = form.querySelector("button[type=submit]");
 const note = form.querySelector("[data-status]");
 const noteText = note.textContent;
@@ -43,15 +43,13 @@ const buttonText = button.textContent;
 
 function setBusy(busy) {
   button.disabled = busy;
-  button.textContent = busy ? "Reading your photo…" : buttonText;
+  const many = inputs.filter((input) => input.files.length).length > 1;
+  button.textContent = busy ? `Reading your photo${many ? "s" : ""}…` : buttonText;
   note.textContent = noteText;
   note.hidden = !busy;
 }
 
-form.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  if (button.disabled || !input.files.length) return;
-  setBusy(true);
+async function sendSmaller(input) {
   try {
     const smaller = await shrink(input.files[0]);
     if (smaller.size < input.files[0].size) {
@@ -62,9 +60,17 @@ form.addEventListener("submit", async (event) => {
   } catch (error) {
     console.warn("Sending the original photo:", error);
   }
-  if (input.files[0].size > MAX_BYTES) {
+}
+
+form.addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (button.disabled || !inputs[0].files.length) return;
+  setBusy(true);
+  const chosen = inputs.filter((input) => input.files.length);
+  for (const input of chosen) await sendSmaller(input); // one at a time, to spare the phone
+  if (chosen.reduce((total, input) => total + input.files[0].size, 0) > MAX_BYTES) {
     setBusy(false);
-    note.textContent = "That photo is too large (the limit is 15 MB). Try a smaller one.";
+    note.textContent = "That is too large to send (the limit is 15 MB). Try a smaller photo.";
     note.hidden = false;
     return;
   }

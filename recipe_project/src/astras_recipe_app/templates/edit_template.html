@@ -27,6 +27,7 @@
     .photo { flex: 1 1 18rem; position: sticky; top: 1rem; }
     .photo img { border: 1px solid #ccc; border-radius: 0.4rem; max-width: 100%; }
     .photo .help { margin-top: 0.3rem; }
+    @media (min-width: 820px) { .photo { max-height: calc(100vh - 2rem); overflow-y: auto; } }  /* a tall photo, such as two pages, scrolls by itself */
     fieldset { border: 1px solid #ccc; border-radius: 0.4rem; margin: 1.5rem 0 0; padding: 0.25rem 1rem 1rem; }
     legend { font-weight: 600; padding: 0 0.3rem; }
     .amounts { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
@@ -43,7 +44,12 @@
   you can see it until you share it.</p>
 {% endif %}
 
-{% if from_photo and not errors %}
+{% if came_from == "text" and not errors %}
+  <div class="notice">
+    <strong>We sorted your text into a recipe.</strong> It's private, only you can see it. Check
+    that everything is in the right box, then Save. Anything we couldn't place is in the notes.
+  </div>
+{% elif came_from == "photo" and not errors %}
   <div class="notice">
     <strong>We read this from your photo.</strong> It's private, only you can see it. Check it
     against the photo and fix anything that's wrong, then Save. Photos don't always read

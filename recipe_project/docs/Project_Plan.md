@@ -236,9 +236,7 @@ in the Plan_Log follow-up lists):
 
 ### Phase 2 (after Christmas)
 
-- **Two-page recipes.** A recipe that spans two photos: upload both, read them
-  in order and join them into one recipe. Until then, photograph each page and
-  join the text in the edit form.
+- **Two-page recipes.** Done Dec 20 (a second photo on the upload page).
 - **Nutrition for almost all recipes.** Most recipes still show "not
   available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
   calculable; phase 2 closes the gaps (portion weights, ingredient matches).

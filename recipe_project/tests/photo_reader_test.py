@@ -115,9 +115,9 @@ def test_a_photo_claiming_to_be_enormous_is_refused_before_it_is_decoded(monkeyp
 
 
 def test_the_reply_has_the_text_and_a_copy_without_hidden_details(fake_tesseract):
-    reply, jpeg = split_reply(reply_to(image_bytes(exif=phone_exif(), comment=b"at home")))
+    reply, jpeg = split_reply(reply_to([image_bytes(exif=phone_exif(), comment=b"at home")]))
 
-    assert reply == {"text": "Cocoa\n2 cups milk", "title": None}
+    assert reply == {"pages": [{"text": "Cocoa\n2 cups milk", "title": None}]}
     kept = Image.open(io.BytesIO(jpeg))
     assert kept.format == "JPEG"
     assert kept.size == (100, 200)
@@ -130,10 +130,10 @@ def test_the_tesseract_setting_is_used_and_the_installed_one_otherwise(fake_tess
     settings: Any = pytesseract.pytesseract
     settings.tesseract_cmd = "already-set"
 
-    reply_to(image_bytes())
+    reply_to([image_bytes()])
     assert settings.tesseract_cmd == "already-set"
 
-    reply_to(image_bytes(), "C:/tools/tesseract.exe")
+    reply_to([image_bytes()], "C:/tools/tesseract.exe")
     assert settings.tesseract_cmd == "C:/tools/tesseract.exe"
 
 
@@ -152,9 +152,22 @@ def test_a_failure_is_a_plain_reply_with_no_photo(monkeypatch, error, key, messa
     monkeypatch.setattr(pytesseract, "image_to_osd", broken)
     monkeypatch.setattr(pytesseract, "image_to_data", broken)
 
-    reply, jpeg = split_reply(reply_to(image_bytes()))
+    reply, jpeg = split_reply(reply_to([image_bytes()]))
 
     assert message in str(reply[key])
+    assert jpeg == b""
+
+
+def test_the_photos_are_unpacked_as_they_were_packed():
+    photos = [b"", b"\xff\xd8 first", b"\n second\n"]
+
+    assert photo_reader.unpack(photo_reader.pack(photos)) == photos
+
+
+def test_a_problem_with_the_second_page_says_so(fake_tesseract):
+    reply, jpeg = split_reply(reply_to([image_bytes(), b"not a photo"]))
+
+    assert reply == {"problem": photo_reader.NOT_A_PHOTO, "page": 2}
     assert jpeg == b""
 
 
@@ -171,7 +184,7 @@ def test_a_sideways_page_is_turned_when_tesseract_is_sure(fake_tesseract, sure, 
 def test_one_time_limit_covers_every_question(monkeypatch, fake_tesseract):
     monkeypatch.setattr(photo_reader, "READ_SECONDS", 0)
 
-    reply, _ = split_reply(reply_to(image_bytes()))
+    reply, _ = split_reply(reply_to([image_bytes()]))
 
     assert reply == {"timed_out": True}
 
@@ -217,11 +230,12 @@ def test_the_title_is_the_line_in_clearly_the_largest_letters(fake_tesseract, la
 def test_the_command_reads_standard_input_and_writes_standard_output(monkeypatch, fake_tesseract):
     out = io.BytesIO()
     monkeypatch.setattr(photo_reader, "_be_stopped_first", lambda: None)  # not the test run!
-    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(image_bytes())))
+    packed = photo_reader.pack([image_bytes(), image_bytes(size=(150, 60))])
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=io.BytesIO(packed)))
     monkeypatch.setattr(sys, "stdout", types.SimpleNamespace(buffer=out))
 
     assert photo_reader.main(["tesseract-here"]) == 0
 
     reply, jpeg = split_reply(out.getvalue())
-    assert reply["text"].startswith("Cocoa")
-    assert jpeg.startswith(b"\xff\xd8")
+    assert [page["text"] for page in reply["pages"]] == ["Cocoa\n2 cups milk"] * 2
+    assert Image.open(io.BytesIO(jpeg)).size == (200, 160)  # the pages one above the other

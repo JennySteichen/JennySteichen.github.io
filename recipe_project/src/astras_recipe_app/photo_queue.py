@@ -1,9 +1,9 @@
 """
 The waiting line for reading photos, which takes most of a small server's memory.
 
-One photo is read at a time and up to MAX_WAITING wait their turn. A person may have one photo
-in the line. Nobody waits longer than MAX_WAIT_SECONDS, so that waiting and reading together
-end before Cloudflare gives up on the request (about 100 seconds).
+One recipe's photos are read at a time and up to MAX_WAITING wait their turn. A person may
+have one recipe in the line. Nobody waits longer than MAX_WAIT_SECONDS, so that waiting and
+reading together end before Cloudflare gives up on the request (about 100 seconds).
 
 The line is kept in memory, so the app must run as a single process (as the request limits
 in rate_limits.py also need). Use it only from async code, on the app's one event loop: that
@@ -37,8 +37,13 @@ class PhotoQueue:
         self._turn = asyncio.Lock()  # first come, first served
 
     @asynccontextmanager
-    async def turn(self, user_id: int) -> AsyncGenerator[None]:
+    async def turn(self, user_id: int, longer_reading: float = 0.0) -> AsyncGenerator[None]:
         """Wait for this person's turn, and hold it until the block ends.
+
+        Args:
+            user_id: The person.
+            longer_reading: How many seconds longer than one photo theirs may take to read,
+                such as for a second page. They wait that much less, so the total is the same.
 
         Raises:
             AlreadyInLineError: They already have a photo in the line.
@@ -50,10 +55,14 @@ class PhotoQueue:
             raise LineFullError
         self._people.add(user_id)
         try:
-            try:
-                await asyncio.wait_for(self._turn.acquire(), self._max_wait)
-            except TimeoutError as error:
-                raise LineFullError from error
+            if self._turn.locked():  # someone is ahead
+                wait = self._max_wait - longer_reading
+                try:
+                    await asyncio.wait_for(self._turn.acquire(), max(wait, 0.0))
+                except TimeoutError as error:
+                    raise LineFullError from error
+            else:
+                await self._turn.acquire()  # free: taken at once, without waiting
             try:
                 yield
             finally:

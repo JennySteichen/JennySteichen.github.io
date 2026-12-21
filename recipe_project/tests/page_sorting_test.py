@@ -128,3 +128,77 @@ def test_headings_on_the_page_say_what_follows():
 
     assert page.ingredients == ["Milk", "Cocoa"]
     assert page.steps == ["Warm it all through"]
+
+
+def test_a_step_that_goes_on_to_the_next_page_is_joined():
+    page = sort_page(
+        "2 cups milk\n1 cup cream\n\n1) Heat the milk\nuntil\n\nit steams.\n\n2) Serve."
+    )
+
+    assert page.steps == ["1) Heat the milk until it steams.", "2) Serve."]
+
+
+def test_the_next_steps_number_starts_a_step_even_without_its_capital():
+    page = sort_page("2 cups milk\n1 cup cream\n\n3) Heat the milk.\n\n4 open the lid and serve")
+
+    assert page.steps == ["3) Heat the milk.", "4 open the lid and serve"]
+
+
+WEBSITE = """Hello and welcome back to my blog!
+
+Easy Vegan Chili
+
+Prep Time: 15 minutes
+Servings: 6
+
+Ingredients
+▢ 1 tablespoon olive oil
+▢ 2 cans (15 oz) black beans,
+drained
+salt
+pepper
+Instructions
+Heat the oil.
+Add the beans and simmer
+for 30 minutes.
+Season with salt and pepper to taste.
+Notes
+4 cups of water may be added for a soup.
+Nutrition
+Calories: 210kcal | Protein: 11g"""
+
+
+def test_typed_text_is_sorted_by_its_headings_and_its_amounts_are_kept():
+    page = sort_page(WEBSITE, typed=True)
+
+    assert page.title == "Easy Vegan Chili"
+    assert (page.servings, page.prep_minutes) == (6, 15)
+    assert page.ingredients == [
+        "1 tablespoon olive oil",
+        "2 cans (15 oz) black beans, drained",
+        "salt",  # a new line is a new ingredient
+        "pepper",
+    ]
+    assert page.steps == [
+        "Heat the oil.",
+        "Add the beans and simmer for 30 minutes.",
+        "Season with salt and pepper to taste.",
+    ]
+    assert page.notes == [
+        "Hello and welcome back to my blog!",
+        "Notes 4 cups of water may be added for a soup.",  # not "? cups"
+    ]
+    assert page.nutrition == ["Calories: 210kcal | Protein: 11g"]
+
+
+def test_typed_steps_under_the_ingredients_heading_are_steps():
+    page = sort_page("Cocoa\nIngredients\n2 cups milk\n\nHeat the milk in a pot.", typed=True)
+
+    assert page.ingredients == ["2 cups milk"]
+    assert page.steps == ["Heat the milk in a pot."]
+
+
+def test_a_thousand_lines_ending_in_commas_are_sorted_quickly():
+    page = sort_page("Cocoa\n" + "1 cup milk,\n" * 5000, typed=True)
+
+    assert len(page.ingredients) > 50  # cut into pieces, not one enormous line

@@ -416,6 +416,24 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-20 — Two-page recipes and adding a recipe from text (`feat/add-recipes`)
+
+- **Ways to add a recipe on the site** are now: typing it in, one or two photos, and pasting text
+  or choosing a `.txt` file (decided: Word and PDF files are left out; open them and paste).
+- **Two photos are one recipe:** "Page 2" is optional on the upload page. Both are read in order
+  by the same helper in one turn, and kept as one picture with the pages one above the other, so
+  deleting it, the 15-day limit and the backups work as before. A step that runs on to the next
+  page is joined. A second page takes its 30 seconds of reading out of the 60-second wait, so the
+  whole request still ends inside Cloudflare's 100 seconds.
+- **Tried on two real two-page recipes:** both became one draft with every step in order (8 of 8
+  for the palak tofu), in about 11 seconds and at most 141 MB on the laptop.
+- **Text is sorted like a photographed page,** but its amounts are taken as written, its headings
+  are trusted and each line is its own ingredient. An introduction, a greeting or a sign-off goes
+  into the notes; nothing is thrown away. The laptop importer's parser was not used because it
+  drops anything above the "Ingredients" heading.
+- **Limits:** 50,000 characters, a 200 KB file (under Nginx's 256 KB), text files from Windows, a
+  Mac or old Notepad. A paste made to be slow takes under a second.
+
 ### 2026-12-20 — Reading two-column and curved cookbook pages (`feat/add-recipes`)
 
 - **The page is laid out flat before it is read** (`page_layout.py`): the light is evened out, each

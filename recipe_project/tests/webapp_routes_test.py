@@ -866,11 +866,13 @@ def fake_ocr(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     """A reader that returns PHOTO_TEXT, and records which Tesseract it was given."""
     seen: list[str | None] = []
 
-    def reader(data: bytes, tesseract_cmd: str | None = None) -> webapp.recipe_photo.PhotoPage:
+    def reader(
+        photos: list[bytes], tesseract_cmd: str | None = None
+    ) -> webapp.recipe_photo.PhotoText:
         seen.append(tesseract_cmd)
-        return webapp.recipe_photo.PhotoPage(PHOTO_TEXT, KEPT_JPEG)
+        return webapp.recipe_photo.PhotoText(PHOTO_TEXT, KEPT_JPEG)
 
-    monkeypatch.setattr(webapp.recipe_photo, "read_photo", reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", reader)
     return seen
 
 
@@ -933,10 +935,10 @@ def test_an_uploaded_photo_becomes_a_private_draft_opened_beside_its_photo(
 def test_a_draft_from_a_page_shows_its_title_and_which_amounts_to_fill_in(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    page = webapp.recipe_photo.PhotoPage(
+    page = webapp.recipe_photo.PhotoText(
         "A warm drink.\n\nHot Cocoa\n\n2 cups milk\n¥, cup cocoa", KEPT_JPEG, "Hot Cocoa"
     )
-    monkeypatch.setattr(webapp.recipe_photo, "read_photo", lambda data, command=None: page)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", lambda photos, command=None: page)
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
@@ -945,6 +947,43 @@ def test_a_draft_from_a_page_shows_its_title_and_which_amounts_to_fill_in(
         assert 'value="Hot Cocoa"' in form
         assert "? cup cocoa" in form
         assert "be read from the photo show as ?" in form
+
+
+def test_two_pages_are_read_in_order_and_wait_less_for_their_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[bytes]] = []
+    turns: list[float] = []
+
+    def reader(photos: list[bytes], command: str | None = None) -> webapp.recipe_photo.PhotoText:
+        seen.append(photos)
+        return webapp.recipe_photo.PhotoText(PHOTO_TEXT, KEPT_JPEG)
+
+    class CountingQueue(photo_queue.PhotoQueue):
+        def turn(self, user_id: int, longer_reading: float = 0.0):  # type: ignore[override]
+            turns.append(longer_reading)
+            return super().turn(user_id, longer_reading)
+
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", reader)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        cast(FastAPI, client.app).state.photo_queue = CountingQueue()
+        first, second = photo_bytes(), photo_bytes("PNG")
+        files = [("photo", ("one.jpg", first, "image/jpeg")), ("photo2", ("two.png", second))]
+
+        response = client.post("/upload", files=files, follow_redirects=False)
+        alone = upload(client)  # the second box left empty, as a browser sends it
+        empty = ("photo2", ("", b"", "application/octet-stream"))
+        client.post("/upload", files=[("photo", ("a.jpg", first)), empty])
+
+        assert response.headers["location"].endswith("/edit?new=photo")
+        assert alone.status_code == 303
+        assert seen == [[first, second], [first], [first]]
+        assert turns == [webapp.recipe_photo.HELPER_SECONDS, 0.0, 0.0]
+
+        refused = client.post("/upload", files=[files[0], ("photo2", ("x.pdf", b"%PDF-1.7"))])
+        assert refused.status_code == 400
+        assert "Page 2: That file isn&#39;t a photo" in refused.text
 
 
 def test_only_the_owner_can_see_the_photo(
@@ -1041,10 +1080,10 @@ def test_a_form_sent_without_a_photo_is_refused(
 def test_a_photo_that_cannot_be_read_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def no_reader(data: bytes, tesseract_cmd: str | None = None) -> None:
+    def no_reader(photos: list[bytes], tesseract_cmd: str | None = None) -> None:
         raise webapp.recipe_photo.PhotoError("Reading photos isn't set up on this computer.")
 
-    monkeypatch.setattr(webapp.recipe_photo, "read_photo", no_reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", no_reader)
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
@@ -1061,7 +1100,7 @@ class ClosedQueue:
         self.reason = reason
 
     @asynccontextmanager
-    async def turn(self, user_id: int) -> AsyncGenerator[None]:
+    async def turn(self, user_id: int, longer_reading: float = 0.0) -> AsyncGenerator[None]:
         raise self.reason
         yield
 
@@ -1101,10 +1140,10 @@ def test_someone_turned_away_from_the_line_is_told_why_and_keeps_their_section(
 def test_a_photo_that_takes_too_long_asks_to_try_again(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def slow(data: bytes, tesseract_cmd: str | None = None) -> None:
+    def slow(photos: list[bytes], tesseract_cmd: str | None = None) -> None:
         raise webapp.recipe_photo.PhotoTimeoutError
 
-    monkeypatch.setattr(webapp.recipe_photo, "read_photo", slow)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", slow)
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
@@ -1547,3 +1586,100 @@ def test_typing_in_a_recipe_needs_a_sign_in(
     with running_app(tmp_path, monkeypatch, []) as (client, _):
         assert type_in(client).headers["location"] == "/login"
         assert client.get("/recipes/new", follow_redirects=False).status_code == 303
+
+
+# -------------------------
+# Adding a recipe from text
+# -------------------------
+
+PASTED = """Hi! Here is the recipe.
+
+Hot Cocoa
+
+Ingredients
+2 cups milk
+2 Tbsp cocoa
+
+Directions
+Heat the milk.
+Whisk in the cocoa."""
+
+
+def from_text(client: TestClient, text: str = "", file: tuple | None = None, **form: str):
+    files = {"file": file or ("", b"", "application/octet-stream")}
+    return client.post(
+        "/recipes/from-text", data={"text": text, **form}, files=files, follow_redirects=False
+    )
+
+
+def test_pasted_text_becomes_a_private_draft_with_a_note_to_check_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/from-text"' in client.get("/recipes").text
+        page = client.get("/recipes/from-text").text
+        assert "<textarea" in page
+        assert "protected by copyright" in page
+
+        response = from_text(client, PASTED, section="Breakfasts")
+
+        location = response.headers["location"]
+        assert location.startswith("/recipes/hot-cocoa-")
+        assert location.endswith("/edit?new=text")
+        form = client.get(location).text
+        assert "We sorted your text into a recipe." in form
+        assert "2 cups milk" in form
+        assert "Hi! Here is the recipe." in form  # nothing is thrown away
+        assert '<option value="Breakfasts" selected' in form
+        assert "Private</span>" in client.get("/recipes").text
+        again = from_text(client, PASTED, section="Breakfasts")  # a double click
+        assert again.headers["location"] == location
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+def test_a_text_file_is_read_whatever_its_encoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        data = PASTED.replace("Hot Cocoa", "Café Cocoa").encode(encoding)
+
+        response = from_text(client, file=("cocoa.txt", data, "text/plain"))
+
+        assert "Café Cocoa" in client.get(response.headers["location"]).text
+
+
+@pytest.mark.parametrize(
+    "text, file, message",
+    [
+        ("", None, "Paste a recipe first."),
+        ("   \n", None, "Paste a recipe first."),
+        ("", ("r.pdf", b"%PDF-1.7 recipe", "application/pdf"), "isn't a plain text file"),
+        ("", ("r.docx", b"PK\x03\x04 word", "application/octet-stream"), "isn't a plain text"),
+        ("", ("r.txt", b"x" * (200 * 1024 + 1), "text/plain"), "too large"),
+        ("", ("r.txt", b"12 34\n", "text/plain"), "There's no text in that file."),
+        ("Soup", ("r.txt", b"Soup", "text/plain"), "not both"),
+        ("a" * 50_001, None, "Add one recipe at a time."),
+    ],
+)
+def test_text_that_cannot_be_used_says_why_and_keeps_what_was_pasted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, file: tuple | None, message: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = from_text(client, text, file, section="Breakfasts")
+
+        assert response.status_code == 400
+        assert message in html.unescape(response.text)
+        assert '<option value="Breakfasts" selected' in response.text
+        if text.strip() and len(text) < 100:
+            assert f">\n{text}</textarea>" in response.text
+        assert "/recipes/" not in client.get("/recipes").text.split("Add one from text")[1]
+
+
+def test_adding_from_text_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, _):
+        assert client.get("/recipes/from-text", follow_redirects=False).status_code == 303
+        assert from_text(client, PASTED).headers["location"] == "/login"
