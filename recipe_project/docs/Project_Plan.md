@@ -131,7 +131,8 @@ Who sees them:
   nobody feels judged. Each of the two has its own "Show to the family" switch,
   and when it is on, the person's name and the mark show on the recipe page.
   That is how User 1 learns that someone made or loved her recipe.
-- The contributor doesn't star their own recipe.
+- The contributor can star their own recipe too (changed Dec 21 after the first tester asked, so
+  the "5 stars" filter works for them). Those stars are private unless they switch them on.
 
 Where they show: a "Your rating" box at the top of the recipe page (the
 dropdown and the stars, saved with a Save button), and filters in search for **my
@@ -179,6 +180,32 @@ holds edits and uploads:
 - After a recipe is updated, its old content hash stays in use and, in the
   database import, its new one isn't recorded. A different recipe can then be
   skipped or overwrite it (`import_json_recipes`, `process_recipe_dir`).
+
+**Fixes from the first tester** (agreed Dec 21; details in Plan_Log.md). Done in this order,
+before search; the fraction work comes after the family is invited.
+
+1. **Ranges** (done Dec 21). "2-4 Tbsp" stays as written on the recipe page. Nutrition uses the
+   middle (3 Tbsp), menus scale both ends, and the grocery list buys the middle.
+2. **Stray characters.** Symbols that are never in a recipe, such as arrows, are left out when a
+   photo is read. Bullets and fractions stay.
+3. **Cancel a new draft.** Until its first Save, a draft's Cancel is "Discard this draft", which
+   deletes it and its photo at once.
+4. **Stars on your own recipe.** Contributors can star their own recipes. Like everyone else's,
+   the stars are private unless "Show my stars to the family" is on.
+5. **Spelling.** Under each box of the edit form, a list of words to check: those that are in
+   neither a dictionary nor the list of known ingredients. Nothing is changed automatically.
+6. **Recipes in meal plans.** The 155 recipes found only inside weekly meal plans are imported as
+   private recipes of the collection's owner, under "Other", to be checked and shared one at a
+   time.
+7. **Grocery totals in one unit** (asked Dec 21; done). Teaspoons, tablespoons and cups of
+   the same ingredient add up on the grocery list (1 tbsp + 1 tsp = 1 1/3 tbsp), and so do
+   liters and milliliters, ounces and pounds, and grams and kilograms. Cups are never turned
+   into grams.
+8. **Liters written out** (asked Dec 21; done). Menus say "2 liters", not "2 l".
+9. **Fractions in photos** (after the invitation). First tried on the test pages: fill an unread
+   amount from the metric amount beside it ("? cup (60 ml)" → ¼ cup), and read each amount a
+   second time, enlarged, allowing only digits and fractions. Reading the original photo isn't
+   planned: enlarging didn't help in tests, and it needs almost twice the memory.
 
 **Schedule** (tight):
 
@@ -237,6 +264,8 @@ in the Plan_Log follow-up lists):
 ### Phase 2 (after Christmas)
 
 - **Two-page recipes.** Done Dec 20 (a second photo on the upload page).
+- **Recipes from a PDF file** (asked for by the first tester). For now, open the PDF, copy the
+  recipe and paste it.
 - **Nutrition for almost all recipes.** Most recipes still show "not
   available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
   calculable; phase 2 closes the gaps (portion weights, ingredient matches).

@@ -416,6 +416,56 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-21 — Tester fixes: ranges, grocery totals, liters (`feat/add-recipes`)
+
+- **Plan agreed** for the tester's feedback (Project_Plan.md, step 4): own stars private with a
+  switch, spelling as a list under each box, the 155 meal-plan recipes imported as private, and
+  these fixes before search; fractions after the invitation.
+- **Ranges:** the recipe page now shows each ingredient as written, so "2-4 Tbsp" is no longer
+  shown as "2 tbsp (range: 2-4)". This also fixes the recipes already on the site, without
+  changing their data. Nutrition counts the middle of a range; it changes when a recipe's
+  nutrition is next calculated on the laptop.
+- **Grocery list:** spoons and cups of the same ingredient add up into one line, in the
+  largest unit written that makes at least 1 (3 cups + 1 tbsp of oats is 3 1/16 cups).
+  Recipe lines in menus now say "1 1/2 cups", not "1 1/2 cup".
+- **Liters** are written out in menus ("2 liters").
+
+### 2026-12-20 — First family tester's feedback on the live site
+
+What the tester reported, and what was found. The work is listed in Project_Plan.md, step 4,
+"Fixes from the first tester".
+
+- **Fractions in photos read badly.** Known: on three test pages none of the 8 small fractions
+  was read. Reading the original photo instead of the 3,000 px grey copy is possible, but it
+  isn't likely to help: the test pages enlarged 1.5 and 2 times still read 0 of 8 fractions,
+  because Tesseract's English model barely knows the fraction characters (¼, ½). It would also
+  need about 250 MB instead of 135 for each read. Two ideas are more promising, and need trying
+  out first: (1) fill in an amount from the metric one beside it, "? cup (60 ml)" being ¼ cup;
+  (2) read the amount at the start of each ingredient line a second time, enlarged, with only
+  digits and fraction characters allowed.
+- **"2-4 Tbsp" became 2 Tbsp.** A range keeps its lower number and has the range in its notes
+  (`ingredient_parsing.py`), the same as for servings. Asked for: keep the range as written, and
+  use the middle (3 Tbsp) for nutrition.
+- **Why split ingredients into amount, unit, name and preparation?** These parts are what the
+  app uses to calculate nutrition, scale a recipe for a menu, add up the grocery list and sort
+  it by store section, guess the diet tags, merge two recipes, and (planned) the fridge search.
+  The preparation ("diced") is kept apart so the grocery list says "onion", not "onion, diced".
+  People only see and edit the line as written.
+- **Underline words that look misspelled after OCR, without correcting them,** because foreign
+  ingredient names (paneer, gochujang) would be "corrected" wrongly.
+- **Contributors can't star their own recipes,** which makes the "5 stars" filter useless for
+  them. This was a decision in the plan ("The contributor doesn't star their own recipe"); the
+  tester asks for it to change.
+- **OCR keeps characters that don't belong in a recipe,** such as navigation arrows.
+- **Cancel on a new draft from a photo keeps it.** Asked for: if the draft was never saved,
+  Cancel deletes the draft and its photo.
+- **"Almond-Flour Cranberry-Orange Scones" isn't on the site.** It was read from a weekly meal
+  plan (`Menus/20260822MealPlan.odt`), and the `Menus` folder is hidden on purpose (config.yaml:
+  "weekly meal plans, not single recipes"). 155 of the 165 recipes in meal plans have no copy in
+  a listed section. Showing meal plans is step 5; until then such a recipe can be added from text
+  or moved into a recipe folder.
+- **Later:** reading a recipe from a PDF file.
+
 ### 2026-12-20 — Two-page recipes and adding a recipe from text (`feat/add-recipes`)
 
 - **Ways to add a recipe on the site** are now: typing it in, one or two photos, and pasting text

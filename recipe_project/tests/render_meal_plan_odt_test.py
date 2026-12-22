@@ -17,6 +17,7 @@ from astras_recipe_app.render_meal_plan_odt import (
     _grocery_columns,
     _grocery_text,
     _ingredient_text,
+    _plural_unit,
     render_meal_plan_odt,
 )
 from astras_recipe_app.render_recipe_html import build_instruction_blocks
@@ -260,3 +261,16 @@ def test_grocery_columns_keep_store_section_order():
 
     assert [category for category, _ in first] == ["Produce"]
     assert [category for category, _ in second] == ["Spices", "Baking", "Other"]
+
+
+def test_a_range_is_printed_with_both_ends():
+    oil = ScaledIngredient("olive oil", "olive oil", 4, "tbsp", None, None, 8)
+
+    assert _ingredient_text(oil) == "4–8 tbsp olive oil"
+
+
+def test_liters_are_written_out():
+    water = ScaledIngredient("water", "water", 2, "l", None, None)
+
+    assert _ingredient_text(water) == "2 liters water"
+    assert _plural_unit(1, "l") == "liter"

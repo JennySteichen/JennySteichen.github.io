@@ -67,8 +67,12 @@ def _ingredient_text(ingredient: ScaledIngredient) -> str:
     amount = ""
     if ingredient.quantity is not None:
         amount = format_quantity(ingredient.quantity)
+        if ingredient.quantity_max is not None:
+            amount += f"–{format_quantity(ingredient.quantity_max)}"
         if ingredient.unit:
-            amount += f" {ingredient.unit}"
+            amount += (
+                f" {_plural_unit(ingredient.quantity_max or ingredient.quantity, ingredient.unit)}"
+            )
         amount += " "
 
     text = f"{amount}{ingredient.name}"
@@ -115,7 +119,13 @@ def _grocery_text(item: GroceryItem) -> str:
     return text
 
 
+# How a unit is written for people: "l" alone looks like the number 1 or a capital I.
+_UNIT_WORDS = {"l": ("liter", "liters")}
+
+
 def _plural_unit(quantity: float, unit: str) -> str:
+    if unit in _UNIT_WORDS:
+        return _UNIT_WORDS[unit][quantity > 1]
     if quantity <= 1:
         return unit
     return {

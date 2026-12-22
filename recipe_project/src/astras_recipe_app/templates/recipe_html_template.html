@@ -294,18 +294,8 @@
       {% if ing.kind == "heading" %}
       <li class="ingredient-heading"><strong>{{ ing.name }}</strong></li>
       {% else %}
-      <li>
-        {% if ing.quantity is not none %}
-          <span class="quantity">{{ ing.quantity|qty }}</span>
-        {% endif %}
-        {% if ing.unit %}
-          {{ ing.unit }}
-        {% endif %}
-        {{ ing.name }}
-        {% if ing.notes %}
-          <span class="notes">({{ ing.notes }})</span>
-        {% endif %}
-      </li>
+      {# The line as written: "2-4 Tbsp" stays a range, and nothing read is reworded. #}
+      <li>{% if ing.raw_text %}{{ ing.raw_text }}{% else %}{% if ing.quantity is not none %}<span class="quantity">{{ ing.quantity|qty }}</span> {% endif %}{% if ing.unit %}{{ ing.unit }} {% endif %}{{ ing.name }}{% endif %}</li>
       {% endif %}
     {% endfor %}
   </ul>
