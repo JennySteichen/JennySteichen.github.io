@@ -34,6 +34,7 @@
     .amounts label { font-weight: normal; margin-top: 0.6rem; }
     .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
     button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+    button.link-button { background: none; color: #1a5f3f; padding: 0; text-decoration: underline; }
   </style>
 </head>
 <body>
@@ -163,8 +164,13 @@
 
   <div class="actions">
     <button type="submit">Save</button>
-    <a href="/recipes{% if recipe_id %}/{{ recipe_id }}{% endif %}">Cancel</a>
+    {% if is_draft %}
+      <button type="submit" class="link-button" formaction="/recipes/{{ recipe_id }}/discard" formnovalidate>Cancel</button>
+    {% else %}
+      <a href="/recipes{% if recipe_id %}/{{ recipe_id }}{% endif %}">Cancel</a>
+    {% endif %}
   </div>
+  {% if is_draft %}<p class="help">Cancel throws away this draft{% if has_photo %} and your photo{% endif %}, since it hasn't been saved.</p>{% endif %}
 </form>
 </div>
 {% if has_photo %}

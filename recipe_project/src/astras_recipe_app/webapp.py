@@ -399,7 +399,7 @@ def recipe_detail(
             "experience_choices": experience_choices(recipe["is_owner"]),
             "experience_labels": EXPERIENCE_LABELS,
             "contributor_mark": next((m for m in marks if m["is_owner"] and m["experience"]), None),
-            "family_marks": [m for m in marks if not m["is_owner"]],
+            "family_marks": [m for m in marks if not m["is_owner"] or m["stars"]],
             "just_saved": bool(saved) and recipe["is_owner"],
             "just_merged": bool(merged) and recipe["is_owner"],
             "photo_deleted": bool(photo_deleted) and recipe["is_owner"],
@@ -455,12 +455,14 @@ def edit_page(
     status_code: int = 200,
     came_from: str | None = None,
     has_photo: bool = False,
+    is_draft: bool = False,
 ) -> HTMLResponse:
     """The edit form with the given text in its fields and any messages; for a new recipe
     when `recipe` is None.
 
     `has_photo` shows the photo the recipe was read from beside the form; `came_from`
-    ("photo" or "text") adds the note saying where a new draft came from.
+    ("photo" or "text") adds the note saying where a new draft came from; `is_draft` makes
+    Cancel throw away a draft that was never saved.
     """
     return templates.TemplateResponse(
         request,
@@ -476,6 +478,7 @@ def edit_page(
             "warnings": warnings or {},
             "came_from": came_from,
             "has_photo": has_photo,
+            "is_draft": is_draft,
             "photo_days": request.app.state.photo_days,
         },
         status_code=status_code,
@@ -503,6 +506,7 @@ def edit_form(
         warnings=recipe_edit.warnings_for(cleaned),
         came_from=new,
         has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+        is_draft=webapp_db.is_unsaved_draft(conn, recipe_id, user["id"]),
     )
 
 
@@ -529,6 +533,7 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
             errors=errors,
             status_code=422,
             has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+            is_draft=webapp_db.is_unsaved_draft(conn, recipe_id, user["id"]),
         )
 
     edited = recipe_edit.apply_edit(recipe, cleaned)
@@ -540,6 +545,18 @@ def remove_photo(request: Request, photo_file: str | None) -> None:
     """Delete an uploaded photo's file, if there is one."""
     if photo_file:
         (request.app.state.upload_dir / Path(photo_file).name).unlink(missing_ok=True)
+
+
+@router.post("/recipes/{recipe_id}/discard")
+def discard_draft(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Cancel on a new draft: throw away the recipe and its photo if it was never saved;
+    only its owner may. A recipe that was saved is kept, and its page opens."""
+    owned_recipe(conn, recipe_id, user)
+    if not webapp_db.is_unsaved_draft(conn, recipe_id, user["id"]):
+        return redirect(f"/recipes/{recipe_id}")
+    _, photo_file = webapp_db.delete_recipe(conn, recipe_id, user["id"])
+    remove_photo(request, photo_file)
+    return redirect("/recipes")
 
 
 @router.get("/recipes/{recipe_id}/delete", response_class=HTMLResponse)
@@ -825,7 +842,8 @@ async def change_mark(
 
     Raises:
         HTTPException: 404 when the user may not see the recipe; 400 for a value the form
-            wouldn't send, or one this user can't choose (stars from the contributor).
+            wouldn't send, or one this user can't choose (Recommended from anyone but the
+            contributor).
     """
     fields = parse_qs((await request.body()).decode("utf-8", errors="replace"))
 

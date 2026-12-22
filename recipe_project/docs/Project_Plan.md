@@ -186,11 +186,11 @@ before search; the fraction work comes after the family is invited.
 
 1. **Ranges** (done Dec 21). "2-4 Tbsp" stays as written on the recipe page. Nutrition uses the
    middle (3 Tbsp), menus scale both ends, and the grocery list buys the middle.
-2. **Stray characters.** Symbols that are never in a recipe, such as arrows, are left out when a
+2. **Stray characters** (done Dec 21). Symbols that are never in a recipe, such as arrows, are left out when a
    photo is read. Bullets and fractions stay.
-3. **Cancel a new draft.** Until its first Save, a draft's Cancel is "Discard this draft", which
-   deletes it and its photo at once.
-4. **Stars on your own recipe.** Contributors can star their own recipes. Like everyone else's,
+3. **Cancel a new draft** (done Dec 21). Until its first Save, a draft's Cancel deletes it and
+   its photo at once.
+4. **Stars on your own recipe** (done Dec 21). Contributors can star their own recipes. Like everyone else's,
    the stars are private unless "Show my stars to the family" is on.
 5. **Spelling.** Under each box of the edit form, a list of words to check: those that are in
    neither a dictionary nor the list of known ingredients. Nothing is changed automatically.

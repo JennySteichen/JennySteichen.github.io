@@ -378,15 +378,22 @@ def test_marks_start_private_and_public_ones_show_with_names(tmp_path):
     conn.close()
 
 
-def test_the_contributors_experience_is_always_public_and_they_give_no_stars(tmp_path):
+def test_the_contributors_experience_is_always_public_and_their_stars_are_their_choice(
+    tmp_path,
+):
     conn, one, _ = setup_two_users(tmp_path)
 
     assert webapp_db.set_mark(conn, one, "soup-1", "to_try", experience_public=False)
     mark = webapp_db.get_mark(conn, one, "soup-1")
     assert mark is not None
     assert mark["experience_public"] is True
-    with pytest.raises(ValueError, match="stars"):
-        webapp_db.set_mark(conn, one, "soup-1", "made_once", 5)
+
+    assert webapp_db.set_mark(conn, one, "soup-1", "made_once", 5)
+    assert webapp_db.public_marks(conn, "soup-1") == [
+        {"name": "User 1", "is_owner": True, "experience": "made_once", "stars": None}
+    ]
+    assert webapp_db.set_mark(conn, one, "soup-1", "made_once", 5, stars_public=True)
+    assert webapp_db.public_marks(conn, "soup-1")[0]["stars"] == 5
     conn.close()
 
 
@@ -537,6 +544,28 @@ def test_a_new_recipe_is_private_and_owned_by_its_creator(tmp_path):
     assert mine is not None
     assert (mine["owner"], mine["visibility"]) == ("User 1", "private")
     assert webapp_db.get_recipe_for(conn, "draft-1", two) is None
+    conn.close()
+
+
+@pytest.mark.parametrize("source", ["photo upload", "pasted text", "text file"])
+def test_a_draft_from_a_photo_or_text_is_unsaved_until_it_is_edited(tmp_path, source):
+    conn = webapp_db.init_db(tmp_path / "app.db")
+    one = webapp_db.get_or_create_user(conn, "User 1")
+    two = webapp_db.get_or_create_user(conn, "User 2")
+    draft = recipe("draft-1", "Draft", "Other", source={"file_path": source, "file_type": "txt"})
+    webapp_db.create_recipe(conn, draft, one)
+
+    assert webapp_db.is_unsaved_draft(conn, "draft-1", one)
+    assert not webapp_db.is_unsaved_draft(conn, "draft-1", two)
+    webapp_db.update_recipe(conn, "draft-1", one, draft)
+    assert not webapp_db.is_unsaved_draft(conn, "draft-1", one)
+    conn.close()
+
+
+def test_an_imported_recipe_is_never_an_unsaved_draft(tmp_path):
+    conn, one, _ = setup_two_users(tmp_path)
+
+    assert not webapp_db.is_unsaved_draft(conn, "soup-1", one)
     conn.close()
 
 

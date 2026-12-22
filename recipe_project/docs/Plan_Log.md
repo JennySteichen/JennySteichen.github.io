@@ -416,6 +416,20 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-21 — Tester fixes: stray characters, Cancel on a draft, own stars (`fix/tester-feedback`)
+
+- **Stray characters:** when a photo is read, arrows, play buttons, emoji and lone `<` `>`
+  marks are left out, and a line that was only a website button ("< Back", "Next →") is
+  dropped. Fractions, the degree sign and bullets stay. Pasted text is kept as written.
+- **Cancel on a new draft:** until a draft from a photo, pasted text or a text file is first
+  saved, the edit form's Cancel throws it away with its photo (a note under the buttons says
+  so). This still works after a Save that failed for a missing title. Once saved, Cancel
+  only goes back, and recipes from the collection are never thrown away this way.
+- **Own stars:** contributors can star their own recipes, so the 5-star list includes them.
+  Their stars are private unless "Show my stars to the family" is on; then the family sees
+  them under "What the family says", marked "(shared it)". The contributor's experience is
+  still always shown.
+
 ### 2026-12-21 — Tester fixes: ranges, grocery totals, liters (`feat/add-recipes`)
 
 - **Plan agreed** for the tester's feedback (Project_Plan.md, step 4): own stars private with a

@@ -356,7 +356,7 @@
   <ul>
     {% for m in family_marks %}
       <li>
-        <strong>{{ m.name }}</strong>
+        <strong>{{ m.name }}</strong>{% if m.is_owner %} (shared it){% endif %}
         {% if m.stars %}<span class="stars">{{ m.stars|stars }}</span>{% endif %}
         {% if m.experience %}&middot; {{ experience_labels[m.experience] }}{% endif %}
       </li>
@@ -448,18 +448,16 @@
           <label><input type="checkbox" name="experience_public"{% if my_mark and my_mark.experience_public %} checked{% endif %}> Show this to the family</label>
         {% endif %}
       </div>
-      {% if not recipe.is_owner %}
-        <div class="mark-row">
-          <label for="stars">Stars</label>
-          <select id="stars" name="stars">
-            <option value="">Not rated</option>
-            {% for n in [5, 4, 3, 2, 1] %}
-              <option value="{{ n }}"{% if my_mark and my_mark.stars == n %} selected{% endif %}>{{ n|stars }} ({{ n }})</option>
-            {% endfor %}
-          </select>
-          <label><input type="checkbox" name="stars_public"{% if my_mark and my_mark.stars_public %} checked{% endif %}> Show my stars to the family</label>
-        </div>
-      {% endif %}
+      <div class="mark-row">
+        <label for="stars">Stars</label>
+        <select id="stars" name="stars">
+          <option value="">Not rated</option>
+          {% for n in [5, 4, 3, 2, 1] %}
+            <option value="{{ n }}"{% if my_mark and my_mark.stars == n %} selected{% endif %}>{{ n|stars }} ({{ n }})</option>
+          {% endfor %}
+        </select>
+        <label><input type="checkbox" name="stars_public"{% if my_mark and my_mark.stars_public %} checked{% endif %}> Show my stars to the family</label>
+      </div>
       <button type="submit">Save</button>
     </form>
   </section>
