@@ -44,10 +44,11 @@ def restore_tesseract_command():
 
 def words_found(*lines):
     """What Tesseract answers for lines given as (text, top, height, how sure, block)."""
-    found = {key: [] for key in ("text", "conf", "top", "height", *NUMBERS)}
+    found = {key: [] for key in ("text", "conf", "top", "height", *NUMBERS, "left", "width")}
     for number, (text, top, height, sure, block) in enumerate(lines):
-        for word in ("", *text.split()):  # it also lists the line itself, with no text
-            values = (word, sure if word else -1, top, height, block, 1, number)
+        for place, word in enumerate(("", *text.split())):  # also the line itself, no text
+            left = 10 + 60 * place
+            values = (word, sure if word else -1, top, height, block, 1, number, left, 50)
             for key, value in zip(found, values, strict=True):
                 found[key].append(value)
     return found
@@ -225,6 +226,86 @@ def test_the_title_is_the_line_in_clearly_the_largest_letters(fake_tesseract, la
     _, page = read_page(open_photo(image_bytes()))
 
     assert page.title == title
+
+
+SALT = words_found(("Salt", 10, 20, 95, 1), ("¥, teaspoon salt", 40, 20, 95, 1))
+
+
+def test_an_amount_that_was_misread_is_read_again_from_its_cut_out(monkeypatch, fake_tesseract):
+    cut_outs = []
+
+    def read_fraction(crop, read):
+        cut_outs.append(crop.size)
+        return "¼"
+
+    monkeypatch.setattr(photo_reader.fraction_reader, "read_fraction", read_fraction)
+    fake_tesseract.words = SALT
+
+    _, page = read_page(open_photo(image_bytes()))
+
+    assert page.text == "Salt\n¼ teaspoon salt"
+    assert cut_outs == [(58, 28)]  # the word, 50 by 20, and 4 pixels of paper around it
+
+
+def test_an_amount_that_still_cannot_be_read_is_left_as_it_was(monkeypatch, fake_tesseract):
+    monkeypatch.setattr(photo_reader.fraction_reader, "read_fraction", lambda crop, read: None)
+    fake_tesseract.words = SALT
+
+    assert read_page(open_photo(image_bytes()))[1].text == "Salt\n¥, teaspoon salt"
+
+
+@pytest.mark.parametrize("why", ["time is short", "time ran out", "too many looks"])
+def test_the_closer_read_stops_and_what_was_read_stays(monkeypatch, fake_tesseract, why):
+    def read_fraction(crop, read):
+        if why == "time ran out":
+            raise photo_reader.PhotoTimeoutError
+        return "¼"
+
+    monkeypatch.setattr(photo_reader.fraction_reader, "read_fraction", read_fraction)
+    if why == "time is short":
+        monkeypatch.setattr(photo_reader._Tesseract, "time_left", lambda self: 1.0)
+    if why == "too many looks":
+        monkeypatch.setattr(photo_reader.fraction_reader, "MAX_LOOKS", 1)
+    fake_tesseract.words = words_found(
+        ("¥, cup milk", 10, 20, 95, 1), ("% cup cream", 40, 20, 95, 1)
+    )
+
+    text = read_page(open_photo(image_bytes()))[1].text
+
+    expected = {
+        "time is short": "¥, cup milk\n% cup cream",
+        "time ran out": "¥, cup milk\n% cup cream",
+        "too many looks": "¼ cup milk\n% cup cream",
+    }
+    assert text == expected[why]
+
+
+def test_one_character_or_a_line_of_them_is_asked_of_tesseract(monkeypatch):
+    asked = []
+
+    def image_to_string(picture, config, timeout, output_type):
+        asked.append(config)
+        return {"text": " 12\n"}
+
+    monkeypatch.setattr(pytesseract, "image_to_string", image_to_string)
+    tesseract = photo_reader._Tesseract(None)
+    picture = Image.new("L", (10, 10), 255)
+
+    assert tesseract.characters(picture, "12") == "12"
+    assert tesseract.characters(picture, "12", single=True) == "12"
+    assert asked == [
+        "--psm 7 -c tessedit_char_whitelist=12",
+        "--psm 10 -c tessedit_char_whitelist=12",
+    ]
+
+
+def test_a_character_tesseract_fails_on_is_empty(monkeypatch):
+    def image_to_string(picture, config, timeout, output_type):
+        raise pytesseract.TesseractError(1, "failed")
+
+    monkeypatch.setattr(pytesseract, "image_to_string", image_to_string)
+
+    assert photo_reader._Tesseract(None).characters(Image.new("L", (9, 9)), "1") == ""
 
 
 def test_the_command_reads_standard_input_and_writes_standard_output(monkeypatch, fake_tesseract):

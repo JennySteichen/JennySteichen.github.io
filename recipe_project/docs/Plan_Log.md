@@ -416,6 +416,46 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-21 — Reading fractions in photos (`fix/tester-feedback`)
+
+Moved ahead of the spelling list and search: photos read almost no fractions. Measured on 8
+photos in `docs/tmp` with 26 fractions (19 printed as one character such as ¼, 3 written
+with a slash, 4 handwritten), counting each amount read right on its line:
+
+| Option | Right | Wrong amounts |
+|---|---|---|
+| Today | 4 | 0 (only those with a slash, and one ⅔) |
+| Reading the full-size photo | 3 | 1: ¼ cup read as "1 cup" |
+| Tesseract's larger model (tessdata_best) | 3 | 1: ⅔ read as "2/5" |
+| Reading each amount again, enlarged, fractions allowed | 2 | 0 |
+| **Reading each amount again, digit by digit** | **19** | **0** |
+
+- **Why Tesseract fails:** its English model barely knows ¼, ½ and the others. It finds
+  where they are but reads ½ as "¥", "Y%" or "¥Y2", ¼ as "%" or "¥,", and 1½ as "1%" or
+  "1/2". A larger photo or model doesn't help; single digits it reads well.
+- **What was built** (`fraction_reader.py`, used by `photo_reader.py`):
+  1. A word where an amount belongs that wasn't read cleanly ("¥," before "teaspoon",
+     "1/2" that may be 1½, "4" before "cup") is cut out of the page.
+  2. Its marks are found: a small digit above the middle, a slash, a small digit below,
+     and a full-height whole number before them.
+  3. Each digit is read alone, allowing only the digits that can be there, at four sizes
+     side by side in one Tesseract call; most of the reads must agree.
+  4. The amount is used only when every part is read and it is a kitchen fraction (no ⅞:
+     allowing 7 made the other digits read worse). Otherwise the word stays and the edit
+     form asks for it, as before. A ½ whose "1" can't be read gives nothing, not ½.
+  5. It is written as a fraction character ("1½ teaspoons"), which sorting, nutrition and
+     menus already understand.
+- **Result in the app:** 19 of 22 printed fractions; the text before and after was compared
+  word by word, and only fraction words changed, all correctly. Still missed: the ½ on the
+  gazpacho page, a ½ read as "Ve", "2½ dozen" on a line Tesseract skipped, and handwriting.
+  Tuned on these 8 photos, so other cookbooks will likely do somewhat worse: to check on a
+  few new photos once it is on the server.
+- **Time:** about 2 to 6 seconds more for a page with many fractions, on the laptop. The
+  closer read stops when less than 3 seconds of the photo's time are left, keeping what it
+  has read, so it can't make a photo time out. No new installs, and the cut-outs are tiny.
+- **Amazon Textract** (about 1.2 cents to test) was not tried: the free method reads
+  printed fractions well. It would mostly help handwritten cards, if there are many.
+
 ### 2026-12-21 — Tester fixes: stray characters, Cancel on a draft, own stars (`fix/tester-feedback`)
 
 - **Stray characters:** when a photo is read, arrows, play buttons, emoji and lone `<` `>`

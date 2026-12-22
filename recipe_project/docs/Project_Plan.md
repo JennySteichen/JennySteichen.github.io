@@ -182,7 +182,7 @@ holds edits and uploads:
   skipped or overwrite it (`import_json_recipes`, `process_recipe_dir`).
 
 **Fixes from the first tester** (agreed Dec 21; details in Plan_Log.md). Done in this order,
-before search; the fraction work comes after the family is invited.
+before search. Fractions were moved ahead (Dec 21), since photos read almost none of them.
 
 1. **Ranges** (done Dec 21). "2-4 Tbsp" stays as written on the recipe page. Nutrition uses the
    middle (3 Tbsp), menus scale both ends, and the grocery list buys the middle.
@@ -202,10 +202,12 @@ before search; the fraction work comes after the family is invited.
    liters and milliliters, ounces and pounds, and grams and kilograms. Cups are never turned
    into grams.
 8. **Liters written out** (asked Dec 21; done). Menus say "2 liters", not "2 l".
-9. **Fractions in photos** (after the invitation). First tried on the test pages: fill an unread
-   amount from the metric amount beside it ("? cup (60 ml)" → ¼ cup), and read each amount a
-   second time, enlarged, allowing only digits and fractions. Reading the original photo isn't
-   planned: enlarging didn't help in tests, and it needs almost twice the memory.
+9. **Fractions in photos** (done Dec 21). Each amount Tesseract couldn't make out is cut out of
+   the page and read again, digit by digit (`fraction_reader.py`): 19 of 22 printed fractions
+   on 8 test photos, against 4 before, and no wrong amounts. Reading the full-size photo and
+   Tesseract's larger model made it worse; Amazon Textract was left for handwriting, which
+   is still not read. Still possible later: fill an unread amount from the metric one beside
+   it ("? cup (60 ml)" → ¼ cup), and try the new reader on more cookbooks.
 
 **Schedule** (tight):
 
