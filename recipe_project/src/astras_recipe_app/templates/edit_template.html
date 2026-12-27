@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Edit {{ recipe_title }} - Family Recipes</title>
+  <title>{% if recipe_id %}Edit {{ recipe_title }}{% else %}Add a recipe{% endif %} - Family Recipes</title>
   <style>
     body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: {{ '1200px' if has_photo else '800px' }}; }
     a { color: #1a5f3f; }
@@ -27,14 +27,29 @@
     .photo { flex: 1 1 18rem; position: sticky; top: 1rem; }
     .photo img { border: 1px solid #ccc; border-radius: 0.4rem; max-width: 100%; }
     .photo .help { margin-top: 0.3rem; }
+    @media (min-width: 820px) { .photo { max-height: calc(100vh - 2rem); overflow-y: auto; } }  /* a tall photo, such as two pages, scrolls by itself */
+    fieldset { border: 1px solid #ccc; border-radius: 0.4rem; margin: 1.5rem 0 0; padding: 0.25rem 1rem 1rem; }
+    legend { font-weight: 600; padding: 0 0.3rem; }
+    .amounts { display: grid; gap: 0 1rem; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); }
+    .amounts label { font-weight: normal; margin-top: 0.6rem; }
     .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
     button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
   </style>
 </head>
 <body>
-<h1>Edit recipe</h1>
+{% from "nutrients_partial.html" import nutrients %}
+<h1>{% if recipe_id %}Edit recipe{% else %}Add a recipe{% endif %}</h1>
+{% if not recipe_id %}
+  <p>Only the title, category and one ingredient are needed. Your recipe starts out private: only
+  you can see it until you share it.</p>
+{% endif %}
 
-{% if from_photo and not errors %}
+{% if came_from == "text" and not errors %}
+  <div class="notice">
+    <strong>We sorted your text into a recipe.</strong> It's private, only you can see it. Check
+    that everything is in the right box, then Save. Anything we couldn't place is in the notes.
+  </div>
+{% elif came_from == "photo" and not errors %}
   <div class="notice">
     <strong>We read this from your photo.</strong> It's private, only you can see it. Check it
     against the photo and fix anything that's wrong, then Save. Photos don't always read
@@ -59,18 +74,20 @@
 
 <div class="layout">
 <div class="fields">
-<form method="post" action="/recipes/{{ recipe_id }}/edit">
+<form method="post" action="{% if recipe_id %}/recipes/{{ recipe_id }}/edit{% else %}/recipes/new{% endif %}">
   <div class="{{ state('title') }}">
     <label for="title">Title</label>
     <input type="text" id="title" name="title" value="{{ values.title }}">
     {{ message('title') }}
   </div>
 
-  <div>
+  <div class="{{ state('meal_type') }}">
     <label for="meal_type">Category</label>
     <select id="meal_type" name="meal_type">
+      {% if not values.meal_type %}<option value="" selected>Choose one</option>{% endif %}
       {% for section in sections %}<option value="{{ section }}"{% if section == values.meal_type %} selected{% endif %}>{{ section }}</option>{% endfor %}
     </select>
+    {{ message('meal_type') }}
   </div>
 
   <div class="{{ state('credit') }}">
@@ -126,16 +143,34 @@
     {{ message('notes') }}
   </div>
 
+  <fieldset id="nutrition" class="{{ state('nutrition') }}">
+    <legend>Nutrition <span class="help">(optional)</span></legend>
+    <p class="help">Fill in what you know and leave the rest blank. Net carbs left blank are worked out from the carbohydrates and fiber when possible.{% if nutrition_status == "calculated" %} These numbers were calculated from the ingredients. If you change the ingredients or servings, they are removed unless you change them too.{% endif %}</p>
+    <label for="nutrition_basis">These amounts are for</label>
+    <select id="nutrition_basis" name="nutrition_basis">
+      {% for value, label in [("serving", "One serving"), ("recipe", "The whole recipe"), ("", "Not sure")] %}<option value="{{ value }}"{% if value == values.nutrition_basis %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <div class="amounts">
+      {% for field, label, unit in nutrients %}
+        <div>
+          <label for="nutrition_{{ field }}">{{ label }}{% if unit %} ({{ unit }}){% endif %}</label>
+          <input type="text" id="nutrition_{{ field }}" name="nutrition_{{ field }}" value="{{ values['nutrition_' ~ field] }}" inputmode="decimal">
+        </div>
+      {% endfor %}
+    </div>
+    {{ message('nutrition') }}
+  </fieldset>
+
   <div class="actions">
     <button type="submit">Save</button>
-    <a href="/recipes/{{ recipe_id }}">Cancel</a>
+    <a href="/recipes{% if recipe_id %}/{{ recipe_id }}{% endif %}">Cancel</a>
   </div>
 </form>
 </div>
 {% if has_photo %}
   <div class="photo">
     <img src="/recipes/{{ recipe_id }}/photo" alt="Your photo of the recipe">
-    <p class="help">Your photo. Only you can see it.</p>
+    <p class="help">Your photo. Only you can see it. After you save, you can delete it. It is deleted by itself {{ photo_days }} day{% if photo_days != 1 %}s{% endif %} after you uploaded it.</p>
   </div>
 {% endif %}
 </div>

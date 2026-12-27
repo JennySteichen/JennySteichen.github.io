@@ -75,7 +75,8 @@ CREATE TABLE IF NOT EXISTS recipes (
     owner_id INTEGER REFERENCES users(id),
     visibility TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family')),
     edited_at TEXT,
-    photo_file TEXT
+    photo_file TEXT,
+    photo_added_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_recipes_meal_type ON recipes(meal_type);
 CREATE TABLE IF NOT EXISTS marks (
@@ -110,6 +111,7 @@ _ADDED_RECIPE_COLUMNS = {
     "visibility": "TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'family'))",
     "edited_at": "TEXT",
     "photo_file": "TEXT",
+    "photo_added_at": "TEXT",  # when it was uploaded; photo_cleanup.py deletes old ones
 }
 
 
@@ -159,6 +161,11 @@ def init_db(db_path: str | Path) -> Connection:
     for column, definition in _ADDED_RECIPE_COLUMNS.items():
         if column not in existing:
             conn.execute(f"ALTER TABLE recipes ADD COLUMN {column} {definition}")
+            if column == "photo_added_at":  # photos from before the limit get the full time
+                conn.execute(
+                    "UPDATE recipes SET photo_added_at = ? WHERE photo_file IS NOT NULL",
+                    (datetime.now(UTC).isoformat(),),
+                )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_recipes_owner ON recipes(owner_id)")
     existing = {row["name"] for row in conn.execute("PRAGMA table_info(users)")}
     for column, definition in _ADDED_USER_COLUMNS.items():
@@ -916,7 +923,8 @@ def merge_recipes(
     rows = {
         row["id"]: row
         for row in conn.execute(
-            "SELECT id, photo_file FROM recipes WHERE id IN (?, ?) AND owner_id = ?",
+            "SELECT id, photo_file, photo_added_at FROM recipes"
+            " WHERE id IN (?, ?) AND owner_id = ?",
             (keep_id, other_id, user_id),
         )
     }
@@ -944,7 +952,10 @@ def merge_recipes(
     )
     spare_photo = rows[other_id]["photo_file"]
     if rows[keep_id]["photo_file"] is None and spare_photo is not None:
-        conn.execute("UPDATE recipes SET photo_file = ? WHERE id = ?", (spare_photo, keep_id))
+        conn.execute(
+            "UPDATE recipes SET photo_file = ?, photo_added_at = ? WHERE id = ?",
+            (spare_photo, rows[other_id]["photo_added_at"], keep_id),
+        )
         spare_photo = None
     conn.execute(
         """
@@ -980,12 +991,13 @@ def create_recipe(
     Raises:
         sqlite3.IntegrityError: A recipe with this id already exists.
     """
+    now = datetime.now(UTC).isoformat()
     conn.execute(
         """
         INSERT INTO recipes
             (id, title, meal_type, content_hash, source_file_path, json_blob, imported_at,
-             owner_id, photo_file)
-        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?)
+             owner_id, photo_file, photo_added_at)
+        VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
         """,
         (
             recipe["id"],
@@ -993,12 +1005,23 @@ def create_recipe(
             recipe["meal_type"],
             recipe["content_hash"],
             json.dumps(recipe, ensure_ascii=False),
-            datetime.now(UTC).isoformat(),
+            now,
             owner_id,
             photo_file,
+            now if photo_file else None,
         ),
     )
     conn.commit()
+
+
+def owned_recipe_with_hash(conn: Connection, user_id: int, content_hash: str) -> str | None:
+    """The id of this user's newest recipe with this content hash, or None."""
+    row = conn.execute(
+        "SELECT id FROM recipes WHERE owner_id = ? AND content_hash = ?"
+        " ORDER BY imported_at DESC LIMIT 1",
+        (user_id, content_hash),
+    ).fetchone()
+    return row["id"] if row else None
 
 
 def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None:
@@ -1008,6 +1031,30 @@ def get_photo_file(conn: Connection, recipe_id: str, user_id: int) -> str | None
         "SELECT photo_file FROM recipes WHERE id = ? AND owner_id = ?", (recipe_id, user_id)
     ).fetchone()
     return row["photo_file"] if row else None
+
+
+def forget_photo(conn: Connection, recipe_id: str, user_id: int) -> str | None:
+    """Detach the photo a recipe was read from; the recipe stays. Only its owner may.
+
+    Returns:
+        The photo's file name, for the caller to delete, or None when there was none to detach.
+    """
+    photo_file = get_photo_file(conn, recipe_id, user_id)
+    conn.execute(
+        "UPDATE recipes SET photo_file = NULL, photo_added_at = NULL WHERE id = ? AND owner_id = ?",
+        (recipe_id, user_id),
+    )
+    conn.commit()
+    return photo_file
+
+
+def list_old_photos(conn: Connection, before: str) -> list[Row]:
+    """(id, owner_id, photo_file) of the recipes whose photo was uploaded before this UTC time."""
+    return conn.execute(
+        "SELECT id, owner_id, photo_file FROM recipes"
+        " WHERE photo_file IS NOT NULL AND photo_added_at < ?",
+        (before,),
+    ).fetchall()
 
 
 def list_sections(conn: Connection, user_id: int) -> list[str]:

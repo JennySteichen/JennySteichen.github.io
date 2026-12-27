@@ -32,6 +32,8 @@ current Python interpreter to run the module it just installed)
 Then open http://localhost:8000/ (Cognito allows plain http only for "localhost").
 """
 
+import json
+import logging
 import os
 from collections import defaultdict
 from collections.abc import Callable, Mapping
@@ -39,7 +41,7 @@ from contextlib import asynccontextmanager
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Annotated, Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request
 from fastapi.concurrency import run_in_threadpool
@@ -59,9 +61,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from astras_recipe_app import (
     auth,
     cognito_auth,
+    photo_cleanup,
+    photo_queue,
     recipe_edit,
     recipe_merge,
     recipe_photo,
+    recipe_text,
     sessions,
     signin_routes,
     webapp_db,
@@ -75,6 +80,8 @@ from astras_recipe_app.render_recipe_html import (
     star_text,
 )
 from astras_recipe_app.signin_routes import DbConn
+
+logger = logging.getLogger(__name__)
 
 TEMPLATE_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = TEMPLATE_DIR.with_name("static")
@@ -91,7 +98,7 @@ dev_router = APIRouter()  # the stand-in sign-in; added to the app in dev mode o
 EXPERIENCE_LABELS = {
     "made_often": "Made many times",
     "made_once": "Made once",
-    "recommended": "Someone else made it and recommended it",
+    "recommended": "Someone else made it",
     "to_try": "Want to try",
 }
 LIST_FILTERS = {
@@ -241,6 +248,113 @@ def recipe_list(
     )
 
 
+DEFAULT_SECTION = "Other"
+
+
+def chosen_section(request: Request, chosen: object) -> str:
+    """The section a form sent, or DEFAULT_SECTION when it isn't one of the choices."""
+    choices = request.app.state.categories
+    return chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_SECTION
+
+
+# These come before /recipes/{recipe_id}, which would otherwise take "new" for an id.
+@router.get("/recipes/new", response_class=HTMLResponse)
+def new_recipe_form(request: Request, user: CurrentUser) -> HTMLResponse:
+    """The edit form, empty, for typing in a new recipe."""
+    values = dict.fromkeys(recipe_edit.FIELDS, "") | recipe_edit.nutrition_to_form(None)
+    return edit_page(request, None, user, request.app.state.categories, values)
+
+
+@router.post("/recipes/new")
+async def save_new_recipe(request: Request, conn: DbConn, user: CurrentUser) -> Response:
+    """Check and save a typed-in recipe: private, and owned by the person who typed it.
+
+    A missing title, category or ingredient shows the form again with what to fix (status
+    422), and nothing is saved. Saving the same recipe twice, as a double click does, opens
+    the one already saved.
+    """
+    sections = request.app.state.categories
+    typed = await typed_fields(request)
+    if typed["meal_type"] not in sections:
+        typed["meal_type"] = ""
+    cleaned, errors = recipe_edit.parse_form(typed)
+    if not typed["meal_type"]:
+        errors["meal_type"] = "Choose a category."
+    if errors:
+        return edit_page(request, None, user, sections, typed, errors=errors, status_code=422)
+    recipe_id = save_once(conn, recipe_edit.new_recipe(cleaned, user["name"]), user)
+    return redirect(f"/recipes/{recipe_id}?saved=1")
+
+
+def save_once(conn: webapp_db.Connection, recipe: dict, user: webapp_db.Row) -> str:
+    """Save a new recipe, private to this user, unless they already have the very same one, as
+    after a double click. Returns the id of the one they have."""
+    same_id = webapp_db.owned_recipe_with_hash(conn, user["id"], recipe["content_hash"])
+    same = webapp_db.get_recipe(conn, same_id) if same_id else None
+    # The hash leaves out notes, tags and the like, so compare everything that was typed.
+    if same and recipe_edit.recipe_to_form(same) == recipe_edit.recipe_to_form(recipe):
+        return same["id"]
+    webapp_db.create_recipe(conn, recipe, user["id"])
+    return recipe["id"]
+
+
+def text_page(
+    request: Request,
+    user: webapp_db.Row,
+    problem: str | None = None,
+    text: str = "",
+    section: str = DEFAULT_SECTION,
+    status_code: int = 200,
+) -> HTMLResponse:
+    """The page for adding a recipe from text, with what went wrong if something did."""
+    return templates.TemplateResponse(
+        request,
+        "text_template.html",
+        {
+            "user": user,
+            "sections": request.app.state.categories,
+            "section": section,
+            "problem": problem,
+            "text": text,
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/recipes/from-text", response_class=HTMLResponse)
+def text_form(request: Request, user: CurrentUser) -> HTMLResponse:
+    """The page for adding a recipe by pasting it or from a text file."""
+    return text_page(request, user)
+
+
+@router.post("/recipes/from-text")
+async def add_from_text(request: Request, conn: DbConn, user: CurrentUser) -> Response:
+    """Sort pasted text or a text file into a private draft and open it in the edit form.
+
+    When it can't be used, the page comes back (status 400) with a plain message, and the
+    pasted text and the section kept.
+    """
+    form = await request.form()
+    pasted, file = form.get("text"), form.get("file")
+    text = pasted if isinstance(pasted, str) else ""
+    section = chosen_section(request, form.get("section"))
+    name = None
+    try:
+        if isinstance(file, UploadFile) and file.filename:
+            if text.strip():
+                raise recipe_text.TextError("Paste the recipe or choose a file, not both.")
+            name = file.filename
+            source = recipe_text.decode_file(await file.read(recipe_text.MAX_FILE_BYTES + 1))
+        else:
+            source = text
+        recipe = await run_in_threadpool(
+            recipe_text.draft_from_text, source, section, user["name"], name
+        )
+    except recipe_text.TextError as error:
+        return text_page(request, user, str(error), text, section, 400)
+    return redirect(f"/recipes/{save_once(conn, recipe, user)}/edit?new=text")
+
+
 @router.get("/recipes/{recipe_id}", response_class=HTMLResponse)
 def recipe_detail(
     request: Request,
@@ -249,12 +363,15 @@ def recipe_detail(
     user: CurrentUser,
     saved: str | None = None,
     merged: str | None = None,
+    photo_deleted: str | None = None,
 ) -> HTMLResponse:
     """One recipe's page.
 
     `?merged=1` (where a merge sends the owner) says the other copy was folded in.
     `?saved=1` (where a save sends the owner) adds a "Saved." note, with anything worth
-    checking in the recipe and a link to edit it again.
+    checking in the recipe and a link to edit it again. If the recipe still has the photo it
+    was read from, the note offers to delete it.
+    `?photo_deleted=1` (where that sends the owner) says the photo is gone.
 
     Raises:
         HTTPException: 404 when there is no recipe with this id, or this user may not see it
@@ -285,6 +402,9 @@ def recipe_detail(
             "family_marks": [m for m in marks if not m["is_owner"]],
             "just_saved": bool(saved) and recipe["is_owner"],
             "just_merged": bool(merged) and recipe["is_owner"],
+            "photo_deleted": bool(photo_deleted) and recipe["is_owner"],
+            "has_photo": webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
+            "photo_days": request.app.state.photo_days,
             "to_check": to_check,
         },
     )
@@ -314,36 +434,49 @@ def section_choices(request: Request, current: str) -> list[str]:
     return choices if current in choices else [current, *choices]
 
 
+async def typed_fields(request: Request) -> dict[str, str]:
+    """What the person typed in each field of the edit form; blank for a missing one, except
+    that nutrition fields that weren't sent are left out."""
+    fields = parse_qs(
+        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
+    )
+    sent = [name for name in recipe_edit.NUTRITION_FORM_FIELDS if name in fields]
+    return {name: (fields.get(name) or [""])[0] for name in (*recipe_edit.FIELDS, *sent)}
+
+
 def edit_page(
     request: Request,
-    recipe: dict,
+    recipe: dict | None,
     user: webapp_db.Row,
     sections: list[str],
     values: dict[str, str],
     errors: dict[str, str] | None = None,
     warnings: dict[str, str] | None = None,
     status_code: int = 200,
-    from_photo: bool = False,
+    came_from: str | None = None,
     has_photo: bool = False,
 ) -> HTMLResponse:
-    """The edit form with the given text in its fields and any messages.
+    """The edit form with the given text in its fields and any messages; for a new recipe
+    when `recipe` is None.
 
-    `has_photo` shows the photo the recipe was read from beside the form; `from_photo` adds
-    the note saying the text came from a photo.
+    `has_photo` shows the photo the recipe was read from beside the form; `came_from`
+    ("photo" or "text") adds the note saying where a new draft came from.
     """
     return templates.TemplateResponse(
         request,
         "edit_template.html",
         {
-            "recipe_id": recipe["id"],
-            "recipe_title": recipe["title"],
+            "recipe_id": recipe["id"] if recipe else None,
+            "recipe_title": recipe["title"] if recipe else None,
+            "nutrition_status": ((recipe or {}).get("nutrition") or {}).get("status"),
             "user": user,
             "sections": sections,
             "values": values,
             "errors": errors or {},
             "warnings": warnings or {},
-            "from_photo": from_photo,
+            "came_from": came_from,
             "has_photo": has_photo,
+            "photo_days": request.app.state.photo_days,
         },
         status_code=status_code,
     )
@@ -355,7 +488,8 @@ def edit_form(
 ) -> HTMLResponse:
     """The edit form for a recipe, filled in; only its owner may open it.
 
-    `?new=photo` is how a freshly read photo arrives: the form says the text came from it.
+    `?new=photo` and `?new=text` are how a new draft arrives: the form says what it was
+    made from.
     """
     recipe = owned_recipe(conn, recipe_id, user)
     values = recipe_edit.recipe_to_form(recipe)
@@ -367,7 +501,7 @@ def edit_form(
         section_choices(request, recipe["meal_type"]),
         values,
         warnings=recipe_edit.warnings_for(cleaned),
-        from_photo=new == "photo",
+        came_from=new,
         has_photo=webapp_db.get_photo_file(conn, recipe_id, user["id"]) is not None,
     )
 
@@ -381,10 +515,7 @@ async def save_edit(request: Request, recipe_id: str, conn: DbConn, user: Curren
     which also lists anything that looks off (no steps, a title like a page header).
     """
     recipe = owned_recipe(conn, recipe_id, user)
-    fields = parse_qs(
-        (await request.body()).decode("utf-8", errors="replace"), keep_blank_values=True
-    )
-    typed = {name: (fields.get(name) or [""])[0] for name in recipe_edit.FIELDS}
+    typed = await typed_fields(request)
     if typed["meal_type"] not in section_choices(request, recipe["meal_type"]):
         typed["meal_type"] = recipe["meal_type"]  # not one of the categories: keep the old one
     cleaned, errors = recipe_edit.parse_form(typed)
@@ -524,7 +655,11 @@ async def merge_recipe(
     return redirect(f"/recipes/{recipe_id}?merged=1")
 
 
-DEFAULT_UPLOAD_SECTION = "Other"
+STILL_READING = "Your last photo is still being read. Wait for it to finish first."
+LINE_FULL = (
+    "Several photos are being read right now, so yours wasn't added. Please try again in a minute."
+)
+READING_TIMED_OUT = "Uploading the photo timed out. Please try again."
 
 
 def photo_upload_on(request: Request) -> None:
@@ -542,7 +677,7 @@ def upload_page(
     conn: webapp_db.Connection,
     user: webapp_db.Row,
     problem: str | None = None,
-    section: str = DEFAULT_UPLOAD_SECTION,
+    section: str = DEFAULT_SECTION,
     status_code: int = 200,
 ) -> HTMLResponse:
     """The page for adding a recipe from a photo, with what went wrong if something did."""
@@ -550,7 +685,13 @@ def upload_page(
     return templates.TemplateResponse(
         request,
         "upload_template.html",
-        {"user": user, "sections": sections, "section": section, "problem": problem},
+        {
+            "user": user,
+            "sections": sections,
+            "section": section,
+            "problem": problem,
+            "photo_days": request.app.state.photo_days,
+        },
         status_code=status_code,
     )
 
@@ -563,32 +704,51 @@ def upload_form(request: Request, conn: DbConn, user: CurrentUser) -> HTMLRespon
 
 @router.post("/upload", dependencies=[Depends(photo_upload_on)])
 async def upload_photo(request: Request, conn: DbConn, user: CurrentUser) -> Response:
-    """Read an uploaded photo of a recipe into a private draft and open it in the edit form.
+    """Read the photo of a recipe, or of its two pages, into a private draft and open it in the
+    edit form.
 
-    A photo that can't be used (not an image, too large, no writing, reading photos not set
-    up) shows the upload page again with a plain message (status 400), and nothing is saved.
+    One recipe is read at a time (photo_queue.py), and this waits for its turn. When nothing
+    was saved, the upload page comes back with a plain message and the chosen section kept:
+    400 for a photo that can't be used, 429 when this person already has one in the line, 503
+    when the line is full or reading took too long.
     """
-    form = await request.form()
-    photo = form.get("photo")
-    choices = request.app.state.categories
-    chosen = form.get("section")
-    section = chosen if isinstance(chosen, str) and chosen in choices else DEFAULT_UPLOAD_SECTION
-    if not isinstance(photo, UploadFile):
-        return upload_page(request, conn, user, "Choose a photo first.", section, 400)
-    data = await photo.read(recipe_photo.MAX_PHOTO_BYTES + 1)
+    form = await request.form()  # a large file goes to disk, not memory, while it waits
+    first, second = form.get("photo"), form.get("photo2")
+    section = chosen_section(request, form.get("section"))
+    photos = [first] if isinstance(first, UploadFile) else []
+    if photos and isinstance(second, UploadFile) and second.filename:
+        photos.append(second)
+    queue: photo_queue.PhotoQueue = request.app.state.photo_queue
     try:
-        extension = recipe_photo.photo_extension(data)
-        text = await run_in_threadpool(
-            recipe_photo.ocr_photo, data, request.app.state.tesseract_cmd
-        )
-        recipe = recipe_photo.draft_from_text(text, section, user["name"])
+        recipe_photo.check_upload([(photo.size or 0, await photo.read(16)) for photo in photos])
+        for photo in photos:
+            await photo.seek(0)
+        second_page = recipe_photo.HELPER_SECONDS * (len(photos) - 1)
+        async with queue.turn(user["id"], longer_reading=second_page):
+            page = await run_in_threadpool(
+                recipe_photo.read_photos,
+                [await photo.read() for photo in photos],
+                request.app.state.tesseract_cmd,
+            )
+        recipe = recipe_photo.draft_from_text(page.text, section, user["name"], page.title)
     except recipe_photo.PhotoError as error:
         return upload_page(request, conn, user, str(error), section, 400)
+    except photo_queue.AlreadyInLineError:
+        logger.warning("User %s already has a photo in the line", user["id"])
+        return upload_page(request, conn, user, STILL_READING, section, 429)
+    except photo_queue.LineFullError:
+        logger.warning("The photo line was full for user %s", user["id"])
+        response = upload_page(request, conn, user, LINE_FULL, section, 503)
+        response.headers["Retry-After"] = "30"
+        return response
+    except recipe_photo.PhotoTimeoutError:
+        logger.warning("Reading a photo timed out for user %s", user["id"])
+        return upload_page(request, conn, user, READING_TIMED_OUT, section, 503)
 
     upload_dir: Path = request.app.state.upload_dir
     upload_dir.mkdir(parents=True, exist_ok=True)
-    photo_file = f"{recipe['id']}{extension}"
-    (upload_dir / photo_file).write_bytes(data)
+    photo_file = f"{recipe['id']}.jpg"
+    (upload_dir / photo_file).write_bytes(page.jpeg)
     webapp_db.create_recipe(conn, recipe, user["id"], photo_file)
     return redirect(f"/recipes/{recipe['id']}/edit?new=photo")
 
@@ -607,6 +767,26 @@ def recipe_photo_file(
     if path is None or not path.is_file():
         raise HTTPException(status_code=404, detail="Photo not found")
     return FileResponse(path, media_type=recipe_photo.MEDIA_TYPES.get(path.suffix, "image/jpeg"))
+
+
+@router.post("/recipes/{recipe_id}/photo/delete")
+def delete_photo(request: Request, recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """Delete the photo a recipe was read from and keep the recipe; only its owner may."""
+    owned_recipe(conn, recipe_id, user)
+    remove_photo(request, webapp_db.forget_photo(conn, recipe_id, user["id"]))
+    return redirect(f"/recipes/{recipe_id}?photo_deleted=1")
+
+
+@router.get("/recipes/{recipe_id}/json")
+def download_json(recipe_id: str, conn: DbConn, user: CurrentUser) -> Response:
+    """The recipe as a JSON file, as it is stored; only its owner may download it, because it
+    names the file the recipe came from."""
+    recipe = owned_recipe(conn, recipe_id, user)
+    return Response(
+        json.dumps(recipe, indent=2, ensure_ascii=False),
+        media_type="application/json",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(recipe_id)}.json"},
+    )
 
 
 @router.post("/recipes/{recipe_id}/visibility")
@@ -769,11 +949,16 @@ def create_app(
         # Uploaded photos live beside the database, in the same folder the program writes to.
         application.state.upload_dir = Path(app_db_path).parent / "uploads"
         application.state.photo_upload = app_config.get("photo_upload", True) is not False
+        application.state.photo_days = photo_cleanup.photo_days(app_config)
+        application.state.photo_queue = photo_queue.PhotoQueue()
         application.state.tesseract_cmd = (app_config.get("paths") or {}).get("tesseract")
         # Only ensures the schema exists; recipe import is a separate, explicit step.
         conn = webapp_db.init_db(app_db_path)
         conn.close()
-        yield
+        async with photo_cleanup.running(
+            app_db_path, application.state.upload_dir, application.state.photo_days
+        ):
+            yield
 
     application = FastAPI(
         title="Family Recipes", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None

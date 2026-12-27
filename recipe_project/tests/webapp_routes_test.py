@@ -1,13 +1,15 @@
 import html
 import json
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from pathlib import Path
+from typing import cast
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from astras_recipe_app import webapp, webapp_db
+from astras_recipe_app import photo_queue, webapp, webapp_db
 
 
 def recipe_json(recipe_id: str, title: str, contributor: str) -> dict:
@@ -204,7 +206,7 @@ def test_the_owner_shares_and_unshares_a_recipe_with_one_button(
     with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
         sign_in(client, db_path, "User 1")
         page = client.get("/recipes/soup-1").text
-        assert "only you can see this recipe" in page
+        assert "Only you can see this recipe" in page
         assert "Share with the family" in page
         assert "Private</span>" in client.get("/recipes").text
 
@@ -214,7 +216,7 @@ def test_the_owner_shares_and_unshares_a_recipe_with_one_button(
         assert shared.status_code == 303
         assert shared.headers["location"] == "/recipes/soup-1"
         page = client.get("/recipes/soup-1").text
-        assert "everyone in the family can see this recipe" in page
+        assert "Everyone in the family can see this recipe" in page
         assert "Make private" in page
         assert "Private</span>" not in client.get("/recipes").text
 
@@ -358,7 +360,7 @@ def test_the_contributor_chooses_an_experience_and_everyone_sees_it(
         sign_in(client, db_path, "User 1")
         page = client.get("/recipes/soup-1").text
         assert "Your rating" in page
-        assert "Someone else made it and recommended it" in page
+        assert "Someone else made it" in page
         assert 'name="stars"' not in page
 
         saved = mark(client, "soup-1", "experience=made_often")
@@ -382,7 +384,7 @@ def test_someone_elses_marks_are_private_until_they_tick_the_boxes(
         sign_in(client, db_path, "User 2")
         page = client.get("/recipes/soup-1").text
         assert 'name="stars"' in page
-        assert "Someone else made it and recommended it" not in page  # the contributor's choice
+        assert "Someone else made it" not in page  # the contributor's choice
 
         mark(client, "soup-1", "experience=made_once&stars=5")
         own_page = client.get("/recipes/soup-1").text
@@ -399,7 +401,7 @@ def test_someone_elses_marks_are_private_until_they_tick_the_boxes(
         assert "User 2</strong>" in page
         assert "\u2605\u2605\u2605\u2605\u2605" in page
         assert "Shared by" not in page  # User 1 owns it
-        family = page.split("What the family says")[1]
+        family = page.split("What the family says")[1].split("</section>")[0]
         assert "Made once" not in family  # the experience stayed private
 
 
@@ -507,11 +509,11 @@ def test_the_page_order_and_the_rating_rows(
         page = client.get("/recipes/soup-1").text
 
         order = [
-            page.index("Your rating"),
             page.index("<h2>Ingredients"),
             page.index("<h2>Directions"),
             page.index("What the family says"),
             page.index("<h2>Nutrition"),
+            page.index("<h2>Your rating"),  # in the box beside the recipe; after it on a phone
         ]
         assert order == sorted(order)
         assert "Source files" not in page
@@ -530,7 +532,7 @@ def test_the_contributors_rating_has_one_row_and_no_stars(
         page = client.get("/recipes/soup-1").text
 
         assert page.count('class="mark-row"') == 1
-        assert "Shown to the family" in page
+        assert "to the family" not in page.split("<h2>Your rating")[1]  # nothing to choose
 
 
 # -------------------------
@@ -550,9 +552,9 @@ def test_the_recipe_page_has_one_print_button_and_hides_the_app_when_printed(
         assert "data-print" in page
         assert 'src="/static/print.js"' in page
         assert "window.print()" in client.get("/static/print.js").text
-        assert "download" not in page.lower()  # one button: the print dialog saves a PDF
+        assert page.index(">Edit</a>") < page.index(">Merge</a>") < page.index("Print/Save PDF")
         assert "@media print" in page
-        for part in ("top-links", "sharing", "marks"):
+        for part in ("top-links", "side"):
             assert f"no-print {part}" in page or f"{part} no-print" in page
 
 
@@ -640,6 +642,62 @@ def test_the_owner_opens_the_edit_form_filled_in(
         assert "1 cup rolled oats" in page.text
         assert "Mix the oats." in page.text
         assert "A few things to check" not in page.text
+
+
+def test_the_owner_can_download_the_recipe_as_stored(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/soup-1/json"' in client.get("/recipes/soup-1").text
+
+        response = client.get("/recipes/soup-1/json")
+
+        assert response.json() == recipes[0]
+        assert response.headers["content-disposition"].startswith("attachment")
+        assert "soup-1.json" in response.headers["content-disposition"]
+
+        share(db_path, "soup-1", "User 1")
+        sign_in(client, db_path, "User 2")
+        assert 'href="/recipes/soup-1/json"' not in client.get("/recipes/soup-1").text
+        assert client.get("/recipes/soup-1/json").status_code == 403
+
+
+def test_the_owner_can_type_in_the_nutrition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert "/recipes/soup-1/edit#nutrition" in client.get("/recipes/soup-1").text
+
+        refused = save(client, "soup-1", nutrition_calories_kcal="lots")
+        assert refused.status_code == 422
+        assert "Each nutrition amount should be a number" in refused.text
+        assert 'value="lots"' in refused.text
+
+        save(client, "soup-1", nutrition_basis="serving", nutrition_calories_kcal="150.5")
+
+        page = client.get("/recipes/soup-1").text
+        assert "Per serving" in page
+        assert "<td>150.5</td>" in page
+        assert "Entered by hand." in page
+        form = client.get("/recipes/soup-1/edit").text
+        assert 'name="nutrition_calories_kcal" value="150.5"' in form
+
+
+def test_a_new_recipe_can_have_nutrition(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert '<option value="serving" selected>' in client.get("/recipes/new").text
+
+        body = edit_body(meal_type="Other", nutrition_basis="recipe", nutrition_protein_g="20")
+        response = client.post("/recipes/new", content=body, follow_redirects=False)
+
+        page = client.get(response.headers["location"]).text
+        assert "Per recipe" in page
+        assert "<td>20 g</td>" in page
 
 
 def test_only_the_owner_can_edit(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -800,16 +858,21 @@ def photo_bytes(image_format: str = "JPEG") -> bytes:
     return buffer.getvalue()
 
 
+KEPT_JPEG = b"\xff\xd8\xff the cleaned-up copy"
+
+
 @pytest.fixture
 def fake_ocr(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
     """A reader that returns PHOTO_TEXT, and records which Tesseract it was given."""
     seen: list[str | None] = []
 
-    def reader(data: bytes, tesseract_cmd: str | None = None) -> str:
+    def reader(
+        photos: list[bytes], tesseract_cmd: str | None = None
+    ) -> webapp.recipe_photo.PhotoText:
         seen.append(tesseract_cmd)
-        return PHOTO_TEXT
+        return webapp.recipe_photo.PhotoText(PHOTO_TEXT, KEPT_JPEG)
 
-    monkeypatch.setattr(webapp.recipe_photo, "ocr_photo", reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", reader)
     return seen
 
 
@@ -865,8 +928,62 @@ def test_an_uploaded_photo_becomes_a_private_draft_opened_beside_its_photo(
         assert "Homemade Cocoa" in listing
         assert "Private</span>" in listing
         detail = client.get(f"/recipes/{recipe_id}").text
-        assert "only you can see this recipe" in detail
+        assert "Only you can see this recipe" in detail
         assert "Shared by" not in detail
+
+
+def test_a_draft_from_a_page_shows_its_title_and_which_amounts_to_fill_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    page = webapp.recipe_photo.PhotoText(
+        "A warm drink.\n\nHot Cocoa\n\n2 cups milk\n¥, cup cocoa", KEPT_JPEG, "Hot Cocoa"
+    )
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", lambda photos, command=None: page)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        form = client.get(upload(client).headers["location"]).text
+
+        assert 'value="Hot Cocoa"' in form
+        assert "? cup cocoa" in form
+        assert "be read from the photo show as ?" in form
+
+
+def test_two_pages_are_read_in_order_and_wait_less_for_their_turn(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[bytes]] = []
+    turns: list[float] = []
+
+    def reader(photos: list[bytes], command: str | None = None) -> webapp.recipe_photo.PhotoText:
+        seen.append(photos)
+        return webapp.recipe_photo.PhotoText(PHOTO_TEXT, KEPT_JPEG)
+
+    class CountingQueue(photo_queue.PhotoQueue):
+        def turn(self, user_id: int, longer_reading: float = 0.0):  # type: ignore[override]
+            turns.append(longer_reading)
+            return super().turn(user_id, longer_reading)
+
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", reader)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        cast(FastAPI, client.app).state.photo_queue = CountingQueue()
+        first, second = photo_bytes(), photo_bytes("PNG")
+        files = [("photo", ("one.jpg", first, "image/jpeg")), ("photo2", ("two.png", second))]
+
+        response = client.post("/upload", files=files, follow_redirects=False)
+        alone = upload(client)  # the second box left empty, as a browser sends it
+        empty = ("photo2", ("", b"", "application/octet-stream"))
+        client.post("/upload", files=[("photo", ("a.jpg", first)), empty])
+
+        assert response.headers["location"].endswith("/edit?new=photo")
+        assert alone.status_code == 303
+        assert seen == [[first, second], [first], [first]]
+        assert turns == [webapp.recipe_photo.HELPER_SECONDS, 0.0, 0.0]
+
+        refused = client.post("/upload", files=[files[0], ("photo2", ("x.pdf", b"%PDF-1.7"))])
+        assert refused.status_code == 400
+        assert "Page 2: That file isn&#39;t a photo" in refused.text
 
 
 def test_only_the_owner_can_see_the_photo(
@@ -879,7 +996,7 @@ def test_only_the_owner_can_see_the_photo(
         mine = client.get(f"/recipes/{recipe_id}/photo")
         assert mine.status_code == 200
         assert mine.headers["content-type"] == "image/jpeg"
-        assert mine.content == photo_bytes() or mine.content.startswith(b"\xff\xd8")
+        assert mine.content == KEPT_JPEG  # not the file that was sent
 
         share(db_path, recipe_id, "User 1")
         sign_in(client, db_path, "User 2")
@@ -963,10 +1080,10 @@ def test_a_form_sent_without_a_photo_is_refused(
 def test_a_photo_that_cannot_be_read_says_why(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def no_reader(data: bytes, tesseract_cmd: str | None = None) -> str:
+    def no_reader(photos: list[bytes], tesseract_cmd: str | None = None) -> None:
         raise webapp.recipe_photo.PhotoError("Reading photos isn't set up on this computer.")
 
-    monkeypatch.setattr(webapp.recipe_photo, "ocr_photo", no_reader)
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", no_reader)
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
@@ -974,6 +1091,104 @@ def test_a_photo_that_cannot_be_read_says_why(
 
         assert response.status_code == 400
         assert "Reading photos isn't set up on this computer." in html.unescape(response.text)
+
+
+class ClosedQueue:
+    """A photo line that turns everyone away."""
+
+    def __init__(self, reason: type[Exception]) -> None:
+        self.reason = reason
+
+    @asynccontextmanager
+    async def turn(self, user_id: int, longer_reading: float = 0.0) -> AsyncGenerator[None]:
+        raise self.reason
+        yield
+
+
+@pytest.mark.parametrize(
+    "reason, status, message",
+    [
+        (photo_queue.LineFullError, 503, "Several photos are being read right now"),
+        (photo_queue.AlreadyInLineError, 429, "Your last photo is still being read."),
+    ],
+)
+def test_someone_turned_away_from_the_line_is_told_why_and_keeps_their_section(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_ocr: list[str | None],
+    caplog: pytest.LogCaptureFixture,
+    reason: type[Exception],
+    status: int,
+    message: str,
+) -> None:
+    recipes = [full_recipe_json("soup-1", "Lentil Soup", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        cast(FastAPI, client.app).state.photo_queue = ClosedQueue(reason)
+
+        response = upload(client, section="Breakfasts")
+
+        assert response.status_code == status
+        assert message in response.text
+        assert '<option value="Breakfasts" selected' in response.text
+        assert response.headers.get("retry-after") == ("30" if status == 503 else None)
+        assert fake_ocr == []  # the photo was never opened
+        assert not (db_path.parent / "uploads").exists()
+        assert "photo" in caplog.text
+
+
+def test_a_photo_that_takes_too_long_asks_to_try_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def slow(photos: list[bytes], tesseract_cmd: str | None = None) -> None:
+        raise webapp.recipe_photo.PhotoTimeoutError
+
+    monkeypatch.setattr(webapp.recipe_photo, "read_photos", slow)
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        for _ in range(2):  # the place in the line is given back each time
+            response = upload(client)
+
+            assert response.status_code == 503
+            assert "Uploading the photo timed out. Please try again." in response.text
+        assert not (db_path.parent / "uploads").exists()
+
+
+def test_after_an_edit_the_owner_is_asked_about_the_photo_and_can_delete_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        recipe_id = upload(client).headers["location"].split("/")[2]
+        photo = db_path.parent / "uploads" / f"{recipe_id}.jpg"
+        question = "Delete the photo</button>"
+        assert question not in client.get(f"/recipes/{recipe_id}").text  # not edited yet
+
+        saved = client.get(save(client, recipe_id).headers["location"]).text
+        assert question in saved
+        assert photo.is_file()  # saving alone keeps it
+
+        response = client.post(f"/recipes/{recipe_id}/photo/delete", follow_redirects=False)
+
+        assert "Photo deleted." in client.get(response.headers["location"]).text
+        assert not photo.exists()
+        assert client.get(f"/recipes/{recipe_id}/photo").status_code == 404
+        assert "Your photo" not in client.get(f"/recipes/{recipe_id}/edit").text
+        assert question not in client.get(save(client, recipe_id).headers["location"]).text
+
+
+def test_only_the_owner_can_delete_the_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        recipe_id = upload(client).headers["location"].split("/")[2]
+        share(db_path, recipe_id, "User 1")
+        sign_in(client, db_path, "User 2")
+
+        assert client.post(f"/recipes/{recipe_id}/photo/delete").status_code == 403
+        assert (db_path.parent / "uploads" / f"{recipe_id}.jpg").is_file()
 
 
 def test_uploading_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1252,14 +1467,219 @@ def test_a_bad_merge_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch)
 def test_the_copyright_wording_is_written_once_and_every_page_includes_it() -> None:
     """One place holds the copyright note, so no page can show a different one."""
     partial = "disclaimer_partial.html"
-    pages = sorted(webapp.TEMPLATE_DIR.glob("*.html"))
+    assert "protected by copyright" in (webapp.TEMPLATE_DIR / partial).read_text(encoding="utf-8")
+    pages = sorted(
+        page for page in webapp.TEMPLATE_DIR.glob("*.html") if not page.stem.endswith("_partial")
+    )
     assert len(pages) > 1
 
     for page in pages:
         text = page.read_text(encoding="utf-8")
-        if page.name == partial:
-            assert "protected by copyright" in text
-            continue
         assert f'{{% include "{partial}" %}}' in text, f"{page.name} has no copyright note"
         for wording in ("protected by copyright", "outside the family"):
             assert wording not in text.lower(), f"{page.name} has its own copyright wording"
+
+
+# -------------------------
+# Typing in a new recipe
+# -------------------------
+
+
+def type_in(client: TestClient, **fields: str):
+    typed = {
+        "title": "Chana Masala",
+        "meal_type": "Main Dishes",
+        "ingredients": "2 cups chickpeas\n1 onion",
+        "instructions": "Simmer.",
+        **fields,
+    }
+    return client.post("/recipes/new", data=typed, follow_redirects=False)
+
+
+def test_the_list_offers_an_empty_form_for_a_new_recipe(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        assert 'href="/recipes/new"' in client.get("/recipes").text
+
+        page = client.get("/recipes/new")
+
+        assert page.status_code == 200
+        assert "<h1>Add a recipe</h1>" in page.text
+        assert 'action="/recipes/new"' in page.text
+        assert 'id="title" name="title" value=""' in page.text
+        assert "Choose one" in page.text
+        assert "None" not in page.text
+
+
+def test_a_typed_in_recipe_is_saved_private_and_owned_by_its_author(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        response = type_in(client)
+
+        assert response.status_code == 303
+        page = client.get(response.headers["location"]).text
+        assert "Saved." in page
+        assert "chickpeas" in page
+        listing = client.get("/recipes").text
+        assert "Chana Masala" in listing
+        assert "Main Dishes" in listing
+        assert "Private" in listing
+        recipe_path = response.headers["location"].partition("?")[0]
+        assert client.get(f"{recipe_path}/edit").status_code == 200
+
+        sign_in(client, db_path, "User 1")
+        assert client.get(recipe_path).status_code == 404
+        share(db_path, recipe_path.rpartition("/")[2], "User 2")
+        assert "Chana Masala" in client.get(recipe_path).text
+
+
+@pytest.mark.parametrize(
+    ("missing", "message"),
+    [
+        ({"title": " "}, "Every recipe needs a title."),
+        ({"meal_type": ""}, "Choose a category."),
+        ({"meal_type": "Made Up"}, "Choose a category."),
+        ({"ingredients": ""}, "Add at least one ingredient"),
+        ({"servings": "a few"}, "Servings should be a number"),
+    ],
+)
+def test_an_incomplete_new_recipe_is_not_saved_and_keeps_what_was_typed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, missing: dict[str, str], message: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+
+        response = type_in(client, notes="Use dried chickpeas", **missing)
+
+        assert response.status_code == 422
+        assert message in response.text
+        assert "Use dried chickpeas" in response.text
+        assert 'action="/recipes/new"' in response.text
+        assert "Chana Masala" not in client.get("/recipes").text
+
+
+def test_saving_the_same_new_recipe_twice_makes_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 2")
+        first = type_in(client).headers["location"]
+
+        assert type_in(client).headers["location"] == first
+        assert type_in(client, ingredients="3 cups chickpeas").headers["location"] != first
+        with_notes = type_in(client, notes="Better the next day").headers["location"]
+        assert with_notes != first  # never drop something new that was typed
+        assert "Better the next day" in client.get(with_notes).text
+
+        sign_in(client, db_path, "User 1")  # someone else's identical recipe is their own
+        assert type_in(client).headers["location"] != first
+
+
+def test_typing_in_a_recipe_needs_a_sign_in(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, _):
+        assert type_in(client).headers["location"] == "/login"
+        assert client.get("/recipes/new", follow_redirects=False).status_code == 303
+
+
+# -------------------------
+# Adding a recipe from text
+# -------------------------
+
+PASTED = """Hi! Here is the recipe.
+
+Hot Cocoa
+
+Ingredients
+2 cups milk
+2 Tbsp cocoa
+
+Directions
+Heat the milk.
+Whisk in the cocoa."""
+
+
+def from_text(client: TestClient, text: str = "", file: tuple | None = None, **form: str):
+    files = {"file": file or ("", b"", "application/octet-stream")}
+    return client.post(
+        "/recipes/from-text", data={"text": text, **form}, files=files, follow_redirects=False
+    )
+
+
+def test_pasted_text_becomes_a_private_draft_with_a_note_to_check_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        assert 'href="/recipes/from-text"' in client.get("/recipes").text
+        page = client.get("/recipes/from-text").text
+        assert "<textarea" in page
+        assert "protected by copyright" in page
+
+        response = from_text(client, PASTED, section="Breakfasts")
+
+        location = response.headers["location"]
+        assert location.startswith("/recipes/hot-cocoa-")
+        assert location.endswith("/edit?new=text")
+        form = client.get(location).text
+        assert "We sorted your text into a recipe." in form
+        assert "2 cups milk" in form
+        assert "Hi! Here is the recipe." in form  # nothing is thrown away
+        assert '<option value="Breakfasts" selected' in form
+        assert "Private</span>" in client.get("/recipes").text
+        again = from_text(client, PASTED, section="Breakfasts")  # a double click
+        assert again.headers["location"] == location
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-8-sig", "utf-16", "cp1252"])
+def test_a_text_file_is_read_whatever_its_encoding(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, encoding: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        data = PASTED.replace("Hot Cocoa", "Café Cocoa").encode(encoding)
+
+        response = from_text(client, file=("cocoa.txt", data, "text/plain"))
+
+        assert "Café Cocoa" in client.get(response.headers["location"]).text
+
+
+@pytest.mark.parametrize(
+    "text, file, message",
+    [
+        ("", None, "Paste a recipe first."),
+        ("   \n", None, "Paste a recipe first."),
+        ("", ("r.pdf", b"%PDF-1.7 recipe", "application/pdf"), "isn't a plain text file"),
+        ("", ("r.docx", b"PK\x03\x04 word", "application/octet-stream"), "isn't a plain text"),
+        ("", ("r.txt", b"x" * (200 * 1024 + 1), "text/plain"), "too large"),
+        ("", ("r.txt", b"12 34\n", "text/plain"), "There's no text in that file."),
+        ("Soup", ("r.txt", b"Soup", "text/plain"), "not both"),
+        ("a" * 50_001, None, "Add one recipe at a time."),
+    ],
+)
+def test_text_that_cannot_be_used_says_why_and_keeps_what_was_pasted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str, file: tuple | None, message: str
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        response = from_text(client, text, file, section="Breakfasts")
+
+        assert response.status_code == 400
+        assert message in html.unescape(response.text)
+        assert '<option value="Breakfasts" selected' in response.text
+        if text.strip() and len(text) < 100:
+            assert f">\n{text}</textarea>" in response.text
+        assert "/recipes/" not in client.get("/recipes").text.split("Add one from text")[1]
+
+
+def test_adding_from_text_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, _):
+        assert client.get("/recipes/from-text", follow_redirects=False).status_code == 303
+        assert from_text(client, PASTED).headers["location"] == "/login"

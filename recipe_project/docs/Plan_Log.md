@@ -23,7 +23,7 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 | 7. Later | — | |
 
 **Testing and standards:** `docs/CODE_STANDARDS.md`; pytest in `tests/`
-(`*_test.py`), 1,107 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
+(`*_test.py`), 1,174 tests, coverage 93% (floor 80%); ruff and ty clean. Docstrings
 required on public names (ruff). CI runs the four checks on pull requests (GitHub Actions, added 2026-12-15).
 
 ---
@@ -50,8 +50,8 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   users (2026-12-18). The recipe app has the Cognito sign-in, the S3
   backups run and a restore drill passed (2026-12-20). The recipe
   app and all 425 recipes are live (2026-12-20), and the server's copy is
-  now the real one. Left: open the PR; the OCR
-  queue, then turn photo upload on; search; Admin B's SSH key and console
+  now the real one. Left: open the PR; photo upload
+  on the server (built on `feat/add-recipes`); search; Admin B's SSH key and console
   access, put off for now. The protection layers and backups the plan asks
   for before real recipes are in place; photo upload and search come before
   the family is invited.
@@ -415,6 +415,77 @@ copies or scratch output first; the real folder is only ever read.
 ---
 
 ## Session Log
+
+### 2026-12-20 — Two-page recipes and adding a recipe from text (`feat/add-recipes`)
+
+- **Ways to add a recipe on the site** are now: typing it in, one or two photos, and pasting text
+  or choosing a `.txt` file (decided: Word and PDF files are left out; open them and paste).
+- **Two photos are one recipe:** "Page 2" is optional on the upload page. Both are read in order
+  by the same helper in one turn, and kept as one picture with the pages one above the other, so
+  deleting it, the 15-day limit and the backups work as before. A step that runs on to the next
+  page is joined. A second page takes its 30 seconds of reading out of the 60-second wait, so the
+  whole request still ends inside Cloudflare's 100 seconds.
+- **Tried on two real two-page recipes:** both became one draft with every step in order (8 of 8
+  for the palak tofu), in about 11 seconds and at most 141 MB on the laptop.
+- **Text is sorted like a photographed page,** but its amounts are taken as written, its headings
+  are trusted and each line is its own ingredient. An introduction, a greeting or a sign-off goes
+  into the notes; nothing is thrown away. The laptop importer's parser was not used because it
+  drops anything above the "Ingredients" heading.
+- **Limits:** 50,000 characters, a 200 KB file (under Nginx's 256 KB), text files from Windows, a
+  Mac or old Notepad. A paste made to be slow takes under a second.
+
+### 2026-12-20 — Reading two-column and curved cookbook pages (`feat/add-recipes`)
+
+- **The page is laid out flat before it is read** (`page_layout.py`): the light is evened out, each
+  column and paragraph is found, put in reading order and straightened, and Tesseract reads them
+  as one column. Pages stored sideways or upside down are turned. Only Pillow is needed.
+- **The text is sorted by what its lines say** (`page_sorting.py`), because cookbook pages rarely
+  have an "Ingredients" heading. Servings, times and nutrition are read too, and whatever can't be
+  sorted goes into the notes, so nothing that was read is thrown away.
+- **Words read correctly on three test pages,** before and after: curved burger page 62% → 92%,
+  flatter burger page 88% → 97%, sideways tofu page 25% → 97%. All three gave a draft with the
+  right title, every ingredient and the steps in order.
+- **Small fractions are still not read:** none of the 8 on those pages. A wrong amount is worse than
+  a gap, so an amount that can't be right ("4 cup") becomes `?`, and the edit form asks for it.
+  A misread that looks possible can still get through, so amounts need checking against the photo.
+- **Photos of food are still refused** as having no writing (five of five).
+- **Cost:** 2 to 3 seconds and at most 133 MB on the laptop. Not yet timed on the server.
+
+### 2026-12-20 — Photo deletion, nutrition by hand, recipe page layout (`feat/add-recipes`)
+
+- **Photos are only needed until the text is corrected** (decided). After each save of a recipe
+  that still has its photo, the page offers to delete it.
+- **Photos are deleted after 15 days** even if nobody clicks, to save space (`photo_days` in the
+  config, `photo_cleanup.py`). The upload page says so, with the number from that setting. The
+  backups keep a deleted photo for up to another 45 days.
+- **Nutrition can be typed in** in the edit form, for a serving or the whole recipe. Typed
+  numbers replace calculated or stated ones and stay when the ingredients change. The app
+  still can't calculate them: the USDA data isn't on the server.
+- **Recipe page:** sharing and rating moved to a box on the right (below the recipe on a phone),
+  "Someone else made it" is shorter, and the contributor's "Shown to the family" tick is gone.
+- **Download JSON** is for the recipe's owner only, because the file names the original document.
+
+### 2026-12-20 — Adding recipes from photos on the server (`feat/add-recipes`)
+
+- **One photo is read at a time,** three wait, one per person (`photo_queue.py`). Reading
+  happens in a helper process with a 30-second limit (`photo_reader.py`), which is the only
+  place an uploaded file is opened.
+- **The wait is capped at 60 seconds,** so waiting and reading end before Cloudflare's
+  100-second limit. The plan's three slots alone would have allowed 120.
+- **The photo kept is now a grey copy,** at most 3,000 px and without the phone's hidden
+  details such as location. The original file is not stored.
+- **Tried with the real Tesseract in a browser:** a 6.2 MB phone photo of a cookbook page
+  opened as a draft in 2 seconds with the right title. The page's two columns and curve left no
+  usable ingredient lines and garbled steps (fixed the same day, above). Six uploads at once gave four drafts
+  one after another, one "still being read" and one "try again in a minute".
+- **Not done:** a storage limit per person, and recipes on two pages.
+
+### 2026-12-20 — Typing in a new recipe (`feat/add-recipes`)
+
+- **Found by the first family tester:** there was no way to add a recipe without a photo, and
+  photo upload is off on the server. `/recipes/new` is now the edit form, empty. The title, a
+  category and one ingredient are required; the recipe starts private and belongs to whoever
+  typed it. Saving the identical form twice keeps one copy.
 
 ### 2026-12-20 — Restore drill and the recipe app's server files (`feat/hosting`)
 

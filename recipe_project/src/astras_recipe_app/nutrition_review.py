@@ -101,8 +101,8 @@ def review(recipes: list[dict], index: dict) -> dict:
 
     for recipe in recipes:
         stored = recipe.get("nutrition") or {}
-        if stored.get("status") == "stated":
-            statuses["stated"] += 1
+        if stored.get("status") in ("stated", "entered"):  # a person's numbers, not ours
+            statuses[stored["status"]] += 1
             continue
         ingredients = reparse_ingredients(recipe)
         if not ingredients:

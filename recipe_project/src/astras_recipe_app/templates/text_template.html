@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Add a recipe from text - Family Recipes</title>
+  <style>
+    body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; line-height: 1.5; margin: 2rem; max-width: 600px; }
+    a { color: #1a5f3f; }
+    label { display: block; font-weight: 600; margin-top: 1.1rem; }
+    .help { color: #666; font-size: 0.9rem; font-weight: normal; margin: 0.1rem 0 0.4rem; }
+    input[type=file], select { font: inherit; max-width: 100%; }
+    .problem { background: #fbe9e7; border-radius: 0.5rem; margin: 1rem 0; padding: 0.75rem 1rem; }
+    .actions { align-items: center; display: flex; gap: 1.25rem; margin-top: 1.5rem; }
+    button { background: #1a5f3f; border: 0; border-radius: 0.4rem; color: #fff; cursor: pointer; font: inherit; padding: 0.6rem 1.4rem; }
+    textarea { border: 1px solid #aaa; border-radius: 0.4rem; box-sizing: border-box; font: inherit; padding: 0.5rem; width: 100%; }
+  </style>
+</head>
+<body>
+<a href="/recipes">&larr; All recipes</a>
+<h1>Add a recipe from text</h1>
+<p>Copy a recipe from an email, a message or a website and paste it here, or choose a text file.
+We sort it into ingredients and steps and start a private draft that only you can see. You check
+it, then share it when you're ready.</p>
+
+{% if problem %}<div class="problem"><strong>{{ problem }}</strong></div>{% endif %}
+
+<form method="post" action="/recipes/from-text" enctype="multipart/form-data">
+  <label for="text">Paste the recipe</label>
+  <p class="help">One recipe at a time, with its name on the first line.</p>
+  <textarea id="text" name="text" rows="14">
+{{ text }}</textarea>
+
+  <label for="file">Or choose a text file</label>
+  <p class="help">A plain text file, ending in .txt. For a Word or PDF file, open it, copy the recipe and paste it above.</p>
+  <input type="file" id="file" name="file" accept=".txt,text/plain">
+
+  <label for="section">Where should it go?</label>
+  <select id="section" name="section">
+    {% for name in sections %}<option value="{{ name }}"{% if name == section %} selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+
+  <div class="actions">
+    <button type="submit">Make a draft</button>
+    <a href="/recipes">Cancel</a>
+  </div>
+</form>
+{% include "disclaimer_partial.html" %}
+</body>
+</html>

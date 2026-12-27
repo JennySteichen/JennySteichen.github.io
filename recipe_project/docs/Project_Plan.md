@@ -116,7 +116,7 @@ per recipe, with two parts:
 
 - `experience`, how well they know the recipe, set from a dropdown with the
   stored values `made_often`, `made_once`, `recommended` and `to_try`. They show
-  as "Made many times", "Made once", "Someone else made it and recommended it"
+  as "Made many times", "Made once", "Someone else made it"
   and "Want to try". Which of the first two to pick is the person's call; the
   help text says that a recipe made more than once without changes may be "made
   many times", and one that was changed each time may be either.
@@ -236,9 +236,7 @@ in the Plan_Log follow-up lists):
 
 ### Phase 2 (after Christmas)
 
-- **Two-page recipes.** A recipe that spans two photos: upload both, read them
-  in order and join them into one recipe. Until then, photograph each page and
-  join the text in the edit form.
+- **Two-page recipes.** Done Dec 20 (a second photo on the upload page).
 - **Nutrition for almost all recipes.** Most recipes still show "not
   available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
   calculable; phase 2 closes the gaps (portion weights, ingredient matches).

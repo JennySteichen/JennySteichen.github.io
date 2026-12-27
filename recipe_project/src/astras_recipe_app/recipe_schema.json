@@ -148,8 +148,8 @@
       "properties": {
         "status": {
           "type": "string",
-          "enum": ["stated", "calculated", "unavailable"],
-          "description": "stated: given in the recipe itself, trusted as given. calculated: every counted ingredient matched a USDA food and converted to grams. unavailable: at least one counted ingredient is unknown, so no amounts are given (never partial totals)."
+          "enum": ["stated", "entered", "calculated", "unavailable"],
+          "description": "stated: given in the recipe itself, trusted as given. entered: typed in by the recipe's owner in the app. calculated: every counted ingredient matched a USDA food and converted to grams. unavailable: at least one counted ingredient is unknown, so no amounts are given (never partial totals)."
         },
         "basis": {
           "type": ["string", "null"],
@@ -185,7 +185,7 @@
         "stated_text": {
           "type": "array",
           "items": { "type": "string" },
-          "description": "The recipe's own nutrition lines, verbatim (status 'stated' only)."
+          "description": "The recipe's own nutrition lines, verbatim (status 'stated', or 'entered' when it replaced a stated record)."
         },
         "method": { "type": "string" },
         "excluded_ingredients": {

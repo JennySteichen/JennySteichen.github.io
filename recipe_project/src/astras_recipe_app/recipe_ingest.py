@@ -261,6 +261,11 @@ _STEP_VERBS = {
 }
 
 
+def starts_with_cooking_verb(line: str) -> bool:
+    """True for a line whose first word is one that steps start with ("Bake", "Stir")."""
+    return re.split(r"\W+", line.lower(), maxsplit=1)[0] in _STEP_VERBS
+
+
 def _looks_like_step(line: str) -> bool:
     """
     For a recipe with no headings or numbered steps: does this line read like
@@ -269,8 +274,11 @@ def _looks_like_step(line: str) -> bool:
     """
     if _QUANTITY_START_RE.match(line):
         return False
-    first_word = re.split(r"\W+", line.lower(), maxsplit=1)[0]
-    return first_word in _STEP_VERBS or line.rstrip().endswith((".", "!")) or len(line.split()) >= 8
+    return (
+        starts_with_cooking_verb(line)
+        or line.rstrip().endswith((".", "!"))
+        or len(line.split()) >= 8
+    )
 
 
 def _is_step_sentence(line: str) -> bool:
@@ -279,10 +287,9 @@ def _is_step_sentence(line: str) -> bool:
     starts with a cooking verb: the method has begun, even with no heading.
     """
     words = line.split()
-    first_word = re.split(r"\W+", line.lower(), maxsplit=1)[0]
     return (
         not _QUANTITY_START_RE.match(line)
-        and first_word in _STEP_VERBS
+        and starts_with_cooking_verb(line)
         and len(words) >= 5
         and line.rstrip().endswith((".", "!"))
     )
