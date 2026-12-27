@@ -909,8 +909,9 @@ def merge_recipes(
     Only for recipes the user owns.
 
     `merged` is the finished recipe the person built from the two (recipe_merge); the other's
-    ratings and photo move to the kept recipe where it has none of its own. Everything else of
-    the other goes with it, and its id is recorded so an import doesn't bring it back.
+    photo, and each person's experience and stars, move to the kept recipe where it has none of
+    its own. Everything else of the other goes with it, and its id is recorded so an import
+    doesn't bring it back.
 
     Returns:
         (True, the other's photo file name when it was not moved, so the caller can remove it)
@@ -930,9 +931,24 @@ def merge_recipes(
     if len(rows) != 2:
         return False, None
 
-    # Marks the kept recipe has no answer for yet move over; the rest go with the other recipe.
+    # Experience and stars are combined separately for each person: the kept recipe's answer wins,
+    # and a missing one comes from the other recipe along with its "show to the family" switch.
     conn.execute(
-        "UPDATE OR IGNORE marks SET recipe_id = ? WHERE recipe_id = ?", (keep_id, other_id)
+        """
+        INSERT INTO marks
+            (user_id, recipe_id, experience, stars, experience_public, stars_public, updated_at)
+        SELECT user_id, ?, experience, stars, experience_public, stars_public, updated_at
+        FROM marks WHERE recipe_id = ?
+        ON CONFLICT(user_id, recipe_id) DO UPDATE SET
+            experience = COALESCE(marks.experience, excluded.experience),
+            experience_public = CASE WHEN marks.experience IS NULL
+                THEN excluded.experience_public ELSE marks.experience_public END,
+            stars = COALESCE(marks.stars, excluded.stars),
+            stars_public = CASE WHEN marks.stars IS NULL
+                THEN excluded.stars_public ELSE marks.stars_public END,
+            updated_at = MAX(marks.updated_at, excluded.updated_at)
+        """,
+        (keep_id, other_id),
     )
     spare_photo = rows[other_id]["photo_file"]
     if rows[keep_id]["photo_file"] is None and spare_photo is not None:
