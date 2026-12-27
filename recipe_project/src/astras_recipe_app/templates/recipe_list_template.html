@@ -103,7 +103,7 @@
 {% endif %}
 
 {% if user %}
-  <p><a href="/upload">+ Add a recipe from a photo</a></p>
+  {% if photo_upload %}<p><a href="/upload">+ Add a recipe from a photo</a></p>{% endif %}
   <nav class="filters">
     <a href="/recipes"{% if not show %} class="active"{% endif %}>All</a>
     {% for key, label in filters.items() %}
@@ -115,7 +115,7 @@
 {% if not grouped and show %}
   <p class="empty">Nothing here yet. Rate a recipe, or say how well you know it, on its page.</p>
 {% elif not grouped %}
-  <p class="empty">No recipes to show. Run import_recipes_to_db.py to add some; private recipes show only for their owner.</p>
+  <p class="empty">No recipes to show yet. A private recipe shows only for its owner.</p>
 {% endif %}
 
 {% for meal_type, recipes in grouped.items() %}

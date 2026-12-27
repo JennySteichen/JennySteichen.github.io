@@ -1,0 +1,26 @@
+# One traffic check (family_recipes_traffic.py). The timer runs it every minute, and it also
+# runs at start-up before the Tunnel connects, so the limits are in place first.
+
+[Unit]
+Description=Family Recipes traffic limit check
+Wants=network-online.target
+After=network-online.target
+Before=cloudflared.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/sbin/family-recipes-traffic
+# If the check itself fails, traffic is no longer being counted: take the site offline
+# rather than risk a bill. An admin fixes it and starts the Tunnel again.
+ExecStopPost=/bin/sh -c '[ "$SERVICE_RESULT" = success ] || systemctl --no-block stop cloudflared'
+TimeoutStartSec=50
+StateDirectory=family-recipes-traffic
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=full
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

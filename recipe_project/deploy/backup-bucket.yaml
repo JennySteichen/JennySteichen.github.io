@@ -1,0 +1,234 @@
+# The backup bucket, its two users and the admins' email alerts, as one CloudFormation stack.
+# An admin uploads this file once in the AWS console (see README.md, "Backups"). Nothing here is
+# secret: the access keys are made by hand afterwards.
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Family Recipes nightly backups - private bucket, limited users and email alerts
+
+Parameters:
+  AdminEmail:
+    Type: String
+    Description: Where the backup alerts go. Each address gets an email to confirm first.
+    AllowedPattern: "[^@ ]+@[^@ ]+"
+  SecondAdminEmail:
+    Type: String
+    Description: The second admin's address. Leave blank for none.
+    Default: ""
+  SizeAlertGB:
+    Type: Number
+    Description: Send an alert when the backups take more than this many GB.
+    Default: 5
+    MinValue: 1
+
+Conditions:
+  HasSecondAdmin:
+    Fn::Not:
+      - Fn::Equals:
+          - Ref: SecondAdminEmail
+          - ""
+
+Resources:
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    # Deleting the stack leaves the backups alone.
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      # If a stolen server key overwrites a backup, the version before it stays for 7 days.
+      VersioningConfiguration:
+        Status: Enabled
+      LifecycleConfiguration:
+        Rules:
+          - Id: databases-30-days
+            Status: Enabled
+            Prefix: db/
+            ExpirationInDays: 30
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          # Photos still in use are sent again every 15 days (backup.py), so this removes only
+          # deleted ones, after every database backup that mentions them has gone.
+          - Id: photos-45-days
+            Status: Enabled
+            Prefix: photos/
+            ExpirationInDays: 45
+            NoncurrentVersionExpiration:
+              NoncurrentDays: 7
+          - Id: leftovers
+            Status: Enabled
+            ExpiredObjectDeleteMarker: true
+            AbortIncompleteMultipartUpload:
+              DaysAfterInitiation: 7
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket:
+        Ref: BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: HttpsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - Fn::GetAtt: [BackupBucket, Arn]
+              - Fn::Sub: "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+  # The server's user: it can add backups and list them, but not read or delete one. It can
+  # also send the admins an alert (notify_admins.py).
+  ServerUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: add-backups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource:
+                  - Fn::Sub: "${BackupBucket.Arn}/db/*"
+                  - Fn::Sub: "${BackupBucket.Arn}/photos/*"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource:
+                  Fn::GetAtt: [BackupBucket, Arn]
+              - Effect: Allow
+                Action: cloudwatch:PutMetricData
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    cloudwatch:namespace: FamilyRecipes
+              - Effect: Allow
+                Action: sns:Publish
+                Resource:
+                  Ref: AlertTopic
+
+  # For restoring: it can only read. It has no key until an admin makes one for a restore.
+  RestoreUser:
+    Type: AWS::IAM::User
+    Properties:
+      Policies:
+        - PolicyName: read-backups
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:GetObjectVersion
+                Resource:
+                  Fn::Sub: "${BackupBucket.Arn}/*"
+              - Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:ListBucketVersions
+                Resource:
+                  Fn::GetAtt: [BackupBucket, Arn]
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      DisplayName: Family Recipes
+
+  AdminSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      TopicArn:
+        Ref: AlertTopic
+      Protocol: email
+      Endpoint:
+        Ref: AdminEmail
+
+  SecondAdminSubscription:
+    Type: AWS::SNS::Subscription
+    Condition: HasSecondAdmin
+    Properties:
+      TopicArn:
+        Ref: AlertTopic
+      Protocol: email
+      Endpoint:
+        Ref: SecondAdminEmail
+
+  # backup.py reports each success. Silence is the alarm, so it also fires when the server is
+  # down. 5 periods of 6 hours: a nightly backup always lands in one of them.
+  BackupMissingAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: No Family Recipes backup has succeeded for over a day.
+      Namespace: FamilyRecipes
+      MetricName: BackupSucceeded
+      Statistic: Sum
+      Period: 21600
+      EvaluationPeriods: 5
+      Threshold: 1
+      ComparisonOperator: LessThanThreshold
+      TreatMissingData: breaching
+      AlarmActions:
+        - Ref: AlertTopic
+      OKActions:
+        - Ref: AlertTopic
+
+  # S3 reports the bucket's size once a day, every kept version included.
+  BackupSizeAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The Family Recipes backups are larger than expected.
+      Metrics:
+        - Id: gigabytes
+          Label: Backup size in GB
+          Expression: bytes / 1000000000
+        - Id: bytes
+          ReturnData: false
+          MetricStat:
+            Metric:
+              Namespace: AWS/S3
+              MetricName: BucketSizeBytes
+              Dimensions:
+                - Name: BucketName
+                  Value:
+                    Ref: BackupBucket
+                - Name: StorageType
+                  Value: StandardStorage
+            Stat: Maximum
+            Period: 86400
+      EvaluationPeriods: 1
+      Threshold:
+        Ref: SizeAlertGB
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: ignore
+      AlarmActions:
+        - Ref: AlertTopic
+
+Outputs:
+  BucketName:
+    Description: BACKUP_BUCKET in /etc/family-recipes/backup.env
+    Value:
+      Ref: BackupBucket
+  AlertTopicArn:
+    Description: ALERT_TOPIC_ARN in /etc/family-recipes/backup.env
+    Value:
+      Ref: AlertTopic
+  ServerUserName:
+    Description: Make an access key for this user and put it in backup.env
+    Value:
+      Ref: ServerUser
+  RestoreUserName:
+    Description: Make an access key for this user only when restoring, then delete it
+    Value:
+      Ref: RestoreUser

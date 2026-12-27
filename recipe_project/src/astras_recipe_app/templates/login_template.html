@@ -12,9 +12,7 @@
 </head>
 <body>
 <h1>Family Recipes</h1>
-{% if not dev_login %}
-  <p>Sign-in is not set up on this copy of the app, so nobody can sign in.</p>
-{% elif not users %}
+{% if not users %}
   <p>There are no users yet. Add one with
   <code>python -m astras_recipe_app.manage_users add "Your Name"</code>.</p>
 {% else %}
