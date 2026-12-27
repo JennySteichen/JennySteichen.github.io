@@ -101,8 +101,8 @@ builds on them. Two places deserve the closest look:
 
 ## How it was checked
 
-- **Tests:** 840 pass and 1 is skipped (it needs the real Tesseract program and is skipped when
-  `tesseract` is not on the path), with 91% coverage (80% floor). New tests cover the new
+- **Tests:** 845 pass and 1 is skipped (it needs the real Tesseract program and is skipped when
+  `tesseract` is not on the path), with 92% coverage (80% floor). New tests cover the new
   database tables, who can see and change what for the owner, another user and nobody signed in,
   bad form input, bad and oversized uploads, the merge logic and a deleted recipe staying deleted.
 - **Photo reading, end to end:** with the real Tesseract, an image of a rendered recipe uploads,
@@ -134,7 +134,9 @@ builds on them. Two places deserve the closest look:
   salt and oil. Now the two are shown next to each other and the person picks each detail and each
   ingredient. The defaults help (the line with an amount over `to taste`; tags and notes from
   both; nothing only one recipe has is dropped), but the person decides. The recipe they started
-  from keeps its id, ratings and sharing; the other is deleted.
+  from keeps its id, ratings and sharing; the other is deleted. Each person's experience and stars
+  are combined separately: the kept recipe's answer wins, and a missing one comes from the other
+  recipe with its "show to the family" switch.
 - **Print is the browser's print and Save as PDF.** A JSON download was built and removed; a
   one-click PDF made on the server waits for a PDF library.
 - **Templates in their own folder**, inside the package so they ship with it.
