@@ -391,3 +391,8 @@ def test_two_ingredients_on_one_line_are_not_dropped_as_optional(line):
 )
 def test_an_amount_in_parentheses_is_not_a_second_ingredient(line):
     assert parse_ingredient_line(line).get("kind") == "to_taste"
+
+
+def test_a_size_in_inches_is_not_a_second_ingredient():
+    line = "1 cucumber, 8 inches long, peeled and roughly cut into chunks"
+    assert "two ingredients" not in (parse_ingredient_line(line)["notes"] or "")

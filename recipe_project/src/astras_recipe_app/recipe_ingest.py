@@ -79,6 +79,21 @@ def generate_id(title: str) -> str:
     return f"{slugify(title, max_length=60)}-{uuid.uuid4().hex[:8]}"
 
 
+def stable_id(title: str, source_file: str, root: Path | None = None) -> str:
+    """
+    A recipe id that is the same on every run: the title as a slug plus a suffix
+    taken from where the recipe came from (its source file, relative to `root`
+    when given so the folder can move, and its title as read from that file).
+    Editing the recipe keeps its id; renaming or moving its file does not.
+    """
+    path = Path(source_file)
+    if root is not None and path.is_relative_to(root):
+        path = path.relative_to(root)
+    key = f"{path.as_posix().casefold()}|{title}"
+    suffix = hashlib.sha256(key.encode("utf-8")).hexdigest()[:8]
+    return f"{slugify(title, max_length=60)}-{suffix}"
+
+
 def compute_content_hash(recipe: Recipe) -> str:
     """
     Stable fingerprint of a recipe's *parsed* content, used to tell whether
@@ -155,6 +170,19 @@ def load_existing_index(json_recipe_dir: str | Path) -> tuple[SourceIndex, HashI
         by_hash.setdefault(content_hash, record)
 
     return by_source, by_hash
+
+
+def starts_with_quantity(line: str) -> bool:
+    """True for a line that opens with an amount ("1 cup", "½ tsp"): an ingredient, not a title."""
+    return bool(_QUANTITY_START_RE.match(line))
+
+
+def _wraps_ingredient(ingredients: list[dict[str, Any]], line: str) -> bool:
+    """True when `line` is the rest of the ingredient before it, which was hard-wrapped: that
+    one ends with a comma and this one opens with no amount."""
+    if not ingredients or ingredients[-1].get("kind") == "heading":
+        return False
+    return ingredients[-1]["raw_text"].rstrip().endswith(",") and not starts_with_quantity(line)
 
 
 def clean_lines(text: str) -> list[str]:
@@ -817,6 +845,10 @@ def parse_recipe_block(
                 logger.debug("Not an ingredient, dropped: %s", line)
             elif is_ingredient_heading(line):
                 ingredients.append(parse_ingredient_heading(line))  # "Spices", "Optional:"
+            elif _wraps_ingredient(ingredients, line):
+                # "1 small onion (white or red)," then "peeled and cut into chunks".
+                joined = f"{ingredients[-1]['raw_text']} {line}"
+                ingredients[-1] = parse_ingredient_line(joined)
             else:
                 # Two ingredients run together on one line become two.
                 ingredients.extend(
@@ -998,6 +1030,32 @@ def _has_structure(block: list[str]) -> bool:
     return any(detect_section_headers(line) or _NUMBERED_STEP_RE.match(line) for line in block[1:])
 
 
+def record_written_recipe(
+    by_source: SourceIndex,
+    by_hash: HashIndex,
+    resolved_source_path: str,
+    recipe: Recipe,
+    out_path: Path,
+    meal_type: str,
+) -> None:
+    """
+    Update the two indexes after a recipe's JSON was written. A recipe that was
+    updated has new content, so its old hash is dropped: left in place, a
+    different recipe with the old content would match it, take its id and
+    overwrite it.
+    """
+    for old_hash in [h for h, rec in by_hash.items() if rec["id"] == recipe["id"]]:
+        del by_hash[old_hash]
+    record = {
+        "id": recipe["id"],
+        "path": out_path,
+        "content_hash": recipe["content_hash"],
+        "meal_type": meal_type,
+    }
+    by_source[(resolved_source_path, recipe["title"])] = record
+    by_hash[recipe["content_hash"]] = record
+
+
 def process_recipe_dir(
     recipe_dir: str | Path,
     json_recipe_dir: str | Path,
@@ -1076,14 +1134,9 @@ def process_recipe_dir(
             verb = {"new": "Created", "updated": "Updated", "moved": "Deduplicated"}[action]
             logger.info("%s %s", verb, out_path)
 
-            record = {
-                "id": recipe["id"],
-                "path": out_path,
-                "content_hash": recipe["content_hash"],
-                "meal_type": meal_type,
-            }
-            by_source[(resolved_source_path, recipe["title"])] = record
-            by_hash[recipe["content_hash"]] = record
+            record_written_recipe(
+                by_source, by_hash, resolved_source_path, recipe, out_path, meal_type
+            )
 
 
 # -------------------------
@@ -1126,7 +1179,9 @@ if __name__ == "__main__":
     recipe_dir = require_dir(config, "recipe_dir", args.recipe_dir)
     json_recipe_dir = require_path(config, "json_recipe_dir", args.json_recipe_dir)
     json_recipe_dir.mkdir(parents=True, exist_ok=True)
-    contributor = require_contributor(config)  # last, so a config error comes before the prompt
+    contributor = require_contributor(
+        config, config_path=args.config
+    )  # last, so a config error comes before the prompt
 
     # Nutrition calculation is optional: without the USDA data, ingest still runs and recipes
     # just get nutrition: null (a warning says why).

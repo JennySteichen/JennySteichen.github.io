@@ -1,10 +1,37 @@
 import re
 from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+from astras_recipe_app.config_utils import CONFIG_DIR, ConfigError, require_existing_files
 
 # Folder names that don't name a section of their own.
 _SECTION_ALIASES = {
     "Recipes": "Other",  # files at the top of the recipe folder
+    "Vegetables": "Vegetable Sides",
 }
+
+DEFAULT_CATEGORIES_FILE = CONFIG_DIR / "categories.yaml"
+
+
+def load_categories(path: Path = DEFAULT_CATEGORIES_FILE) -> list[str]:
+    """The categories a recipe can be filed under, in order, from config/categories.yaml.
+
+    The list is shared by the whole family, so it is a reviewed file beside config.yaml and
+    not a personal setting.
+
+    Raises:
+        ConfigError: The file is missing or isn't a list of names.
+    """
+    require_existing_files(path)
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except (OSError, yaml.YAMLError) as error:
+        raise ConfigError(f"Could not read {path}: {error}") from error
+    if not isinstance(raw, list) or not all(isinstance(n, str) and n.strip() for n in raw):
+        raise ConfigError(f"{path} must be a list of category names, one per line")
+    return [name.strip() for name in raw]
 
 
 def normalize_meal_type(name: str) -> str:

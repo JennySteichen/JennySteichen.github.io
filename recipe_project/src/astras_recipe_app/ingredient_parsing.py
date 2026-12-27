@@ -253,7 +253,9 @@ def has_second_amount(rest: str, leading_amount: bool = True) -> bool:
         token = match.group(1)
         # "1/4 cup fresh mint or 1/8 cup dried mint": one ingredient, two choices.
         alternative = re.search(r"\bor\s*$", outside[: match.start()], re.IGNORECASE)
-        if not alternative and (token in _CASE_SENSITIVE_UNITS or token.lower() in UNIT_MAP):
+        unit = _CASE_SENSITIVE_UNITS.get(token) or UNIT_MAP.get(token.lower())
+        # "a cucumber, 8 inches long" gives a size, not a second ingredient.
+        if not alternative and unit and unit not in _NOT_A_NEW_INGREDIENT_UNITS:
             needed -= 1
             if needed == 0:
                 return True

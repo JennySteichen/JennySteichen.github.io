@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 
 import pytest
+import yaml
 
 from astras_recipe_app.config_utils import (
     CONFIG_ENV_VAR,
@@ -20,6 +21,7 @@ from astras_recipe_app.config_utils import (
     require_existing_files,
     require_path,
     resolve_path,
+    save_contributor,
 )
 
 
@@ -153,6 +155,45 @@ def test_closing_input_while_asked_is_an_error():
 
     with pytest.raises(ConfigError, match="contributor"):
         require_contributor({}, ask=closed, interactive=True)
+
+
+def test_an_asked_contributor_is_saved_and_not_asked_again(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text("# my settings\npaths:\n  recipe_dir: recipes\n", encoding="utf-8")
+
+    first = require_contributor(
+        {}, ask=lambda _: "User 2", interactive=True, config_path=config_file
+    )
+
+    def refuse(prompt):
+        raise AssertionError("should not ask again")
+
+    saved = yaml.safe_load(config_file.read_text(encoding="utf-8"))
+    second = require_contributor(saved, ask=refuse, interactive=True, config_path=config_file)
+    assert (first, second) == ("User 2", "User 2")
+    assert "# my settings" in config_file.read_text(encoding="utf-8")
+    assert saved["paths"] == {"recipe_dir": "recipes"}
+
+
+def test_a_blank_contributor_line_is_replaced_not_repeated(tmp_path):
+    config_file = tmp_path / "config.yaml"
+    config_file.write_text('# who\ncontributor: ""\npaths: {}\n', encoding="utf-8")
+
+    save_contributor(config_file, 'User "Q" Ó')
+
+    text = config_file.read_text(encoding="utf-8")
+    assert text.count("contributor:") == 1
+    assert text.startswith("# who\n")
+    assert yaml.safe_load(text)["contributor"] == 'User "Q" Ó'
+
+
+def test_a_name_that_cannot_be_saved_is_still_used(tmp_path, caplog):
+    missing = tmp_path / "nowhere" / "config.yaml"
+
+    name = require_contributor({}, ask=lambda _: "User 3", interactive=True, config_path=missing)
+
+    assert name == "User 3"
+    assert "Could not save the contributor" in caplog.text
 
 
 def test_the_config_location_comes_from_the_environment_variable(tmp_path, monkeypatch):

@@ -23,6 +23,8 @@ Loading checks no paths and creates nothing. Each script asks for the paths it
 needs with require_path() or require_dir().
 """
 
+import json
+import logging
 import os
 import re
 import sys
@@ -54,6 +56,9 @@ CONFIG_DIR = DEFAULT_CONFIG_PATH.parent
 DEFAULT_ENV_FILE = CONFIG_DIR.parent / ".env"  # next to the config folder
 
 _VARIABLE_RE = re.compile(r"\$\{(\w+)\}")
+_CONTRIBUTOR_LINE_RE = re.compile(r"^contributor:.*$", re.MULTILINE)
+
+logger = logging.getLogger(__name__)
 
 
 class ConfigError(Exception):
@@ -161,17 +166,38 @@ def require_dir(config: dict[str, Any], key: str, override: str | Path | None = 
     return path
 
 
+def save_contributor(config_path: str | Path, name: str) -> None:
+    """Write `contributor: <name>` into the config file, leaving the rest of it as it is.
+
+    A `contributor:` line is replaced; without one, the line is added at the top. The file is
+    edited as text, not rewritten from parsed YAML, so its comments stay.
+
+    Raises:
+        OSError: The file cannot be read or written.
+    """
+    config_path = Path(config_path)
+    line = f"contributor: {json.dumps(name, ensure_ascii=False)}"  # a JSON string is valid YAML
+    text = config_path.read_text(encoding="utf-8")
+    if _CONTRIBUTOR_LINE_RE.search(text):
+        text = _CONTRIBUTOR_LINE_RE.sub(lambda _: line, text, count=1)
+    else:
+        text = f"{line}\n{text}"
+    config_path.write_text(text, encoding="utf-8")
+
+
 def require_contributor(
     config: dict[str, Any],
     ask: Callable[[str], str] = input,
     interactive: bool | None = None,
+    config_path: str | Path | None = None,
 ) -> str:
     """
     The name credited as contributor of ingested recipes: `contributor` from
     the config. When it is missing or blank, ask at the terminal (`ask` takes
     the prompt, and `interactive` says whether anyone is there to answer;
-    both are parameters so tests can supply them). The answer is used for
-    this run only: add it to config.yaml to stop being asked.
+    both are parameters so tests can supply them). The answer is saved to
+    `config_path` when given, so the next run does not ask again; if the file
+    cannot be written, the name is used for this run only and a warning says so.
     Raises ConfigError when it is not set and nobody can be asked.
     """
     name = str(config.get("contributor") or "").strip()
@@ -189,4 +215,12 @@ def require_contributor(
             name = ask("What name should be listed as the contributor for these recipes? ").strip()
         except EOFError:
             raise not_set from None
+    if config_path is not None:
+        try:
+            save_contributor(config_path, name)
+            logger.info("Saved contributor %r to %s", name, config_path)
+        except OSError as e:
+            logger.warning(
+                "Could not save the contributor to %s (%s); add it by hand.", config_path, e
+            )
     return name
