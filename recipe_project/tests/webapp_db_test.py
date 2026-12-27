@@ -672,6 +672,60 @@ def test_merging_moves_ratings_sources_and_photo_and_removes_the_other(tmp_path)
     conn.close()
 
 
+@pytest.mark.parametrize(
+    ("kept", "duplicate", "expected"),
+    [
+        pytest.param(
+            {"stars": 4},
+            {"experience": "made_once", "experience_public": True},
+            ("made_once", 4, True, False),
+            id="the experience fills the gap and stays public",
+        ),
+        pytest.param(
+            {"experience": "made_once", "experience_public": True},
+            {"stars": 4},
+            ("made_once", 4, True, False),
+            id="the stars fill the gap and stay private",
+        ),
+        pytest.param(
+            {"experience": "to_try", "stars": 2, "stars_public": True},
+            {"experience": "made_often", "stars": 5, "experience_public": True},
+            ("to_try", 2, False, True),
+            id="the kept answers and their switches win",
+        ),
+        pytest.param(
+            {"stars": 2},
+            {"experience": "made_once", "stars": 5, "stars_public": True},
+            ("made_once", 2, False, False),
+            id="one conflict and one gap",
+        ),
+        pytest.param(
+            None,
+            {"experience": "made_once", "stars": 5, "stars_public": True},
+            ("made_once", 5, False, True),
+            id="nothing on the kept recipe",
+        ),
+    ],
+)
+def test_merging_combines_a_persons_marks_one_answer_at_a_time(tmp_path, kept, duplicate, expected):
+    conn, owner = owned_db(tmp_path, recipe("g-1", "Gazpacho"), recipe("g-2", "Gazpacho 2"))
+    other = webapp_db.get_or_create_user(conn, "User 2")
+    for recipe_id, mark in (("g-1", kept), ("g-2", duplicate)):
+        webapp_db.set_visibility(conn, recipe_id, owner, "family")
+        if mark:
+            assert webapp_db.set_mark(conn, other, recipe_id, **mark)
+
+    merged = webapp_db.get_recipe(conn, "g-1") or {}
+    assert webapp_db.merge_recipes(conn, "g-1", "g-2", owner, merged) == (True, None)
+
+    row = conn.execute(
+        "SELECT experience, stars, experience_public, stars_public FROM marks WHERE user_id = ?",
+        (other,),
+    ).fetchall()
+    assert [tuple(r) for r in row] == [expected]
+    conn.close()
+
+
 def test_a_photo_the_kept_recipe_does_not_need_is_handed_back_to_delete(tmp_path):
     conn, owner = owned_db(tmp_path, recipe("g-1", "Gazpacho"), recipe("g-2", "Gazpacho 2"))
     conn.execute("UPDATE recipes SET photo_file = 'one.jpg' WHERE id = 'g-1'")
