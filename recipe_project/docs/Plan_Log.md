@@ -416,6 +416,125 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-27 — What comes next (`fix/tester-feedback`)
+
+- **Decided:** GPT-6.1 Terra reads recipes from photos. The spelling list and the 155 meal-plan
+  recipes move to after search.
+- **Added to phase 2:** adding a recipe by voice (Project Plan, step 7).
+- **Order of work:**
+  1. Fix the review comment on PR #6 on `feat/user-features`: merging two recipes loses a
+     person's experience or stars when each copy has only one of them. Then merge the fix up
+     through the later branches.
+  2. Open PRs for `feat/add-recipes` and `fix/tester-feedback`, which have none, and merge all
+     the open PRs in order once reviewed.
+  3. Finish photo reading with Terra, on its own branch: harder photos, the safety nets, the
+     app, and OpenAI named on the privacy page.
+  4. Search.
+
+### 2026-12-26 — Whole recipes from photos: OpenAI models (`fix/tester-feedback`)
+
+With Bedrock blocked (entry below), the same 5 ground-truth photos went through OpenAI's own
+API: the model reads the photo as a whole and returns title, servings, ingredients, steps and
+notes as structured fields. Scored the same way as Tesseract and Textract (50 ingredient lines):
+
+| Reader | Exact | Close | Wrong amount | Wrong or missing | Junk words | Titles | Cost, 5 photos |
+|---|---|---|---|---|---|---|---|
+| **GPT-6.1 Terra** | **48** | 2 | **0** | **0** | 49 | **5 of 5** | about 3 cents |
+| GPT-6.3 Astra | 48 | 2 | 0 | 0 | 49 | 5 of 5 | about 19 cents |
+| Tesseract (the app today) | 40 | 2 | 1 | 7 | 169 | 2 of 5 | free |
+| Textract, layout | 42 | 3 | 3 | 2 | 412 | 1 of 5 | about 3 cents |
+
+- **Both models read everything,** including the handwritten card Tesseract can't read and
+  the curved page where Textract lost an ingredient.
+- **The 2 close lines** are the same for both: "powdered vanella" on the handwritten card
+  (USDA matching would flag it as not recognized) and "1 (15-ounce…" with an added space.
+- **The junk words are extras, not misreadings:** the cookie site's "4.98 from 109 votes",
+  "Step 1 … Step 7" labels and a "TIP" heading.
+- Other differences are formatting: lines the page wrapped are joined, the page number is
+  dropped, and "Makes 2½ dozen" goes to servings instead of the last step.
+- **Cost from the saved token counts:** Terra about 2,800 tokens in and 650 out per photo, so
+  about 0.6 cents a photo at $1 / $5 per million tokens. At 100 photos a day that is about
+  $18 a month, under the $20 budget. Astra ($8 / $40) costs about six times as much for the
+  same result here.
+- **Recommended: GPT-6.1 Terra** for reading photos (chosen Dec 27). Nutrition stays the
+  app's USDA calculation and diet tags stay rule-based; a model's nutrition guess can't be
+  checked.
+  The model could later suggest descriptive tags ("dessert", "Thai") for the owner to confirm.
+- **Before the app depends on it:** try Terra on a few harder photos (faded handwriting, a
+  stained card, a photo taken at an angle), and build the safety nets in Project Plan item 10
+  first. The server would use an OpenAI key instead of AWS until the Bedrock limits are lifted.
+
+### 2026-12-23 to 26 — Bedrock refuses every model: daily token limits of 0 (`fix/tester-feedback`)
+
+The model experiment (next step of the entry below) couldn't run: Bedrock refused every model
+tried, with "not available for this account". Tried in us-east-1: Claude Opus 5.5 (in the
+script and the console playground), OpenAI GPT-6.3 Astra, GPT-5.5, GPT-5.6 Luna and the other
+current OpenAI models, on both the `bedrock-runtime` API and the OpenAI-compatible
+`bedrock-mantle` endpoint. Claude Haiku 4.5 asked for Anthropic's use-case form instead.
+
+What we found, step by step:
+
+1. **Not the per-minute quotas.** GPT-5.6 Luna was refused although its mantle quotas are at
+   AWS's defaults.
+2. **No Marketplace agreement.** `aws bedrock get-foundation-model-availability` showed
+   `agreementAvailability: NOT_AVAILABLE` for GPT-6.3 Astra, GPT-5.6 Luna and Claude Opus 5.5,
+   while authorization, entitlement and region were all available. Bedrock normally makes the
+   agreement on the first call; here it never had.
+3. **Agreement made by hand** for GPT-6.3 Astra with `list-foundation-model-agreement-offers`
+   and `create-foundation-model-agreement`. The offer is pay-per-use only, with no monthly fee
+   or minimum, per million tokens: $8 input / $40 output on the global route, $8.80 / $44 on
+   the US-only route, and Flex at half price. It went from PENDING to AVAILABLE within minutes.
+4. **Still refused** an hour later, now with "contact AWS Sales".
+5. **The real cause: daily token limits of 0.** Amazon's own Nova Lite, which needs no
+   Marketplace agreement, failed with "Too many tokens per day" on an account that has used
+   none. Service Quotas shows every per-model "tokens per day" quota at 0 (AWS defaults:
+   hundreds of millions to billions), all marked **Not adjustable**. The overall
+   "Cross-Model Max Tokens Per Day" is 150,000,000 (default 700,000,000). AWS sets newer
+   accounts up this way until it clears them.
+
+**Status:** an Account and billing support case is open, with these findings, asking AWS to
+lift the daily limits for low volume (about 100 images a day). Only support can change
+quotas marked Not adjustable. **Next:** run the experiment through OpenAI's own API, outside
+AWS, so its results don't wait on the case. The app can move to Bedrock once the limits are
+lifted.
+
+### 2026-12-22 to 23 — Whole recipes from photos: Tesseract vs Amazon Textract (`fix/tester-feedback`)
+
+Tester feedback: photos give the gist of a recipe, but some ingredients come out missing or
+garbled. So this compares whole recipes, not only fractions. Five photos in `docs/tmp` have a
+hand-checked copy beside them (`<photo>.txt`) as the ground truth: a curved cookbook page, a
+handwritten card, two phone screenshots of recipe websites and a printed cookbook page. Each
+reader's output was scored against their 50 ingredient lines:
+
+| Reader | Exact | Close (a typo or two) | Wrong amount | Wrong or missing | Junk words | Titles |
+|---|---|---|---|---|---|---|
+| Tesseract (the app today) | 40 | 2 | 1 | 7 | 169 | 2 of 5 |
+| Textract, plain lines | 29 | 7 | 4 | 10 | 441 | 2 of 5 |
+| Textract, layout (reading order) | 42 | 3 | 3 | 2 | 412 | 1 of 5 |
+
+- **Handwriting:** Tesseract reads nothing on the handwritten card (all 7 lines missing).
+  Textract reads it, but "1 T" (tablespoon) came out as "it" twice and "chia" as "chier".
+- **Curved cookbook page:** Textract is worse than Tesseract. It lost the first ingredient
+  (the can of soybeans), dropped the ¼ in "¼ cup chia seeds" and scrambled the steps ("sheet
+  Preheat with the parchment oven to 350°F paper").
+- **Junk:** Textract adds over twice as many words that aren't on the page.
+- Textract's plain mode mixes two-column pages together; only its layout mode is usable.
+- Tesseract's one wrong amount: "½ c. butter" read as "c. butter".
+- The step and note scores (95–98% of words for every reader) are too generous to compare
+  them: they credit words in order even inside scrambled sentences. The ingredient counts
+  are the reliable measure.
+- **Conclusion so far:** Textract is not clearly better than today's reader: better on
+  handwriting, worse on curved pages and junk. Cost was about 3 cents for the 5 photos.
+
+**Next: Claude on Amazon Bedrock**, reading the recipe from the photo as a whole (title,
+ingredients and steps returned as structured text). The run was refused at first: the AWS
+account had not yet submitted Anthropic's one-time use-case form, which Bedrock requires
+before any Claude model; it is being filed on Dec 23. Once access is active, the same
+5 photos are scored the same way. If Claude is clearly better, the app would need a
+fallback for a photo the model declines, and the server's AWS key one more permission.
+
+The experiment scripts are throwaway and stay outside the repo. Nothing in the app changed.
+
 ### 2026-12-21 — Reading fractions in photos (`fix/tester-feedback`)
 
 Moved ahead of the spelling list and search: photos read almost no fractions. Measured on 8

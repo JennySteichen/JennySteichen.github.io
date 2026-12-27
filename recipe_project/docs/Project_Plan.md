@@ -182,7 +182,9 @@ holds edits and uploads:
   skipped or overwrite it (`import_json_recipes`, `process_recipe_dir`).
 
 **Fixes from the first tester** (agreed Dec 21; details in Plan_Log.md). Done in this order,
-before search. Fractions were moved ahead (Dec 21), since photos read almost none of them.
+before search, except the spelling list (5) and the meal-plan recipes (6), which were moved to
+after search on Dec 27. Fractions were moved ahead (Dec 21), since photos read almost none of
+them.
 
 1. **Ranges** (done Dec 21). "2-4 Tbsp" stays as written on the recipe page. Nutrition uses the
    middle (3 Tbsp), menus scale both ends, and the grocery list buys the middle.
@@ -208,6 +210,33 @@ before search. Fractions were moved ahead (Dec 21), since photos read almost non
    Tesseract's larger model made it worse; Amazon Textract was left for handwriting, which
    is still not read. Still possible later: fill an unread amount from the metric one beside
    it ("? cup (60 ml)" → ¼ cup), and try the new reader on more cookbooks.
+10. **Reading whole recipes with an AI model through OpenAI's API** (experiment, asked Dec 22).
+    The tester finds ingredients missing or garbled. Tesseract and Amazon Textract were
+    compared on 5 hand-checked photos (Plan_Log.md, Dec 22 to 23); Textract was not clearly
+    better. AI models that read the photo as a whole did far better (Plan_Log.md, Dec 26):
+    GPT-6.1 Terra and GPT-6.3 Astra each read 48 of 50 ingredient lines exactly, with no wrong
+    amounts, and all 5 titles. **Chosen Dec 27: GPT-6.1 Terra**, at about a sixth of Astra's
+    cost. Still to do: try it on a few harder photos.
+
+    Bedrock was the first choice but refuses every model on this AWS account: its daily token
+    limits are 0 and only AWS support can raise them (Plan_Log.md, Dec 23 to 26; a support
+    case is open). The app can move to Bedrock later if they are lifted.
+
+    **Budget: under $20 a month.** Terra costs about 0.6 cents a photo, so about $18 a month
+    even at 100 photos a day.
+
+    **Safety nets, to build before the app uses a model** (not needed for the experiment):
+    - A monthly budget of $20 on the OpenAI project, with an email alert at $15, to both
+      admins.
+    - A hard monthly photo limit in the app, set so the bill stays under $20 even if the
+      estimate per photo is wrong; past it, photos are read with Tesseract as today, or the
+      recipe is typed in. Plus a daily limit per person.
+    - A maximum reply length on each request (about 8,000 tokens), and the model's lowest
+      effort setting that still reads recipes well, to cut the expensive output tokens.
+    - The server's own OpenAI project and API key, separate from the experiment's key and
+      limited to the one chosen model where OpenAI allows it. The key goes in the root-only env
+      file like the backup key, never in the repo, and is replaced every few months.
+    - When the model declines or fails on a photo, fall back to Tesseract instead of an error.
 
 **Schedule** (tight):
 
@@ -268,6 +297,19 @@ in the Plan_Log follow-up lists):
 - **Two-page recipes.** Done Dec 20 (a second photo on the upload page).
 - **Recipes from a PDF file** (asked for by the first tester). For now, open the PDF, copy the
   recipe and paste it.
+- **Adding a recipe by voice** (asked Dec 27). Someone says a recipe aloud and gets a private
+  draft to correct, as with a photo. Two stages:
+  - **Dictating with the phone's own keyboard** into the "from text" page. This needs the AI
+    model from step 4, item 10 to also sort plain text, because dictated text has no line breaks
+    and today's sorting works line by line. No audio reaches the app.
+  - **A Record button in the app**, only if dictating isn't enough. A separate speech-to-text
+    model writes out the words and the same AI model sorts them. OpenAI's `gpt-transcribe` was
+    listed at $0.0045 a minute (check before building), so about 2 cents for 5 minutes, within
+    the same $20 a month. It also needs recording in the browser, limits on length and size, and
+    a line on the privacy page.
+
+  So the photo model doesn't need to understand audio, but the code that calls it should accept
+  text as well as photos.
 - **Nutrition for almost all recipes.** Most recipes still show "not
   available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
   calculable; phase 2 closes the gaps (portion weights, ingredient matches).
