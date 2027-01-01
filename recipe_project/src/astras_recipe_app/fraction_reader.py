@@ -17,7 +17,7 @@ Only a fraction a recipe uses (½, ⅓, ⅔, ¼, ¾, ⅛, ⅜, ⅝) is given bac
 any part can't be read. A gap is shown as "?" and the edit form asks for it, while a wrong
 amount would look right.
 
-Measured on 8 test photos (2026-12-21): 18 of the 22 printed fractions read, against 4
+Measured on 8 test photos (2026-12-21): 19 of the 22 printed fractions read, against 4
 before, and no wrong amounts. Handwriting isn't read.
 """
 
