@@ -416,6 +416,23 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-27 — More tester feedback: buttons, categories, keto (`fix/tester-feedback`)
+
+- **Ways to add a recipe are buttons** on the home page, full width on a phone. As links in a
+  line of text they were easy to miss.
+- **Categories are closed drop-downs** on the home page, so all of them fit without scrolling
+  through every beverage first. They are open when a filter such as My 5 stars is on.
+  Drop-downs were chosen over separate pages: no extra page to load, and no script.
+- **Keto is worked out** (`dietary_rules.shown_tags`) at 5 g of net carbs or less per serving.
+  - It is worked out when the recipe is shown, not saved with it, so it covers the recipes already
+    on the site and follows the nutrition when that changes. The edit form shows only typed tags.
+  - Amounts for a whole recipe are divided by its servings. With no servings, or when the recipe
+    doesn't say how much its numbers are for, there is no tag, unless the whole recipe is within
+    5 g. A keto tag someone typed always stays.
+  - In the local copy 3 of 425 recipes get it, because few have net carbs per serving.
+- **For search** (planned, not built): category and tags were already in the search plan; the most
+  net carbs and the most calories per serving are added to it.
+
 ### 2026-12-21 — Reading fractions in photos (`fix/tester-feedback`)
 
 Moved ahead of the spelling list and search: photos read almost no fractions. Measured on 8

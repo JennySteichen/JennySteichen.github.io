@@ -92,9 +92,15 @@ blocks anyone. A one-page "How to add and share a recipe" help page in the app.
 **Tags, filters and search.**
 
 - Diet tags: `dietary_rules.infer_dietary_tags` (today vegetarian, dairy-free,
-  gluten-free) gains egg-free, vegan and keto (from a stated tag, or net carbs
-  per serving when nutrition is known). Tags are keyword guesses, so the owner
+  gluten-free) gains egg-free and vegan. Tags are keyword guesses, so the owner
   can correct them.
+- Keto (done Dec 27, asked by the tester): added by itself to a recipe with at most 5 g
+  of net carbs per serving. A recipe whose net carbs aren't known gets it only when its
+  owner types it.
+- Search by category and by tag, keto included, and by the most net carbs and the most
+  calories per serving (asked by the tester Dec 27). The two numbers go under "More
+  filters", so the page stays simple. Recipes without those numbers are left out of such a
+  search, and the results say how many: today that is nearly all of them.
 - Profile: each person saves diet filters (User 2: vegetarian). Recipes that
   don't match are hidden from them everywhere.
 - Quick: a filter on total time. Most recipes have no time yet, so they don't
