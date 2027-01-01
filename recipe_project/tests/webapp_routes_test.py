@@ -437,6 +437,53 @@ def test_the_list_shows_my_stars_and_filters_by_my_marks(
         assert "Nothing here yet" in nothing
 
 
+def test_the_list_has_add_buttons_and_closed_categories_that_a_filter_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drink = {**recipe_json("tea-1", "Mint Tea", "User 1"), "meal_type": "Beverages"}
+    recipes = [drink, recipe_json("oats-1", "Oat Bake", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        mark(client, "tea-1", "experience=made_often")
+
+        page = client.get("/recipes").text
+        buttons = page.split('<nav class="add"')[1].split("</nav>")[0]
+        assert 'href="/recipes/new"' in buttons
+        assert 'href="/recipes/from-text"' in buttons
+        assert page.count("<details>") == 2
+        assert "Beverages <small>(1)</small>" in page
+
+        filtered = client.get("/recipes?show=made_often").text
+        assert filtered.count("<details open>") == 1
+        assert "Mint Tea" in filtered
+
+
+def test_the_recipe_page_shows_a_worked_out_keto_tag_that_is_not_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    low = {
+        **recipe_json("walnuts-1", "Spiced Walnuts", "User 1"),
+        "ingredients": [{"raw_text": "walnuts", "name": "walnuts", "quantity": None, "unit": None}],
+        "tags": ["vegetarian"],
+        "nutrition": {
+            "status": "stated",
+            "basis": "serving",
+            "basis_label": None,
+            "servings": None,
+            "amounts": {"net_carbs_g": 3.0},
+            "method": "Stated in the recipe",
+            "excluded_ingredients": [],
+            "unmatched_ingredients": [],
+        },
+    }
+    with running_app(tmp_path, monkeypatch, [low]) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        assert "vegetarian, keto" in client.get("/recipes/walnuts-1").text
+        form = client.get("/recipes/walnuts-1/edit").text
+        assert 'name="tags" value="vegetarian"' in form
+
+
 def test_an_unknown_list_filter_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
@@ -1744,7 +1791,7 @@ def test_text_that_cannot_be_used_says_why_and_keeps_what_was_pasted(
         assert '<option value="Breakfasts" selected' in response.text
         if text.strip() and len(text) < 100:
             assert f">\n{text}</textarea>" in response.text
-        assert "/recipes/" not in client.get("/recipes").text.split("Add one from text")[1]
+        assert "/recipes/" not in client.get("/recipes").text.split("Add from text")[1]
 
 
 def test_adding_from_text_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

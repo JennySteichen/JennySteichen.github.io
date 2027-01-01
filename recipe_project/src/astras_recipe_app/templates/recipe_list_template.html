@@ -17,10 +17,48 @@
       margin-bottom: 1.5rem;
     }
 
-    h2 {
+    .add {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 0.6rem;
+      margin: 1rem 0;
+    }
+
+    .add a {
+      background: #1a5f3f;
+      border-radius: 0.4rem;
+      color: #fff;
+      padding: 0.6rem 1rem;
+      text-align: center;
+    }
+
+    details {
       border-bottom: 1px solid #ccc;
-      padding-bottom: 0.25rem;
-      margin-top: 2rem;
+    }
+
+    summary {
+      cursor: pointer;
+      padding: 0.6rem 0;
+    }
+
+    summary h2 {
+      display: inline;
+      font-size: 1.25rem;
+    }
+
+    @media (max-width: 600px) {
+      body {
+        margin: 1rem;
+      }
+
+      .add {
+        flex-direction: column;
+      }
+
+      details li a {
+        display: inline-block;
+        padding: 0.25rem 0;
+      }
     }
 
     ul {
@@ -103,7 +141,11 @@
 {% endif %}
 
 {% if user %}
-  <p><a href="/recipes/new">+ Add a recipe</a>{% if photo_upload %} &middot; <a href="/upload">+ Add one from a photo</a>{% endif %} &middot; <a href="/recipes/from-text">+ Add one from text</a></p>
+  <nav class="add" aria-label="Add a recipe">
+    <a href="/recipes/new">+ Type in a recipe</a>
+    {% if photo_upload %}<a href="/upload">+ Add from a photo</a>{% endif %}
+    <a href="/recipes/from-text">+ Add from text</a>
+  </nav>
   <nav class="filters">
     <a href="/recipes"{% if not show %} class="active"{% endif %}>All</a>
     {% for key, label in filters.items() %}
@@ -119,14 +161,15 @@
 {% endif %}
 
 {% for meal_type, recipes in grouped.items() %}
-  <section>
-    <h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2>
+  {# Closed, so every category fits on a phone; open when a filter has made the list short. #}
+  <details{% if show %} open{% endif %}>
+    <summary><h2>{{ meal_type }} <small>({{ recipes|length }})</small></h2></summary>
     <ul>
       {% for r in recipes %}
         <li><a href="/recipes/{{ r.id }}">{{ r.title }}</a>{% if r.my_stars %}<span class="stars" title="Your rating">{{ r.my_stars|stars }}</span>{% endif %}{% if r.visibility == "private" %}<span class="badge">Private</span>{% endif %}</li>
       {% endfor %}
     </ul>
-  </section>
+  </details>
 {% endfor %}
 
 {% include "disclaimer_partial.html" %}
