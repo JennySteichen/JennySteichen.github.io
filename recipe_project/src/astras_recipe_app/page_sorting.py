@@ -63,6 +63,13 @@ _DURATION_RE = re.compile(r"^\d+\s*(?:minutes?|mins?|hours?|hrs?|days?)\b", re.I
 _SMUDGE_RE = re.compile(r"[*~|{}\[\]\\”“]")
 _ONE_READ_AS_LETTER_RE = re.compile(r"^[il|1]\s?(?=(?:table|tea)spoons?\b)")
 _GLUED_PACKAGE_RE = re.compile(r"^(\d+)\((?=\d)")  # "1(15-ounce) can"
+# Arrows, play buttons and pictures from a website's buttons ("< Back", "Next →", "▶"), which
+# are never part of a recipe. Fractions, the degree sign and bullets are kept.
+_STRAY_RE = re.compile(
+    "[\u2190-\u21ff\u2794-\u27bf\u27f0-\u27ff\u2900-\u297f\u2b00-\u2bff"
+    "\u25b2-\u25c5\u2039\u203a\u276e-\u2771\U0001f000-\U0001faff]"
+    "|(?<!\\S)(?:[<>]+|[«»‹›]{2,})(?!\\S)"
+)
 
 _BULLET_RE = re.compile(r"^(?:[-–—•·«»*+~¢©®°§.]{1,2}\s+|[eo]\s+(?=[A-Z]))(?=\S)")
 _CHECKBOX_RE = re.compile(r"^[▢□☐◻❏❑☑✓✔]\s*")  # copied from a website's list
@@ -108,8 +115,12 @@ class PageParts:
 
 
 def _tidy(line: str) -> str:
-    """The line with amounts the reader got wrong put right, or marked as unread."""
+    """The line with amounts the reader got wrong put right, or marked as unread, and without
+    arrows; empty when the line was a button."""
+    line, strays = _STRAY_RE.subn(" ", line)
     line = " ".join(line.split()).replace("}", ")")
+    if strays and len(line.split()) <= 2 and not re.search(r"\d", line):
+        return ""  # a button, such as "< Back" or "Next →"
     line = _GLUED_PACKAGE_RE.sub(r"\1 (", _ONE_READ_AS_LETTER_RE.sub("1 ", line))
     line = _HALF_READ_RE.sub(UNREAD_AMOUNT, _UNREAD_MARK_RE.sub(f"{UNREAD_AMOUNT} ", line))
     for pattern in (_MISREAD_RE, _IMPOSSIBLE_RE, _MARK_AND_UNIT_RE):
@@ -387,10 +398,12 @@ def sort_page(text: str, title: str | None = None, typed: bool = False) -> PageP
     if title and not _can_be_title(title):
         title = None  # "Variations", on the second page of a recipe
     parts = PageParts(title=title)
+    tidy = _as_typed if typed else _tidy
     blocks = [
-        [_as_typed(line) if typed else _tidy(line) for line in block.splitlines() if line.strip()]
+        [tidied for line in block.splitlines() if line.strip() and (tidied := tidy(line))]
         for block in re.split(r"\n\s*\n", text)
     ]
+    blocks = [block for block in blocks if block]  # a block that was only a button
     if title:
         blocks = _without_title(blocks, _tidy(title))
     elif blocks and blocks[0] and (typed or _PLAIN_WORDS_RE.match(blocks[0][0])):

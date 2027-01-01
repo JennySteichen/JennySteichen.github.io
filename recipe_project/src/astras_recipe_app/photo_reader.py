@@ -32,14 +32,14 @@ import sys
 import time
 from bisect import bisect_right
 from collections.abc import Callable, Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytesseract
 from PIL import Image, ImageOps, UnidentifiedImageError
 
-from astras_recipe_app import page_layout
+from astras_recipe_app import fraction_reader, page_layout
 
 MAX_SIDE_PIXELS = 3000  # a 12-megapixel phone photo is read as well at this size, and faster
 MAX_PIXELS = 60_000_000  # more than any phone sends; a small file can claim to be enormous
@@ -54,6 +54,7 @@ TITLE_IS_LARGER = 1.45  # than the usual line; titles measured 1.5 to 1.8
 MIN_LINES_FOR_TITLE = 4
 MAX_TITLE_WORDS = 8
 MIN_PAGE_WORDS = 12  # fewer than this and the photo is read again as it is
+SECONDS_FOR_FRACTIONS = 3  # the closer read of amounts stops when less time than this is left
 _WORD_RE = re.compile(r"[^\W\d_]{3,}")
 NOT_A_PHOTO = "That file isn't a photo we can read. Use a JPEG or PNG photo."
 
@@ -107,6 +108,7 @@ class _Line:
     words: list[str]
     heights: list[int]
     confidences: list[float]
+    boxes: list[tuple[int, int, int, int]] = field(default_factory=list)  # left, top, right, bottom
 
     @property
     def text(self) -> str:
@@ -162,6 +164,25 @@ class _Tesseract:
             return 0  # too little text to tell
         return found["rotate"] if found["orientation_conf"] >= SURE_OF_TURN else 0
 
+    def time_left(self) -> float:
+        return self._give_up_at - time.monotonic()
+
+    def characters(self, picture: Image.Image, allowed: str, single: bool = False) -> str:
+        """The characters on the picture's one line, or its one character when `single`, of
+        those allowed; "" when Tesseract fails.
+
+        Raises:
+            PhotoError: Tesseract isn't set up.
+            PhotoTimeoutError: The time is up.
+        """
+        layout = 10 if single else 7  # one character, or one line
+        config = f"--psm {layout} -c tessedit_char_whitelist={allowed}"
+        try:
+            found = self._ask(pytesseract.image_to_string, picture, config)
+        except pytesseract.TesseractError:
+            return ""
+        return found["text"].strip()
+
     def lines(self, photo: Image.Image, config: str) -> list[list[_Line]]:
         """The lines of text, in the blocks Tesseract sees; those it can't make out are left out.
 
@@ -184,6 +205,7 @@ class _Tesseract:
             line.words.append(word)
             line.heights.append(bottom - top)
             line.confidences.append(float(found["conf"][i]))
+            line.boxes.append((found["left"][i], top, found["left"][i] + found["width"][i], bottom))
         blocks: dict[int, list[_Line]] = {}
         for (block, _, _), line in lines.items():
             if line.sure >= MIN_SURE and any(c.isalnum() for c in line.text):
@@ -218,6 +240,34 @@ def _find_title(blocks: list[list[_Line]]) -> str | None:
     return " ".join(line.text for line in best) or None
 
 
+def _read_fractions(tesseract: _Tesseract, image: Image.Image, blocks: list[list[_Line]]) -> None:
+    """Read again, closer, the amounts Tesseract couldn't make out (fraction_reader.py), and
+    put right those that are then clear. Stops when time is short: what was read stays."""
+    looks = 0
+    for line in (line for block in blocks for line in block):
+        for i, word in enumerate(line.words):
+            after = line.words[i + 1] if i + 1 < len(line.words) else ""
+            if not fraction_reader.needs_second_look(word, after, i == 0):
+                continue
+            looks += 1
+            if looks > fraction_reader.MAX_LOOKS:
+                return
+            if tesseract.time_left() < SECONDS_FOR_FRACTIONS:
+                return
+            left, top, right, bottom = line.boxes[i]
+            pad = max(3, line.height // 5)  # a little paper around it, by the line's letters
+            area = (max(0, left - pad), max(0, top - pad), right + pad, bottom + pad)
+            crop = image.crop(  # inside the image: outside it, PIL fills in black
+                (*area[:2], min(image.width, area[2]), min(image.height, area[3]))
+            )
+            try:
+                amount = fraction_reader.read_fraction(crop, tesseract.characters)
+            except PhotoTimeoutError:
+                return
+            if amount:
+                line.words[i] = fraction_reader.with_amount(word, amount)
+
+
 def _count_words(blocks: list[list[_Line]]) -> int:
     return sum(len(_WORD_RE.findall(line.text)) for block in blocks for line in block)
 
@@ -243,8 +293,10 @@ def read_page(photo: Image.Image, tesseract_cmd: str | None = None) -> tuple[Ima
         photo = photo.rotate(-turn, expand=True)
 
     blocks: list[list[_Line]] = []
+    read_from = photo
     sheet = page_layout.lay_out(photo)
     if sheet:
+        read_from = sheet.image
         found = tesseract.lines(sheet.image, "--psm 4")  # one column of text
         by_block: dict[int, list[_Line]] = {}
         for line in sorted((line for block in found for line in block), key=lambda x: x.top):
@@ -252,8 +304,11 @@ def read_page(photo: Image.Image, tesseract_cmd: str | None = None) -> tuple[Ima
             by_block.setdefault(bisect_right(sheet.block_tops, middle), []).append(line)
         blocks = list(by_block.values())
     if _count_words(blocks) < MIN_PAGE_WORDS:
-        plain = tesseract.lines(ImageOps.autocontrast(photo), "")
-        blocks = max(blocks, plain, key=_count_words)
+        flat = ImageOps.autocontrast(photo)
+        plain = tesseract.lines(flat, "")
+        if _count_words(plain) > _count_words(blocks):
+            blocks, read_from = plain, flat
+    _read_fractions(tesseract, read_from, blocks)
     text = "\n\n".join("\n".join(line.text for line in block) for block in blocks)
     return photo, PageText(text, _find_title(blocks))
 

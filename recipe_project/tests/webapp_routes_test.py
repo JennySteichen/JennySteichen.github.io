@@ -361,7 +361,7 @@ def test_the_contributor_chooses_an_experience_and_everyone_sees_it(
         page = client.get("/recipes/soup-1").text
         assert "Your rating" in page
         assert "Someone else made it" in page
-        assert 'name="stars"' not in page
+        assert 'name="stars"' in page  # their own stars, private unless they show them
 
         saved = mark(client, "soup-1", "experience=made_often")
         assert saved.status_code == 303
@@ -437,6 +437,53 @@ def test_the_list_shows_my_stars_and_filters_by_my_marks(
         assert "Nothing here yet" in nothing
 
 
+def test_the_list_has_add_buttons_and_closed_categories_that_a_filter_opens(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    drink = {**recipe_json("tea-1", "Mint Tea", "User 1"), "meal_type": "Beverages"}
+    recipes = [drink, recipe_json("oats-1", "Oat Bake", "User 1")]
+    with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        mark(client, "tea-1", "experience=made_often")
+
+        page = client.get("/recipes").text
+        buttons = page.split('<nav class="add"')[1].split("</nav>")[0]
+        assert 'href="/recipes/new"' in buttons
+        assert 'href="/recipes/from-text"' in buttons
+        assert page.count("<details>") == 2
+        assert "Beverages <small>(1)</small>" in page
+
+        filtered = client.get("/recipes?show=made_often").text
+        assert filtered.count("<details open>") == 1
+        assert "Mint Tea" in filtered
+
+
+def test_the_recipe_page_shows_a_worked_out_keto_tag_that_is_not_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    low = {
+        **recipe_json("walnuts-1", "Spiced Walnuts", "User 1"),
+        "ingredients": [{"raw_text": "walnuts", "name": "walnuts", "quantity": None, "unit": None}],
+        "tags": ["vegetarian"],
+        "nutrition": {
+            "status": "stated",
+            "basis": "serving",
+            "basis_label": None,
+            "servings": None,
+            "amounts": {"net_carbs_g": 3.0},
+            "method": "Stated in the recipe",
+            "excluded_ingredients": [],
+            "unmatched_ingredients": [],
+        },
+    }
+    with running_app(tmp_path, monkeypatch, [low]) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+
+        assert "vegetarian, keto" in client.get("/recipes/walnuts-1").text
+        form = client.get("/recipes/walnuts-1/edit").text
+        assert 'name="tags" value="vegetarian"' in form
+
+
 def test_an_unknown_list_filter_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     with running_app(tmp_path, monkeypatch, []) as (client, db_path):
         sign_in(client, db_path, "User 1")
@@ -473,14 +520,26 @@ def test_a_rating_the_form_would_not_send_is_refused(
         assert mark(client, "soup-1", body).status_code == 400
 
 
-def test_the_contributor_cannot_give_stars_to_their_own_recipe(
+def test_the_contributors_stars_are_private_until_they_show_them(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
     with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
+        share(db_path, "soup-1", "User 1")
         sign_in(client, db_path, "User 1")
 
-        assert mark(client, "soup-1", "stars=5").status_code == 400
+        assert mark(client, "soup-1", "stars=5").status_code == 303
+        assert '<option value="5" selected>' in client.get("/recipes/soup-1").text
+        assert "Lentil Soup" in client.get("/recipes?show=stars5").text  # the tester's case
+        sign_in(client, db_path, "User 2")
+        assert "What the family says" not in client.get("/recipes/soup-1").text
+
+        sign_in(client, db_path, "User 1")
+        mark(client, "soup-1", "stars=5&stars_public=on")
+        sign_in(client, db_path, "User 2")
+        page = client.get("/recipes/soup-1").text
+        assert "What the family says" in page
+        assert "<strong>User 1</strong> (shared it)" in page
 
 
 def test_marking_a_recipe_you_cannot_see_is_a_404_and_needs_a_sign_in(
@@ -522,17 +581,18 @@ def test_the_page_order_and_the_rating_rows(
         assert page.count('class="mark-row"') == 2  # experience and stars, one line each
 
 
-def test_the_contributors_rating_has_one_row_and_no_stars(
+def test_the_contributor_chooses_stars_but_not_whether_their_experience_shows(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     recipes = [recipe_json("soup-1", "Lentil Soup", "User 1")]
     with running_app(tmp_path, monkeypatch, recipes) as (client, db_path):
         sign_in(client, db_path, "User 1")
 
-        page = client.get("/recipes/soup-1").text
+        rating = client.get("/recipes/soup-1").text.split("<h2>Your rating")[1]
 
-        assert page.count('class="mark-row"') == 1
-        assert "to the family" not in page.split("<h2>Your rating")[1]  # nothing to choose
+        assert rating.count('class="mark-row"') == 2
+        assert "Show my stars to the family" in rating
+        assert "Show this to the family" not in rating  # always shown
 
 
 # -------------------------
@@ -1178,6 +1238,61 @@ def test_after_an_edit_the_owner_is_asked_about_the_photo_and_can_delete_it(
         assert question not in client.get(save(client, recipe_id).headers["location"]).text
 
 
+def test_cancel_on_a_new_photo_draft_throws_away_the_recipe_and_its_photo(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        recipe_id = upload(client).headers["location"].split("/")[2]
+        photo = db_path.parent / "uploads" / f"{recipe_id}.jpg"
+        form = client.get(f"/recipes/{recipe_id}/edit?new=photo").text
+        assert f'formaction="/recipes/{recipe_id}/discard" formnovalidate>Cancel' in form
+        assert "Cancel throws away this draft and your photo" in form
+
+        response = client.post(f"/recipes/{recipe_id}/discard", follow_redirects=False)
+
+        assert response.headers["location"] == "/recipes"
+        assert not photo.exists()
+        assert client.get(f"/recipes/{recipe_id}").status_code == 404
+        assert "Homemade Cocoa" not in client.get("/recipes").text
+
+
+def test_cancel_keeps_a_recipe_that_was_saved_and_one_you_do_not_own(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        recipe_id = upload(client).headers["location"].split("/")[2]
+        save(client, recipe_id)
+        form = client.get(f"/recipes/{recipe_id}/edit").text
+        assert "/discard" not in form
+        assert f'<a href="/recipes/{recipe_id}">Cancel</a>' in form
+
+        response = client.post(f"/recipes/{recipe_id}/discard", follow_redirects=False)
+        assert response.headers["location"] == f"/recipes/{recipe_id}"
+        assert (db_path.parent / "uploads" / f"{recipe_id}.jpg").is_file()
+
+        share(db_path, recipe_id, "User 1")
+        sign_in(client, db_path, "User 2")
+        assert client.post(f"/recipes/{recipe_id}/discard").status_code == 403
+
+
+def test_cancel_on_a_draft_from_pasted_text_throws_it_away_even_after_a_failed_save(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with running_app(tmp_path, monkeypatch, []) as (client, db_path):
+        sign_in(client, db_path, "User 1")
+        recipe_id = from_text(client, PASTED, section="Other").headers["location"].split("/")[2]
+        failed = client.post(f"/recipes/{recipe_id}/edit", data={"title": "", "meal_type": "Other"})
+        assert failed.status_code == 422
+        assert "/discard" in failed.text
+        assert "and your photo" not in failed.text
+
+        client.post(f"/recipes/{recipe_id}/discard")
+
+        assert client.get(f"/recipes/{recipe_id}").status_code == 404
+
+
 def test_only_the_owner_can_delete_the_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_ocr: list[str | None]
 ) -> None:
@@ -1676,7 +1791,7 @@ def test_text_that_cannot_be_used_says_why_and_keeps_what_was_pasted(
         assert '<option value="Breakfasts" selected' in response.text
         if text.strip() and len(text) < 100:
             assert f">\n{text}</textarea>" in response.text
-        assert "/recipes/" not in client.get("/recipes").text.split("Add one from text")[1]
+        assert "/recipes/" not in client.get("/recipes").text.split("Add from text")[1]
 
 
 def test_adding_from_text_needs_a_sign_in(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

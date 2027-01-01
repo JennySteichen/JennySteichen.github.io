@@ -742,17 +742,17 @@ def set_mark(
     """Save this user's mark on a recipe, replacing any earlier one; with neither an
     experience nor stars, remove it.
 
-    The recipe's contributor has an experience that is always shown to the family, and gives
-    no stars. Everyone else's experience and stars are private unless the matching `*_public`
-    switch is on. A user can only mark a recipe they may see.
+    The recipe's contributor has an experience that is always shown to the family. Everything
+    else, the contributor's stars included, is private unless the matching `*_public` switch
+    is on. A user can only mark a recipe they may see.
 
     Returns:
         True when saved (or removed); False when there is no such recipe or this user may
         not see it.
 
     Raises:
-        ValueError: An unknown experience, stars outside 1 to 5, stars from the contributor,
-            or `recommended` from someone who isn't the contributor.
+        ValueError: An unknown experience, stars outside 1 to 5, or `recommended` from
+            someone who isn't the contributor.
     """
     if experience is not None and experience not in EXPERIENCES:
         raise ValueError(f"experience must be one of {EXPERIENCES}, not {experience!r}")
@@ -764,8 +764,6 @@ def set_mark(
     if recipe is None or not (recipe["visibility"] == "family" or recipe["owner_id"] == user_id):
         return False
     if recipe["owner_id"] == user_id:
-        if stars is not None:
-            raise ValueError("the contributor does not give their own recipe stars")
         experience_public = experience is not None
     elif experience in CONTRIBUTOR_ONLY_EXPERIENCES:
         raise ValueError(f"only the contributor can choose {experience!r}")
@@ -899,6 +897,24 @@ def delete_recipe(conn: Connection, recipe_id: str, user_id: int) -> tuple[bool,
     photo_file = _forget_recipe(conn, recipe_id)
     conn.commit()
     return True, photo_file
+
+
+DRAFT_SOURCES = ("photo upload", "pasted text", "text file")
+
+
+def is_unsaved_draft(conn: Connection, recipe_id: str, user_id: int) -> bool:
+    """True when the user's recipe was read from a photo or text and has never been saved
+    from the edit form, so Cancel can throw it away."""
+    row = conn.execute(
+        f"""
+        SELECT 1 FROM recipes
+        WHERE id = ? AND owner_id = ? AND edited_at IS NULL
+          AND json_extract(json_blob, '$.source.file_path')
+              IN ({", ".join("?" for _ in DRAFT_SOURCES)})
+        """,
+        (recipe_id, user_id, *DRAFT_SOURCES),
+    ).fetchone()
+    return row is not None
 
 
 def merge_recipes(

@@ -241,7 +241,7 @@ def test_a_recipe_without_servings_is_printed_as_written(tmp_path, monkeypatch):
 
     text = single_text(tmp_path)
     assert "Amounts as written (the recipe gives no servings)" in text
-    assert "1 1/2 cup rolled oat" in text
+    assert "1 1/2 cups rolled oat" in text
 
 
 def test_a_recipe_without_servings_needs_its_yield_to_scale(tmp_path, monkeypatch):

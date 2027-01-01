@@ -6,6 +6,7 @@ from pathlib import Path
 
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
+from astras_recipe_app.dietary_rules import shown_tags
 from astras_recipe_app.logging_utils import configure_logging_from_config
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,7 @@ def render_recipe_html(
         recipe = json.load(f)
 
     recipe["instruction_blocks"] = build_instruction_blocks(recipe.get("instructions", []))
+    recipe["tags"] = shown_tags(recipe)
 
     # Set up Jinja environment
     env = Environment(loader=FileSystemLoader(template_dir), autoescape=select_autoescape(["html"]))

@@ -113,6 +113,18 @@ def test_an_unclosed_bracket_does_not_swallow_the_next_ingredients():
     ]
 
 
+def test_arrows_and_buttons_from_a_website_are_left_out_of_a_photo():
+    page = sort_page(
+        "< Back\n\nCocoa\n2 cups milk →\n½ cup cocoa\n▶ 🔖\n\n"
+        "Heat the milk and cocoa to 80°C.\n\n‹ Next ›"
+    )
+
+    assert page.title == "Cocoa"
+    assert page.ingredients == ["2 cups milk", "½ cup cocoa"]
+    assert page.steps == ["Heat the milk and cocoa to 80°C."]
+    assert not any(mark in str(page) for mark in "<>→▶🔖‹›")
+
+
 def test_a_list_and_the_steps_in_one_block_are_separated():
     page = sort_page(
         "Cocoa\n2 cups milk\n1 cup cream\nStep 1\nHeat the milk\nslowly.\nStep 2\nServe."

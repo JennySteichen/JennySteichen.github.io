@@ -92,9 +92,15 @@ blocks anyone. A one-page "How to add and share a recipe" help page in the app.
 **Tags, filters and search.**
 
 - Diet tags: `dietary_rules.infer_dietary_tags` (today vegetarian, dairy-free,
-  gluten-free) gains egg-free, vegan and keto (from a stated tag, or net carbs
-  per serving when nutrition is known). Tags are keyword guesses, so the owner
+  gluten-free) gains egg-free and vegan. Tags are keyword guesses, so the owner
   can correct them.
+- Keto (done Dec 27, asked by the tester): added by itself to a recipe with at most 5 g
+  of net carbs per serving. A recipe whose net carbs aren't known gets it only when its
+  owner types it.
+- Search by category and by tag, keto included, and by the most net carbs and the most
+  calories per serving (asked by the tester Dec 27). The two numbers go under "More
+  filters", so the page stays simple. Recipes without those numbers are left out of such a
+  search, and the results say how many: today that is nearly all of them.
 - Profile: each person saves diet filters (User 2: vegetarian). Recipes that
   don't match are hidden from them everywhere.
 - Quick: a filter on total time. Most recipes have no time yet, so they don't
@@ -131,7 +137,8 @@ Who sees them:
   nobody feels judged. Each of the two has its own "Show to the family" switch,
   and when it is on, the person's name and the mark show on the recipe page.
   That is how User 1 learns that someone made or loved her recipe.
-- The contributor doesn't star their own recipe.
+- The contributor can star their own recipe too (changed Dec 21 after the first tester asked, so
+  the "5 stars" filter works for them). Those stars are private unless they switch them on.
 
 Where they show: a "Your rating" box at the top of the recipe page (the
 dropdown and the stars, saved with a Save button), and filters in search for **my
@@ -179,6 +186,34 @@ holds edits and uploads:
 - After a recipe is updated, its old content hash stays in use and, in the
   database import, its new one isn't recorded. A different recipe can then be
   skipped or overwrite it (`import_json_recipes`, `process_recipe_dir`).
+
+**Fixes from the first tester** (agreed Dec 21; details in Plan_Log.md). Done in this order,
+before search. Fractions were moved ahead (Dec 21), since photos read almost none of them.
+
+1. **Ranges** (done Dec 21). "2-4 Tbsp" stays as written on the recipe page. Nutrition uses the
+   middle (3 Tbsp), menus scale both ends, and the grocery list buys the middle.
+2. **Stray characters** (done Dec 21). Symbols that are never in a recipe, such as arrows, are left out when a
+   photo is read. Bullets and fractions stay.
+3. **Cancel a new draft** (done Dec 21). Until its first Save, a draft's Cancel deletes it and
+   its photo at once.
+4. **Stars on your own recipe** (done Dec 21). Contributors can star their own recipes. Like everyone else's,
+   the stars are private unless "Show my stars to the family" is on.
+5. **Spelling.** Under each box of the edit form, a list of words to check: those that are in
+   neither a dictionary nor the list of known ingredients. Nothing is changed automatically.
+6. **Recipes in meal plans.** The 155 recipes found only inside weekly meal plans are imported as
+   private recipes of the collection's owner, under "Other", to be checked and shared one at a
+   time.
+7. **Grocery totals in one unit** (asked Dec 21; done). Teaspoons, tablespoons and cups of
+   the same ingredient add up on the grocery list (1 tbsp + 1 tsp = 1 1/3 tbsp), and so do
+   liters and milliliters, ounces and pounds, and grams and kilograms. Cups are never turned
+   into grams.
+8. **Liters written out** (asked Dec 21; done). Menus say "2 liters", not "2 l".
+9. **Fractions in photos** (done Dec 21). Each amount Tesseract couldn't make out is cut out of
+   the page and read again, digit by digit (`fraction_reader.py`): 19 of 22 printed fractions
+   on 8 test photos, against 4 before, and no wrong amounts. Reading the full-size photo and
+   Tesseract's larger model made it worse; Amazon Textract was left for handwriting, which
+   is still not read. Still possible later: fill an unread amount from the metric one beside
+   it ("? cup (60 ml)" → ¼ cup), and try the new reader on more cookbooks.
 
 **Schedule** (tight):
 
@@ -237,6 +272,8 @@ in the Plan_Log follow-up lists):
 ### Phase 2 (after Christmas)
 
 - **Two-page recipes.** Done Dec 20 (a second photo on the upload page).
+- **Recipes from a PDF file** (asked for by the first tester). For now, open the PDF, copy the
+  recipe and paste it.
 - **Nutrition for almost all recipes.** Most recipes still show "not
   available" (631 of 669 on 2026-12-15). Phase 1 shows what is stated or
   calculable; phase 2 closes the gaps (portion weights, ingredient matches).

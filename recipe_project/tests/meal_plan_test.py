@@ -2,6 +2,7 @@ import json
 
 import pytest
 
+from astras_recipe_app.ingredient_parsing import parse_ingredient_line
 from astras_recipe_app.meal_plan import (
     MealPlanError,
     aggregate_groceries,
@@ -253,8 +254,7 @@ def test_grocery_list_adds_amounts_and_keeps_lines_without_amounts_next_to_them(
     ] == [
         ("Produce", "avocado", 5.0, None, (), False),
         ("Produce", "avocado", None, None, ("sliced",), True),
-        ("Grains & Dried Beans", "rolled oats", 3.0, "cup", (), False),
-        ("Grains & Dried Beans", "rolled oats", 1.0, "tbsp", (), False),
+        ("Grains & Dried Beans", "rolled oats", 3.0625, "cup", (), False),  # 3 cups + 1 tbsp
         ("Nuts & Seeds", "walnut", 2.0, "cup", (), True),
     ]
     assert groceries[1].to_taste
@@ -432,3 +432,37 @@ def test_duration_is_optional_and_one_recipe_line_is_a_single_recipe():
     assert parsed.duration_days is None
     assert parsed.is_single_recipe
     assert not validate_manifest(manifest()).is_single_recipe  # two menu lines
+
+
+def test_a_range_is_scaled_at_both_ends_and_the_middle_is_bought():
+    oil = parse_ingredient_line("2-4 Tbsp olive oil")
+    scaled = scale_recipe(recipe(servings=4, ingredients=[oil]), 8)
+
+    (ingredient,) = scaled.ingredients
+    assert (ingredient.quantity, ingredient.quantity_max, ingredient.middle) == (4, 8, 6)
+    assert ingredient.notes is None  # not "range: 2-4" as well
+    (item,) = aggregate_groceries([scaled])
+    assert (item.quantity, item.unit) == (6, "tbsp")
+
+
+@pytest.mark.parametrize(
+    "amounts, total",
+    [
+        ([(1, "tbsp"), (1, "tsp")], [(4 / 3, "tbsp")]),
+        ([(1, "tbsp"), (3, "tsp")], [(2, "tbsp")]),
+        ([(1, "cup"), (1, "tbsp")], [(17 / 16, "cup")]),
+        ([(1, "tsp"), (1, "tsp")], [(2, "tsp")]),
+        ([(0.25, "cup"), (0.25, "tsp")], [(12.25, "tsp")]),  # under a cup: the smaller unit
+        ([(0.5, "cup"), (0.5, "cup")], [(1, "cup")]),
+        ([(1, "tsp"), (0.5, "tsp")], [(1.5, "tsp")]),
+        ([(1, "l"), (250, "ml")], [(1.25, "l")]),
+        ([(1, "lb"), (8, "oz")], [(1.5, "lb")]),
+        ([(1, "cup"), (100, "g")], [(1, "cup"), (100, "g")]),  # never guessed
+    ],
+)
+def test_spoons_cups_and_other_units_of_one_kind_add_up(amounts, total):
+    salt = [ingredient("salt", quantity, unit) for quantity, unit in amounts]
+    groceries = aggregate_groceries([scale_recipe(recipe(ingredients=salt), 8)])
+
+    found = sorted((item.unit, item.quantity) for item in groceries)
+    assert found == sorted((unit, pytest.approx(quantity)) for quantity, unit in total)

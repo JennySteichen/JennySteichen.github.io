@@ -274,11 +274,44 @@ def _clean(line: str) -> str:
     return " ".join(line.split())
 
 
+_RANGE_NOTE_RE = re.compile(r"(?:^|,\s*)range: [^,]*")
+
+
+def amount_range(ingredient: dict[str, Any]) -> tuple[float | None, float | None]:
+    """The ingredient's amount as (lowest, highest): (2, 4) for "2-4 Tbsp", (2, None) for "2 Tbsp".
+
+    The highest is read from the line as written, so recipes stored before it was used work too.
+    """
+    low, raw = ingredient.get("quantity"), ingredient.get("raw_text")
+    if not isinstance(low, (int, float)) or isinstance(low, bool):
+        return None, None
+    amount = _AMOUNT_RE.match(_clean(raw)) if isinstance(raw, str) else None
+    if amount is None or amount.group("high") is None:
+        return low, None
+    high = parse_quantity(amount.group("high"))
+    if parse_quantity(amount.group("low")) != low or high is None or high <= low:
+        return low, None
+    return low, high
+
+
+def middle_amount(ingredient: dict[str, Any]) -> float | None:
+    """The amount to count for nutrition: the middle of a range ("2-4 Tbsp" counts as 3)."""
+    low, high = amount_range(ingredient)
+    return low if low is None or high is None else (low + high) / 2
+
+
+def without_range_note(notes: str | None) -> str | None:
+    """The notes without the "range: 2-4" that parse_ingredient_line adds."""
+    if not notes:
+        return notes
+    return _RANGE_NOTE_RE.sub("", notes).strip(" ,") or None
+
+
 def parse_ingredient_line(line: str) -> dict[str, Any]:
     """
     Parse an ingredient line into quantity, unit, name, notes. A range
-    ("1-2 hot green chillies") takes its lower number -- the same
-    conservative choice as for servings -- and keeps the range in notes.
+    ("1-2 hot green chillies") is stored as its lower number, with the range in
+    notes; `amount_range` gives both ends and `middle_amount` the amount to count.
     """
     original = line
     text = _clean(line)

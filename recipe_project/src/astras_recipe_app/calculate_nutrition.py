@@ -35,6 +35,7 @@ from typing import Any
 import yaml
 
 from astras_recipe_app.config_utils import CONFIG_DIR, ConfigError, require_existing_files
+from astras_recipe_app.ingredient_parsing import middle_amount
 
 logger = logging.getLogger(__name__)
 
@@ -842,7 +843,7 @@ def check_ingredient(ingredient: dict, index: NutritionIndex) -> IngredientCheck
         return IngredientCheck("unknown", reason=match.reason, match=match)
     if match.food.get("negligible"):
         return IngredientCheck("zero", food=match.food, match=match)
-    quantity, unit = ingredient.get("quantity"), ingredient.get("unit")
+    quantity, unit = middle_amount(ingredient), ingredient.get("unit")
     grams = convert_to_grams(quantity, unit, match.food)
     if grams is None:
         if quantity is None:

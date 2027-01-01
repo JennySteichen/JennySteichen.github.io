@@ -8,12 +8,15 @@ Run from recipe_project/:  python -m pytest
 import pytest
 
 from astras_recipe_app.ingredient_parsing import (
+    amount_range,
     is_ingredient_debris,
     is_ingredient_heading,
+    middle_amount,
     parse_ingredient_heading,
     parse_ingredient_line,
     parse_quantity,
     split_ingredient_line,
+    without_range_note,
 )
 
 
@@ -74,7 +77,7 @@ def test_amounts(line, expected):
 @pytest.mark.parametrize(
     "line, quantity, note",
     [
-        ("1-2 hot green chillies", 1, "range: 1-2"),
+        ("1-2 hot green chillies", 1, "range: 1-2"),  # amount_range gives both ends
         ("3½–4 cups water", 3.5, "range: 3½–4"),
         ("2 to 3 carrots", 2, "range: 2 to 3"),
     ],
@@ -396,3 +399,39 @@ def test_an_amount_in_parentheses_is_not_a_second_ingredient(line):
 def test_a_size_in_inches_is_not_a_second_ingredient():
     line = "1 cucumber, 8 inches long, peeled and roughly cut into chunks"
     assert "two ingredients" not in (parse_ingredient_line(line)["notes"] or "")
+
+
+@pytest.mark.parametrize(
+    "line, low, high, middle",
+    [
+        ("2-4 Tbsp olive oil", 2, 4, 3),
+        ("3½–4 cups water", 3.5, 4, 3.75),
+        ("2 to 3 carrots", 2, 3, 2.5),
+        ("2 Tbsp olive oil", 2, None, 2),
+        ("salt to taste", None, None, None),
+    ],
+)
+def test_a_range_keeps_both_ends_and_counts_the_middle(line, low, high, middle):
+    ingredient = parse_ingredient_line(line)
+
+    assert amount_range(ingredient) == (low, high)
+    assert middle_amount(ingredient) == middle
+
+
+def test_a_range_is_read_from_the_line_even_in_an_old_or_edited_record():
+    assert amount_range({"quantity": 2, "raw_text": "2-4 Tbsp oil"}) == (2, 4)
+    assert amount_range({"quantity": 3, "raw_text": "2-4 Tbsp oil"}) == (3, None)  # changed
+    assert amount_range({"quantity": 2, "raw_text": None}) == (2, None)
+
+
+@pytest.mark.parametrize(
+    "notes, kept",
+    [
+        ("range: 1-2", None),
+        ("range: 1-2, chopped", "chopped"),
+        ("chopped", "chopped"),
+        (None, None),
+    ],
+)
+def test_the_range_note_can_be_left_out(notes, kept):
+    assert without_range_note(notes) == kept

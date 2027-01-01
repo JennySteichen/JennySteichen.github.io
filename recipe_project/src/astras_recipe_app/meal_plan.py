@@ -16,7 +16,11 @@ from astras_recipe_app.grocery_sections import (
     load_grocery_sections,
     sort_key,
 )
-from astras_recipe_app.ingredient_parsing import parse_ingredient_line
+from astras_recipe_app.ingredient_parsing import (
+    amount_range,
+    parse_ingredient_line,
+    without_range_note,
+)
 
 # ScaledRecipe.yield_source for a recipe printed unscaled because it gives no servings.
 AS_WRITTEN = "as written"
@@ -85,6 +89,14 @@ class ScaledIngredient:
     unit: str | None
     notes: str | None
     kind: str | None
+    quantity_max: float | None = None  # the top of a range: "2-4 Tbsp" is 2 to 4
+
+    @property
+    def middle(self) -> float | None:
+        """The amount to buy: the middle of a range."""
+        if self.quantity is None or self.quantity_max is None:
+            return self.quantity
+        return (self.quantity + self.quantity_max) / 2
 
 
 @dataclass(frozen=True)
@@ -439,6 +451,46 @@ def load_recipes_by_title(
     return found, warnings
 
 
+# Units that add up, each family in its smallest unit: a tablespoon of salt and a teaspoon
+# of salt are one line, "1 1/3 tbsp". Cups don't mix with milliliters, nor ounces with
+# grams: totals in a unit nobody wrote would be harder to shop with.
+_UNIT_FAMILIES = {
+    "tsp": ("spoons and cups", 1),
+    "tbsp": ("spoons and cups", 3),
+    "fl oz": ("spoons and cups", 6),
+    "cup": ("spoons and cups", 48),
+    "pint": ("spoons and cups", 96),
+    "quart": ("spoons and cups", 192),
+    "ml": ("metric volume", 1),
+    "l": ("metric volume", 1000),
+    "oz": ("ounces and pounds", 1),
+    "lb": ("ounces and pounds", 16),
+    "g": ("metric weight", 1),
+    "kg": ("metric weight", 1000),
+}
+
+
+def _unit_family(unit: str | None) -> str | None:
+    family = _UNIT_FAMILIES.get((unit or "").casefold())
+    return family[0] if family else None
+
+
+def _in_smallest(quantity: float, unit: str | None) -> float:
+    return quantity * _UNIT_FAMILIES[(unit or "").casefold()][1]
+
+
+def _best_unit(total: float, units: set[str]) -> tuple[float, str]:
+    """The total (in its family's smallest unit) in the largest of the units it was written
+    in that makes at least 1 ("1 1/3 tbsp", not "1/36 cup"), or else in the smallest."""
+    by_size = sorted(units, key=lambda unit: _UNIT_FAMILIES[unit.casefold()][1], reverse=True)
+    for unit in by_size:
+        amount = total / _UNIT_FAMILIES[unit.casefold()][1]
+        if amount >= 1:
+            return amount, unit
+    smallest = by_size[-1]
+    return total / _UNIT_FAMILIES[smallest.casefold()][1], smallest
+
+
 def _is_countable(unit: str | None) -> bool:
     """Whole items (2 onions, 1 can) are bought whole, so a total is rounded up."""
     return unit is None or unit.casefold() in _DISCRETE_UNITS
@@ -525,8 +577,12 @@ def scale_recipe(
         # Counts keep their fractions here ("1/4 onion"); the grocery list rounds
         # the total up, where whole items are bought.
         calculated = Decimal(str(quantity)) * factor
+        _, high = amount_range({"quantity": quantity, "raw_text": raw_text})
+        top = float(Decimal(str(high)) * factor) if high is not None else None
+        if top is not None:
+            notes = without_range_note(notes)  # the range is shown with the amount
         scaled_ingredients.append(
-            ScaledIngredient(name, normalized_name, float(calculated), unit, notes, kind)
+            ScaledIngredient(name, normalized_name, float(calculated), unit, notes, kind, top)
         )
 
     return ScaledRecipe(
@@ -555,9 +611,11 @@ def aggregate_groceries(
     """
     The grocery list, by store section and then ingredient, so every line for
     the same ingredient is together. Lines with amounts in the same unit are
-    added up; a line without an amount ('avocado, sliced (optional)') is never
-    added into one with an amount, but is listed next to it. Unit conversions
-    are never guessed. Menu groceries marked per serving are multiplied by
+    added up, and so are spoons and cups (1 tbsp + 1 tsp is 1 1/3 tbsp), liters and
+    milliliters, ounces and pounds, and grams and kilograms; a line without an amount
+    ('avocado, sliced (optional)') is never added into one with an amount, but is
+    listed next to it. Conversions between such families (cups to grams) are never
+    guessed. Menu groceries marked per serving are multiplied by
     target_servings. A total in whole items (onions, cans) is rounded up: 1/4 +
     1/2 onion is 1 onion.
     """
@@ -568,10 +626,15 @@ def aggregate_groceries(
     def add_item(
         name: GroceryName, quantity: float | None, unit: str | None, to_taste: bool
     ) -> None:
-        key = (name.key, name.package, name.form, (unit or "").casefold(), quantity is None)
+        family = _unit_family(unit) if quantity is not None else None
+        unit_key = family or (unit or "").casefold()
+        key = (name.key, name.package, name.form, unit_key, quantity is None)
+        if family:
+            quantity = _in_smallest(quantity or 0.0, unit)
         item = combined.get(key)
         if item is None:
             combined[key] = {
+                "units": {unit} if family and unit else set(),
                 "category": sections.section_for(name),
                 "name": name.base,
                 "quantity": quantity,
@@ -585,6 +648,8 @@ def aggregate_groceries(
             return
         if quantity is not None:
             item["quantity"] += quantity
+        if family and unit:
+            item["units"].add(unit)
         item["optional"] = item["optional"] and name.optional
         item["to_taste"] = item["quantity"] is None and (item["to_taste"] or to_taste)
         # Descriptions shared by every line still describe the total.
@@ -597,7 +662,7 @@ def aggregate_groceries(
             name = grocery_name(ingredient.name, ingredient.notes)
             if _TAP_WATER_RE.fullmatch(name.key):
                 continue
-            add_item(name, ingredient.quantity, ingredient.unit, ingredient.kind == "to_taste")
+            add_item(name, ingredient.middle, ingredient.unit, ingredient.kind == "to_taste")
 
     for grocery in menu_groceries or []:
         quantity = grocery.quantity
@@ -605,6 +670,9 @@ def aggregate_groceries(
             quantity *= target_servings
         add_item(grocery_name(grocery.name), quantity, grocery.unit, False)
 
+    for item in combined.values():
+        if item["units"]:  # back from the smallest unit to one that was written
+            item["quantity"], item["unit"] = _best_unit(item["quantity"], item["units"])
     order = {section: index for index, section in enumerate(sections.order)}
     items = sorted(
         combined.values(),
@@ -620,4 +688,7 @@ def aggregate_groceries(
     for item in items:
         if item["quantity"] is not None and _is_countable(item["unit"]):
             item["quantity"] = float(math.ceil(round(item["quantity"], 6)))
-    return [GroceryItem(**{k: v for k, v in item.items() if k != "key"}) for item in items]
+    return [
+        GroceryItem(**{k: v for k, v in item.items() if k not in ("key", "units")})
+        for item in items
+    ]

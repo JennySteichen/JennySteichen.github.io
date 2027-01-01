@@ -16,8 +16,8 @@ plan's earlier seven phases were replaced by it on 2026-12-13._
 |---|---|---|
 | 1. Recipe import and browsing | 🟢 Done, PR not merged | Branch `feat/recipe_project` (foundation PR). Readers for `.doc`/`.docx`/`.odt`/`.pdf`/`.txt` and OCR for photos of recipe text; deduplication into one consolidated folder (676 recipes, 2026-12-12); read-only local web app (425 recipes shown). `.htm`/`.html` and `.rtf` aren't read (step 6). |
 | 2. Ingredients and nutrition | 🟢 Done, PR waiting on review | Branch `feat/nutrition-info`. Nutrition stated, calculated (every counted ingredient known) or unavailable; most recipes (631 of 669) are still unavailable, mainly missing portion weights and unreviewed ingredient names. |
-| 3. Menu documents | 🟢 Done, PR waiting on review | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
-| 4. Family app online | 🟡 In progress | The parts that need no AWS are built on branch `feat/user-features` (description in `docs/pull_requests/user-features.md`): owners and sharing, a stand-in sign-in, experience and stars, print, edit, photo upload, categories, delete and merge. Still to do without AWS: help page, diet tags and profile, fridge search, Quick filter, unknown-ingredient list. Hosting on branch `feat/hosting` (description in `docs/pull_requests/hosting.md`): the sign-in prototype is live over HTTPS with Cognito sign-in, test users only (2026-12-18). Google sign-in works, and the recipe app has the Cognito sign-in but is not on the server yet (2026-12-19). Still to do: backups to S3, the recipe app's server files, Admin B's access (put off). |
+| 3. Menu documents | 🟢 Done, PR waiting on review | Branch `feat/meal-plan-document-generator` (on top of step 2); description in `docs/pull_requests/03-meal-plan-documents.md`. Menu lines read (already have, recipe, grocery item), recipes by title, single-recipe documents, grocery list by store section from `config/grocery_sections.yaml`. |
+| 4. Family app online | 🟡 In progress | The parts that need no AWS are built on branch `feat/user-features` (description in `docs/pull_requests/06-user-features.md`): owners and sharing, a stand-in sign-in, experience and stars, print, edit, photo upload, categories, delete and merge. Still to do without AWS: help page, diet tags and profile, fridge search, Quick filter, unknown-ingredient list. Hosting on branch `feat/hosting` (description in `docs/pull_requests/07-hosting.md`): the sign-in prototype is live over HTTPS with Cognito sign-in, test users only (2026-12-18). Google sign-in works, and the recipe app has the Cognito sign-in but is not on the server yet (2026-12-19). Still to do: backups to S3, the recipe app's server files, Admin B's access (put off). |
 | 5. Menus in the app | 🔴 Not started | Includes menus by day and meal, deferred 2026-12-13. |
 | 6. Recipe data cleanup | 🟡 Ongoing | See the follow-up lists below. |
 | 7. Later | — | |
@@ -35,18 +35,18 @@ required on public names (ruff). CI runs the four checks on pull requests (GitHu
   PRs until those reviews are in. Then fix each issue on the branch it was
   raised on, merge it up through the later branches, and merge the PRs in order.
 - **Code standards** (branch `feat/code-standards`, from `fix/pr-feedback`;
-  description in `docs/pull_requests/code-standards.md`): done and committed
+  description in `docs/pull_requests/05-code-standards.md`): done and committed
   2026-12-15: contributor from the config, docstring checks and the 43 missing
   docstrings, the extended `CODE_STANDARDS.md`, `CONTRIBUTING.md`, the CI
   workflow, and the move into the `src/astras_recipe_app/` layout. Left: the
   PR itself.
 - **User features** (branch `feat/user-features`, from `feat/code-standards`;
-  description in `docs/pull_requests/user-features.md`): built and committed
+  description in `docs/pull_requests/06-user-features.md`): built and committed
   2026-12-16, see the plan below. Left: push, open the PR, try the photo upload
   with a real phone photo and the newest pages (delete, merge) in a browser.
   The PR stacks on the earlier ones, which still wait for review.
 - **Hosting** (branch `feat/hosting`, from `feat/user-features`; description
-  in `docs/pull_requests/hosting.md`): the sign-in prototype is live with test
+  in `docs/pull_requests/07-hosting.md`): the sign-in prototype is live with test
   users (2026-12-18). The recipe app has the Cognito sign-in, the S3
   backups run and a restore drill passed (2026-12-20). The recipe
   app and all 425 recipes are live (2026-12-20), and the server's copy is
@@ -416,6 +416,127 @@ copies or scratch output first; the real folder is only ever read.
 
 ## Session Log
 
+### 2026-12-27 — More tester feedback: buttons, categories, keto (`fix/tester-feedback`)
+
+- **Ways to add a recipe are buttons** on the home page, full width on a phone. As links in a
+  line of text they were easy to miss.
+- **Categories are closed drop-downs** on the home page, so all of them fit without scrolling
+  through every beverage first. They are open when a filter such as My 5 stars is on.
+  Drop-downs were chosen over separate pages: no extra page to load, and no script.
+- **Keto is worked out** (`dietary_rules.shown_tags`) at 5 g of net carbs or less per serving.
+  - It is worked out when the recipe is shown, not saved with it, so it covers the recipes already
+    on the site and follows the nutrition when that changes. The edit form shows only typed tags.
+  - Amounts for a whole recipe are divided by its servings. With no servings, or when the recipe
+    doesn't say how much its numbers are for, there is no tag, unless the whole recipe is within
+    5 g. A keto tag someone typed always stays.
+  - In the local copy 3 of 425 recipes get it, because few have net carbs per serving.
+- **For search** (planned, not built): category and tags were already in the search plan; the most
+  net carbs and the most calories per serving are added to it.
+
+### 2026-12-21 — Reading fractions in photos (`fix/tester-feedback`)
+
+Moved ahead of the spelling list and search: photos read almost no fractions. Measured on 8
+photos in `docs/tmp` with 26 fractions (19 printed as one character such as ¼, 3 written
+with a slash, 4 handwritten), counting each amount read right on its line:
+
+| Option | Right | Wrong amounts |
+|---|---|---|
+| Today | 4 | 0 (only those with a slash, and one ⅔) |
+| Reading the full-size photo | 3 | 1: ¼ cup read as "1 cup" |
+| Tesseract's larger model (tessdata_best) | 3 | 1: ⅔ read as "2/5" |
+| Reading each amount again, enlarged, fractions allowed | 2 | 0 |
+| **Reading each amount again, digit by digit** | **19** | **0** |
+
+- **Why Tesseract fails:** its English model barely knows ¼, ½ and the others. It finds
+  where they are but reads ½ as "¥", "Y%" or "¥Y2", ¼ as "%" or "¥,", and 1½ as "1%" or
+  "1/2". A larger photo or model doesn't help; single digits it reads well.
+- **What was built** (`fraction_reader.py`, used by `photo_reader.py`):
+  1. A word where an amount belongs that wasn't read cleanly ("¥," before "teaspoon",
+     "1/2" that may be 1½, "4" before "cup") is cut out of the page.
+  2. Its marks are found: a small digit above the middle, a slash, a small digit below,
+     and a full-height whole number before them.
+  3. Each digit is read alone, allowing only the digits that can be there, at four sizes
+     side by side in one Tesseract call; most of the reads must agree.
+  4. The amount is used only when every part is read and it is a kitchen fraction (no ⅞:
+     allowing 7 made the other digits read worse). Otherwise the word stays and the edit
+     form asks for it, as before. A ½ whose "1" can't be read gives nothing, not ½.
+  5. It is written as a fraction character ("1½ teaspoons"), which sorting, nutrition and
+     menus already understand.
+- **Result in the app:** 19 of 22 printed fractions; the text before and after was compared
+  word by word, and only fraction words changed, all correctly. Still missed: the ½ on the
+  gazpacho page, a ½ read as "Ve", "2½ dozen" on a line Tesseract skipped, and handwriting.
+  Tuned on these 8 photos, so other cookbooks will likely do somewhat worse: to check on a
+  few new photos once it is on the server.
+- **Time:** about 2 to 6 seconds more for a page with many fractions, on the laptop. The
+  closer read stops when less than 3 seconds of the photo's time are left, keeping what it
+  has read, so it can't make a photo time out. No new installs, and the cut-outs are tiny.
+- **Amazon Textract** (about 1.2 cents to test) was not tried: the free method reads
+  printed fractions well. It would mostly help handwritten cards, if there are many.
+
+### 2026-12-21 — Tester fixes: stray characters, Cancel on a draft, own stars (`fix/tester-feedback`)
+
+- **Stray characters:** when a photo is read, arrows, play buttons, emoji and lone `<` `>`
+  marks are left out, and a line that was only a website button ("< Back", "Next →") is
+  dropped. Fractions, the degree sign and bullets stay. Pasted text is kept as written.
+- **Cancel on a new draft:** until a draft from a photo, pasted text or a text file is first
+  saved, the edit form's Cancel throws it away with its photo (a note under the buttons says
+  so). This still works after a Save that failed for a missing title. Once saved, Cancel
+  only goes back, and recipes from the collection are never thrown away this way.
+- **Own stars:** contributors can star their own recipes, so the 5-star list includes them.
+  Their stars are private unless "Show my stars to the family" is on; then the family sees
+  them under "What the family says", marked "(shared it)". The contributor's experience is
+  still always shown.
+
+### 2026-12-21 — Tester fixes: ranges, grocery totals, liters (`feat/add-recipes`)
+
+- **Plan agreed** for the tester's feedback (Project_Plan.md, step 4): own stars private with a
+  switch, spelling as a list under each box, the 155 meal-plan recipes imported as private, and
+  these fixes before search; fractions after the invitation.
+- **Ranges:** the recipe page now shows each ingredient as written, so "2-4 Tbsp" is no longer
+  shown as "2 tbsp (range: 2-4)". This also fixes the recipes already on the site, without
+  changing their data. Nutrition counts the middle of a range; it changes when a recipe's
+  nutrition is next calculated on the laptop.
+- **Grocery list:** spoons and cups of the same ingredient add up into one line, in the
+  largest unit written that makes at least 1 (3 cups + 1 tbsp of oats is 3 1/16 cups).
+  Recipe lines in menus now say "1 1/2 cups", not "1 1/2 cup".
+- **Liters** are written out in menus ("2 liters").
+
+### 2026-12-20 — First family tester's feedback on the live site
+
+What the tester reported, and what was found. The work is listed in Project_Plan.md, step 4,
+"Fixes from the first tester".
+
+- **Fractions in photos read badly.** Known: on three test pages none of the 8 small fractions
+  was read. Reading the original photo instead of the 3,000 px grey copy is possible, but it
+  isn't likely to help: the test pages enlarged 1.5 and 2 times still read 0 of 8 fractions,
+  because Tesseract's English model barely knows the fraction characters (¼, ½). It would also
+  need about 250 MB instead of 135 for each read. Two ideas are more promising, and need trying
+  out first: (1) fill in an amount from the metric one beside it, "? cup (60 ml)" being ¼ cup;
+  (2) read the amount at the start of each ingredient line a second time, enlarged, with only
+  digits and fraction characters allowed.
+- **"2-4 Tbsp" became 2 Tbsp.** A range keeps its lower number and has the range in its notes
+  (`ingredient_parsing.py`), the same as for servings. Asked for: keep the range as written, and
+  use the middle (3 Tbsp) for nutrition.
+- **Why split ingredients into amount, unit, name and preparation?** These parts are what the
+  app uses to calculate nutrition, scale a recipe for a menu, add up the grocery list and sort
+  it by store section, guess the diet tags, merge two recipes, and (planned) the fridge search.
+  The preparation ("diced") is kept apart so the grocery list says "onion", not "onion, diced".
+  People only see and edit the line as written.
+- **Underline words that look misspelled after OCR, without correcting them,** because foreign
+  ingredient names (paneer, gochujang) would be "corrected" wrongly.
+- **Contributors can't star their own recipes,** which makes the "5 stars" filter useless for
+  them. This was a decision in the plan ("The contributor doesn't star their own recipe"); the
+  tester asks for it to change.
+- **OCR keeps characters that don't belong in a recipe,** such as navigation arrows.
+- **Cancel on a new draft from a photo keeps it.** Asked for: if the draft was never saved,
+  Cancel deletes the draft and its photo.
+- **"Almond-Flour Cranberry-Orange Scones" isn't on the site.** It was read from a weekly meal
+  plan (`Menus/20260822MealPlan.odt`), and the `Menus` folder is hidden on purpose (config.yaml:
+  "weekly meal plans, not single recipes"). 155 of the 165 recipes in meal plans have no copy in
+  a listed section. Showing meal plans is step 5; until then such a recipe can be added from text
+  or moved into a recipe folder.
+- **Later:** reading a recipe from a PDF file.
+
 ### 2026-12-20 — Two-page recipes and adding a recipe from text (`feat/add-recipes`)
 
 - **Ways to add a recipe on the site** are now: typing it in, one or two photos, and pasting text
@@ -525,7 +646,7 @@ copies or scratch output first; the real folder is only ever read.
 
 ### 2026-12-17 to 18 — Hosting and the sign-in prototype (`feat/hosting`)
 
-Built on `feat/user-features`. Description: `docs/pull_requests/hosting.md`; the decisions and
+Built on `feat/user-features`. Description: `docs/pull_requests/07-hosting.md`; the decisions and
 their reasons are in `docs/Hosting_Decision_Plan.md`.
 
 - **Hosting decided (Dec 17 meeting).** Cloudflare for the domain, DNS (DNSSEC on) and the
@@ -563,7 +684,7 @@ their reasons are in `docs/Hosting_Decision_Plan.md`.
 ### 2026-12-15 — Code standards (`feat/code-standards`)
 
 Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
-`docs/pull_requests/code-standards.md`.
+`docs/pull_requests/05-code-standards.md`.
 
 - **Contributor comes from the config.** A required `contributor` in
   `config/config.yaml` replaces a hard-coded name. When it is missing or
@@ -662,7 +783,7 @@ Built on `fix/pr-feedback` (the fourth PR, waiting for review). Description:
 ### 2026-12-14 — Review feedback fixes (`fix/pr-feedback`)
 
 Copilot raised 14 issues on the foundation PR. Description and the full list:
-`docs/pull_requests/pr-feedback.md`.
+`docs/pull_requests/04-pr-feedback.md`.
 
 - **Fixed:** amounts stay distinct when recipes are compared (also "T" and "t");
   recipes are counted per source file; scripts check only the folders they use;
@@ -793,7 +914,7 @@ Recipe pages now show nutrition stated in the recipe (kept as given, with
 its serving label), else a USDA calculation only when every counted
 ingredient is known, else "Nutrition information not available". Unknown
 amounts are never counted as zero. Phases, commits and details are in
-[`pull_requests/nutrition-info.md`](pull_requests/nutrition-info.md).
+[`pull_requests/02-nutrition-info.md`](pull_requests/02-nutrition-info.md).
 
 Real run: `recipe_dedup.py` wrote 669 recipes to a new consolidated folder
 dated 2026-12-11 (report in `data/dedup_2026-12-11`), with the USDA cache
@@ -830,7 +951,7 @@ Open, deferred:
 The first PR is intended to add the local recipe-processing and read-only
 browsing foundation, not a hosted family release. Draft PR scope and release
 boundaries are in
-[`pull_requests/recipe-project-foundation.md`](pull_requests/recipe-project-foundation.md).
+[`pull_requests/01-recipe-project-foundation.md`](pull_requests/01-recipe-project-foundation.md).
 The PR must not include local `code/config.yaml`; use the tracked
 `code/config.example.yaml` and ignored `.env` for machine-specific recipe
 paths. Personal paths have been scrubbed from the feature history and the
