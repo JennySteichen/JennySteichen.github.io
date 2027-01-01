@@ -42,7 +42,8 @@ More detail is in [README.md](../README.md). To update a dependency, change its 
 
 ## The pull request description
 
-`docs/pull_requests/<topic>.md` holds:
+`docs/pull_requests/<NN>-<topic>.md`, where `<NN>` is the pull request number in two digits
+(`06-user-features.md`), holds:
 
 - what changed, as a table of areas and commits;
 - anything that changes existing setups, such as a rebuild or a renamed setting;
