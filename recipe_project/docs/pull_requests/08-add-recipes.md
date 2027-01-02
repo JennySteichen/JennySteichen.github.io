@@ -32,12 +32,13 @@ several at once could run the server out of memory. They now wait in a short lin
 
 ## Testing
 
-- 1,268 tests pass, including three with the real Tesseract, with 94% coverage (80% floor). ruff
+- 1,273 tests pass, including three with the real Tesseract, with 94% coverage (80% floor). ruff
   and ty are clean.
 - In headless Edge with the server's content policy: a real 6.2 MB phone photo became a draft
   beside its photo, a file that isn't a photo was refused, and the Back button left the page usable.
 - On three photographed cookbook pages, words read correctly went from 62%, 88% and 25% to 92%,
-  97% and 97%. Small fractions are still not read (0 of 8).
+  97% and 97%. Small fractions are not read yet (0 of 8); the next PR, `fix/tester-feedback`,
+  adds that.
 - In headless Edge: two real cookbook pages became one draft with all 8 steps in order, a food
   photo as page 2 was refused as "Page 2: …", and a pasted email and a Windows text file became
   drafts with the greeting and sign-off in the notes.

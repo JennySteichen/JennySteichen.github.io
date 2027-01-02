@@ -118,7 +118,8 @@
 
   <div class="{{ state('tags') }}">
     <label for="tags">Tags</label>
-    <p class="help">Separate with commas, like: vegetarian, quick, dairy-free</p>
+    <p class="help">Separate with commas, like: vegetarian, quick, dairy-free. Keto is added by itself when the
+      nutrition shows 5 g of net carbs or less per serving.</p>
     <input type="text" id="tags" name="tags" value="{{ values.tags }}">
     {{ message('tags') }}
   </div>

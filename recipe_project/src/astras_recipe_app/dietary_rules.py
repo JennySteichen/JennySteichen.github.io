@@ -11,6 +11,10 @@ Do not rely on these tags alone for medical allergy decisions.
 """
 
 from collections.abc import Iterable
+from typing import Any
+
+KETO_TAG = "keto"
+MAX_KETO_NET_CARBS_G = 5.0  # per serving; the family's own limit
 
 MEAT_FISH_POULTRY_KEYWORDS = {
     "chicken",
@@ -169,4 +173,33 @@ def infer_dietary_tags(recipe: dict) -> list[str]:
     if not _contains_any(texts, GLUTEN_KEYWORDS):
         tags.append("gluten-free")
 
+    return tags
+
+
+def is_keto(recipe: dict[str, Any]) -> bool:
+    """True when the recipe is known to have at most MAX_KETO_NET_CARBS_G net carbs a serving.
+
+    False when that can't be told: the net carbs are missing, or it isn't said for how much
+    they are. Amounts for a whole recipe are divided by its servings; without servings, only a
+    whole recipe within the limit counts.
+    """
+    nutrition = recipe.get("nutrition") or {}
+    net_carbs = (nutrition.get("amounts") or {}).get("net_carbs_g")
+    basis = nutrition.get("basis")
+    if net_carbs is None or basis is None:
+        return False
+    if basis == "recipe":
+        net_carbs /= max(1, recipe.get("servings") or nutrition.get("servings") or 1)
+    return net_carbs <= MAX_KETO_NET_CARBS_G
+
+
+def shown_tags(recipe: dict[str, Any]) -> list[str]:
+    """The recipe's tags, with "keto" added when its net carbs allow and nobody typed it.
+
+    Worked out each time instead of saved with the recipe, so it follows the nutrition when
+    that changes.
+    """
+    tags = list(recipe.get("tags") or [])
+    if is_keto(recipe) and KETO_TAG not in (tag.casefold() for tag in tags):
+        tags.append(KETO_TAG)
     return tags

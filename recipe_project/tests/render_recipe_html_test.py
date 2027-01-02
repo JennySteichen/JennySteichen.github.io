@@ -57,6 +57,12 @@ def test_page_shows_tags_adaptations_and_variations_but_not_source_files(tmp_pat
     assert "Recipes/a.odt" not in html  # the paths stay in the recipe, not on the page
 
 
+def test_the_saved_html_page_shows_a_worked_out_keto_tag(tmp_path):
+    nutrition = {"status": "stated", "basis": "serving", "amounts": {"net_carbs_g": 2.0}}
+
+    assert "vegetarian, egg-free, keto" in render(tmp_path, {**RECIPE, "nutrition": nutrition})
+
+
 def test_page_without_optional_sections(tmp_path):
     plain = {k: v for k, v in RECIPE.items() if k not in ("adaptations", "variations", "sources")}
     html = render(tmp_path, {**plain, "tags": []})

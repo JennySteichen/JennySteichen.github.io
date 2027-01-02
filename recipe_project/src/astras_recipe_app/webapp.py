@@ -72,6 +72,7 @@ from astras_recipe_app import (
     webapp_db,
 )
 from astras_recipe_app.config_utils import DEFAULT_CONFIG_PATH, load_config, require_path
+from astras_recipe_app.dietary_rules import shown_tags
 from astras_recipe_app.formatting_utils import load_categories
 from astras_recipe_app.logging_utils import configure_logging_from_config
 from astras_recipe_app.render_recipe_html import (
@@ -387,6 +388,7 @@ def recipe_detail(
     if saved and recipe["is_owner"]:
         cleaned, _ = recipe_edit.parse_form(recipe_edit.recipe_to_form(recipe))
         to_check = recipe_edit.warnings_for(cleaned)
+    recipe["tags"] = shown_tags(recipe)
 
     marks = webapp_db.public_marks(conn, recipe_id)
     return templates.TemplateResponse(
